@@ -94,6 +94,8 @@ go vet ./...          # 后端静态检查
 
 - 遵循 SDD：功能、行为或架构变化先更新设计与计划文档，再写失败测试，最后实现。
 - 前端保持 MVC 依赖方向：View 读 Store、调用 Effect；Effect 调用 Model；Model 不感知 Store；Zustand 是业务状态唯一事实源。
+- UI 变更遵循工程化设计规范 §11：使用语义 Token、宽侧栏与统一顶栏；主题模式和强调色只能由 `themeStore` 与共享 `AppearanceControls` 管理。
+- SVG 统一做成 `src/components/icons` 下的 React 组件，业务组件只从 `@/components/icons` 导入；不得在页面或业务组件中复制 SVG 路径。
 - 后端保持模块化单体：`server/internal/agent/**` 的契约、Run 生命周期与迁移语义不得被非 Agent 需求修改。
 - 数据库迁移只新增文件、按序号递增。绝不修改已应用的迁移内容，`schema_migrations` 会记录文件名与 SHA-256，校验不匹配会拒绝启动。
 - 所有文本文件使用 LF 行尾，仓库通过 `.gitattributes` 强制；不要引入 CRLF。
@@ -106,5 +108,7 @@ go vet ./...          # 后端静态检查
 - [问题索引](./issues/README.md)
 - [问题跟踪规范](./issues/AGENTS.md)
 - [工程化设计规范](./docs/superpowers/specs/2026-11-05-craftingtable-engineering-design.md)
+- [工作台布局与主题统一](./docs/superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)
+- [主导航品牌图标](./docs/superpowers/specs/2026-12-03-craftingtable-navigation-brand-mark.md)
 - [Agent 设计](./docs/superpowers/specs/2026-11-05-craftingtable-agent-design.md)
 - [Agent 架构图](./docs/architecture/README.md)

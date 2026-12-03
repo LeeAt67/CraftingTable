@@ -75,7 +75,8 @@ function AgentPageView({
   };
 
   return (
-    <section className="flex h-full min-w-0 flex-col bg-surface">
+    <section className="flex h-full min-w-0 flex-col bg-background">
+      <h1 className="sr-only">Agent</h1>
       {error && !hasInlineFailure && (
         <AgentErrorBanner error={error} onRetry={retry} />
       )}

@@ -2,6 +2,7 @@ import { Bot, FileText, Home, Moon, Settings, Sun } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { cn } from "@/components/utils";
 import { useThemeEffect } from "@/controllers/effects/useThemeEffect";
+import { PixelCatMark } from "@/components/icons";
 
 export function NavRail() {
   const { theme, toggleTheme } = useThemeEffect();
@@ -11,9 +12,13 @@ export function NavRail() {
       aria-label="主导航"
       className="flex h-full w-[34px] shrink-0 flex-col items-center border-r border-border bg-surface py-3 min-[461px]:w-[44px] min-[768px]:w-[52px] min-[1280px]:w-14"
     >
-      <div className="mb-8 grid size-7 place-items-center rounded-md bg-brand text-xs font-bold text-white">
-        L
-      </div>
+      <NavLink
+        to="/"
+        aria-label="CraftingTable 首页"
+        className="mb-8 grid size-7 place-items-center rounded-md bg-brand text-white transition-colors hover:bg-brandHover"
+      >
+        <PixelCatMark className="h-4 w-auto" />
+      </NavLink>
       <nav className="flex w-full flex-col items-center gap-2">
         <NavLink
           to="/"

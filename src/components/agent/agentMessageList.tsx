@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
+import { AgentCatStatusMark } from "@/components/icons";
 import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
 import { cn } from "@/components/utils";
@@ -195,17 +196,21 @@ export function AgentMessageList({
                     : "justify-start text-textSecondary",
                 )}
               >
-                {!isUser && (
+                {isUser ? (
+                  <span>leeat</span>
+                ) : (
                   <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-1.5 rounded-full bg-textSecondary",
-                      message.status === "streaming" &&
-                        "animate-pulse bg-brand motion-reduce:animate-none",
-                    )}
-                  />
+                    role="img"
+                    aria-label="助手"
+                    title="助手"
+                    className="inline-flex text-brand"
+                  >
+                    <AgentCatStatusMark
+                      streaming={message.status === "streaming"}
+                      className="h-7 w-auto"
+                    />
+                  </span>
                 )}
-                <span>{isUser ? "leeat" : "Agent"}</span>
                 {message.status === "streaming" && (
                   <span className="font-normal text-textSecondary">
                     · 生成中

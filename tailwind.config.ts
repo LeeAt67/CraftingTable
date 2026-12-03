@@ -11,13 +11,16 @@ export default {
         foreground: "var(--textPrimary)",
         surface: "var(--surface)",
         surfaceSubtle: "var(--surfaceSubtle)",
+        surfaceHover: "var(--surfaceHover)",
         textPrimary: "var(--textPrimary)",
         textBody: "var(--textBody)",
         textSecondary: "var(--textSecondary)",
         border: "var(--border)",
+        borderStrong: "var(--borderStrong)",
         brand: "var(--brand)",
         brandHover: "var(--brandHover)",
         brandSoft: "var(--brandSoft)",
+        brandForeground: "var(--brandForeground)",
         success: "var(--success)",
         card: {
           DEFAULT: "var(--surface)",
@@ -29,7 +32,7 @@ export default {
         },
         primary: {
           DEFAULT: "var(--brand)",
-          foreground: "#FFFFFF",
+          foreground: "var(--brandForeground)",
         },
         secondary: {
           DEFAULT: "var(--surfaceSubtle)",

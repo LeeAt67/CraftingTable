@@ -19,17 +19,77 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--textPrimary);
-  font-family: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+@keyframes agent-cat-zzz-two {
+  0%,
+  32% {
+    opacity: 0;
+  }
+
+  33%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes agent-cat-zzz-three {
+  0%,
+  65% {
+    opacity: 0;
+  }
+
+  66%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes agent-cat-blink {
+  0%,
+  93%,
+  100% {
+    opacity: 0;
+  }
+
+  94%,
+  96% {
+    opacity: 1;
+  }
+}
+
+.agent-cat-z-2,
+.agent-cat-z-3 {
+  opacity: 0;
+  will-change: opacity;
+}
+
+.agent-cat-z-2 {
+  animation: agent-cat-zzz-two 1.8s steps(1, end) infinite;
+}
+
+.agent-cat-z-3 {
+  animation: agent-cat-zzz-three 1.8s steps(1, end) infinite;
+}
+
+.agent-cat-eyes-closed {
+  opacity: 0;
+  animation: agent-cat-blink 5s steps(1, end) infinite;
+  will-change: opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {

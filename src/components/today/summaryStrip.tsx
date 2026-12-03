@@ -16,18 +16,18 @@ export function SummaryStrip({ items }: { items: Item[] }) {
   );
 
   return (
-    <dl className="mt-8 grid grid-cols-3 divide-x divide-border rounded-lg border border-border bg-surface">
-      <div className="p-3 min-[768px]:p-4">
+    <dl className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border bg-surface">
+      <div className="flex flex-col justify-center p-4 min-[768px]:p-6">
         <dt className="text-xs text-textSecondary">待办</dt>
-        <dd className="mt-1 text-lg font-semibold text-textPrimary">{tasks}</dd>
+        <dd className="mt-1 text-2xl font-semibold text-textPrimary">{tasks}</dd>
       </div>
-      <div className="p-3 min-[768px]:p-4">
+      <div className="flex flex-col justify-center p-4 min-[768px]:p-6">
         <dt className="text-xs text-textSecondary">日程</dt>
-        <dd className="mt-1 text-lg font-semibold text-textPrimary">{events}</dd>
+        <dd className="mt-1 text-2xl font-semibold text-textPrimary">{events}</dd>
       </div>
-      <div className="p-3 min-[768px]:p-4">
+      <div className="flex flex-col justify-center p-4 min-[768px]:p-6">
         <dt className="text-xs text-textSecondary">专注</dt>
-        <dd className="mt-1 text-lg font-semibold text-textPrimary">
+        <dd className="mt-1 text-2xl font-semibold text-textPrimary">
           {focusMinutes} 分钟
         </dd>
       </div>

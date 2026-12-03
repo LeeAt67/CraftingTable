@@ -7,10 +7,10 @@ CraftingTable 是一个单用户个人事务工作台。当前仓库使用 React
 ## 当前范围
 
 - 今日时间流和快捷待办。
-- Light / Dark 主题。
-- Agent 会话工作区、独立会话侧栏、流式消息界面和可折叠的 Reasoning 展示。
-- 文档工作区：`/docs` 提供两级目录树、Markdown 编辑、自动保存、服务端标题搜索和 Markdown 导入导出，正文保存在本地 SQLite。
-- 一级导航、二级侧边栏和响应式布局。
+- 自动、浅色、深色三种模式和六套主题色，主题选择在同一浏览器中持久化。
+- Agent 会话工作区：新对话直接进入会话，侧栏展示最近会话、流式消息、可折叠 Reasoning 和像素猫状态图标。
+- 文档工作区：`/docs` 在首页正文提供目录树、Markdown 编辑、自动保存、服务端标题搜索和 Markdown 导入导出，正文保存在本地 SQLite。
+- 统一工作台布局：264–280px 宽侧栏、48px 顶栏、页面上下文区和小于 768px 时的侧栏抽屉。
 
 今日接口支持按本地日查询：`GET /api/v1/today?date=YYYY-MM-DD&tz=IANA`。`date` 缺省为 `tz` 下的今天，`tz` 缺省为服务端本地时区（deprecated）。日界按该时区的本地零点计算，夏令时切换日按真实长度（23 或 25 小时）。
 
@@ -33,6 +33,8 @@ Agent 的唯一运行链路是 `React -> Agent Gateway -> CraftingTable Agent Co
 - [术语表](docs/glossary.md)
 - [问题索引](issues/README.md)：当前已确认的缺陷；修复前先看这里
 - [需求索引](docs/requirements.md)：全仓库唯一的需求清单，新需求先登记在这里
+- [工作台布局与主题统一](docs/superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)
+- [主导航品牌图标](docs/superpowers/specs/2026-12-03-craftingtable-navigation-brand-mark.md)
 - [通用 Agent 调研与当前实现对比](docs/research/2026-11-06-general-agent-comparison.md)
 - [AG-01 工具运行时深度调研](docs/research/2026-11-06-ag-01-tool-runtime-deep-dive.md)
 - [工程化设计规范](docs/superpowers/specs/2026-11-05-craftingtable-engineering-design.md)
@@ -65,6 +67,11 @@ Agent 的唯一运行链路是 `React -> Agent Gateway -> CraftingTable Agent Co
 - Vercel AI SDK 不是 Agent 生产运行时依赖；其源码、许可证和公开行为只作为来源记录、测试对照与设计参考。
 - 可发布包按职责拆分：`agent-protocol`、`agent-sse`、`agent-model`、`agent-core`、`agent-tools`、`agent-skills`、`agent-observability` 和 `agent-react`；`agent` 保留持久化、审计与策略类型，Gateway 保持私有。
 - React 页面通过 `@craftingtable/agent-react` 消费项目自有 `AgentEvent` SSE，业务状态仍由 Zustand 管理。
+- UI 基线使用统一宽侧栏、48px 顶栏、语义 Token 和 `src/components/icons` 下的 React SVG 组件；具体规则以工程化设计规范 §11 为准。
+- 主题模式固定为 `auto | light | dark`，强调色固定为蛋黄、虾仁、抹茶、天青、藕荷和石墨六套；顶栏与设置页必须复用同一套外观控件。
+- 开源项目采用原则：Vercel AI SDK、内部参考项目和 `aisdk-go` 只作为设计与测试参考，不进入生产依赖。吸收后的实现必须用 CraftingTable 自己的类型、错误模型、Adapter 和测试重新表达，不直接移植其对话层、业务层或完整 Agent 架构。
+- 只有职责单一且不拥有业务语义的通用工具包可以直接依赖，例如 `eventsource-parser` 用于 SSE 清理、`lodash` 用于通用数据操作。项目自己维护 HTTP Transport、协议子集映射和领域消息 Adapter。
+- Agent 前端由 `agentTransport.ts`、`agentStreamProtocol.ts` 和 `apiAgentModel.ts` 分层处理流；`eventsource-parser` 只负责 SSE 分帧，不承担消息状态或领域语义。
 - 开发流程遵循 SDD：先更新设计与实施计划，再写失败测试和最小实现；未完成文档评审的变更不进入生产代码。
 - 产品行为、API、契约和桌面验收测试统一位于 `tests/e2e`。
 - Web 身份、多端同步、多实例租约、可恢复流和 Redis 职责必须在对应架构决策门完成后才能进入生产实现。

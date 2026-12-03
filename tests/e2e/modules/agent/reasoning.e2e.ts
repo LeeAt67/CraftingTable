@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { uniquePrompt } from "../../support/data";
+import { startAgentConversation } from "../../support/navigation";
 
 test("keeps reasoning above the answer across reloads", async ({ page }) => {
   const prompt = uniquePrompt("请确认收到这条消息");
   await page.goto("/#/agent");
-  await page.getByRole("button", { name: "新建会话" }).click();
+  await startAgentConversation(page);
   await expect(page).toHaveURL(/#\/agent\/.+/);
 
   const composer = page.getByRole("textbox", { name: "发送给 Agent" });

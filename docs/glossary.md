@@ -1,6 +1,6 @@
 # CraftingTable 术语表
 
-日期：2026-11-05
+日期：2026-11-05（2026-12-04 更新）
 状态：已确认
 适用范围：产品文档、设计规范、数据模型、接口和前端代码
 
@@ -25,7 +25,7 @@
 | Agent 会话 | `AgentSession` | 一次连续对话，包含标题、创建时间、消息列表和会话状态。 |
 | 身份会话 | `AuthSession` | 用户登录状态。当前实施阶段未实现账号，但保留这个词用于区分 Agent 会话。 |
 | 当前会话 | `activeSession` | 当前在 Agent 工作区展示的 `AgentSession`。 |
-| 会话列表 | `sessionList` | 二级侧边栏展示的 `AgentSession` 集合。 |
+| 会话列表 | `sessionList` | 工作台侧栏展示的 `AgentSession` 集合；Agent 页展示完整列表，其他页面展示最近会话。 |
 | 消息 | `AgentMessage` | Agent 会话中的一条完整消息，例如一条用户消息或一条助手消息。 |
 | 用户消息 | `userMessage` | `role` 为 `user` 的 `AgentMessage`。 |
 | 助手消息 | `assistantMessage` | `role` 为 `assistant` 的 `AgentMessage`。 |
@@ -53,7 +53,7 @@
 | 文档节点 | `DocNode` | 文档工作区中的一个目录节点，`kind` 为 `folder` 或 `document`；同表自引用形成目录树。 |
 | 文件夹 | `folder` | `kind` 为 `folder` 的 `DocNode`，没有正文，只能作为其他节点的父节点。 |
 | 文档 | `document` | `kind` 为 `document` 的 `DocNode`，正文以 Markdown 字符串保存在 `content`。 |
-| 目录树 | `docTree` | 由 `parentId` 自引用组织的节点层级；首版界面只展开两级。 |
+| 目录树 | `docTree` | 由 `parentId` 自引用组织的节点层级，在文档首页正文中展示并支持折叠。 |
 | 软删除 | `deletedAt` | 只写入删除时间而不物理移除记录；所有查询默认过滤已软删除节点。 |
 | 文档搜索命中 | `SearchHit` | 服务端搜索返回的单条结果，包含标题、类型、父节点和祖先路径，不含正文。 |
 
@@ -213,6 +213,22 @@ LLM Token
 | 适配器与基础设施层 | `Adapters / Infrastructure Layer` | 实现 Runtime、Repository、Clock、日志和 Telemetry 端口的具体技术适配。 |
 | 端口 | `Port` | 由 Application 或 Core 需要的一方定义的抽象，具体 Adapter 向内实现，不反向依赖业务核心。 |
 | 组合根 | `composition root` | 仅在进程启动时创建具体 Adapter 并注入 Port 的位置，默认位于 `server/cmd/craftingtabled`。 |
+
+界面与主题词：
+
+| 中文 | 代码名 | 定义 |
+| --- | --- | --- |
+| 工作台壳 | `AppShell` | 统一承载侧栏、顶栏和页面内容的根布局。 |
+| 主导航 | `WorkspaceSidebar` | 桌面宽侧栏与窄屏抽屉，包含品牌、新对话、一级页面入口、页面上下文和用户入口。 |
+| 顶栏 | `WorkspaceTopbar` | 48px 页面工具栏；Agent 路由不显示重复标题，右侧固定外观与设置入口。 |
+| 最近会话 | `RecentAgentSessions` | 非 Agent 页面侧栏展示的最近 4 个 `AgentSession`。 |
+| 外观控件 | `AppearanceControls` | 顶栏弹层与设置页共用的明暗模式和强调色控件。 |
+| 主题模式 | `ThemeMode` | 用户选择 `auto`、`light` 或 `dark`；`auto` 跟随系统颜色方案。 |
+| 解析主题 | `data-theme` | 实际应用的 `light` 或 `dark`，只作为渲染状态，不替代 `ThemeMode`。 |
+| 强调色 | `ThemeAccent` | 蛋黄、虾仁、抹茶、天青、藕荷和石墨六套 `data-accent`。 |
+| 语义 Token | `semanticToken` | `tokens.css` 中按用途命名的颜色、表面、文字、边框和圆角变量。 |
+| 像素猫品牌图标 | `PixelCatMark` | 导航和空状态使用的静态 React SVG 组件。 |
+| Agent 状态猫 | `AgentCatStatusMark` | 助手消息使用的 React SVG 组件，表达生成中、完成和眨眼状态。 |
 
 命名建议：
 

@@ -1,6 +1,6 @@
-import { Download, Folder, Upload } from "lucide-react";
+import { Download, Folder, Library, Upload } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { DocEditor } from "@/components/docs/docEditor";
 import {
@@ -18,6 +18,19 @@ import type { SaveStatus } from "@/controllers/stores/docsStore";
 
 const isSaveBlocked = (status: SaveStatus) =>
   status === "error" || status === "too-long";
+
+function BackToLibrary() {
+  return (
+    <Link
+      to="/docs"
+      aria-label="返回文档库"
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-textBody transition-colors hover:bg-surfaceSubtle hover:text-textPrimary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+    >
+      <Library aria-hidden="true" size={14} />
+      <span className="hidden min-[520px]:inline">文档库</span>
+    </Link>
+  );
+}
 
 export default function DocPage() {
   const { nodeId } = useParams();
@@ -112,9 +125,10 @@ export default function DocPage() {
       <section
         aria-busy="true"
         aria-label="正在加载文档"
-        className="flex h-full min-w-0 flex-col bg-surface"
+        className="flex h-full min-w-0 flex-col bg-background"
       >
-        <header className="flex items-center gap-3 border-b border-border px-6 py-4">
+        <header className="flex items-center gap-3 border-b border-border bg-background px-6 py-3">
+          <BackToLibrary />
           <Skeleton className="h-7 w-56" />
           <Skeleton className="ml-auto h-5 w-16" />
         </header>
@@ -153,8 +167,9 @@ export default function DocPage() {
 
   if (activeNode.kind === "folder") {
     return (
-      <section className="flex h-full min-w-0 flex-col bg-surface">
-        <header className="flex flex-wrap items-center gap-2 border-b border-border px-6 py-4">
+      <section className="flex h-full min-w-0 flex-col bg-background">
+        <header className="flex flex-wrap items-center gap-2 border-b border-border bg-background px-6 py-3">
+          <BackToLibrary />
           <div className="min-w-0 flex-1">
             <DocTitleInput
               value={draftTitle}
@@ -173,7 +188,7 @@ export default function DocPage() {
               这是一个文件夹
             </p>
             <p className="mt-2 text-sm text-textSecondary">
-              在左侧新建文档，或把文档移动到这个文件夹。
+              在文档库中新建文档，或把文档移动到这个文件夹。
             </p>
           </div>
         </div>
@@ -182,8 +197,9 @@ export default function DocPage() {
   }
 
   return (
-    <section className="flex h-full min-w-0 flex-col bg-surface">
-      <header className="flex flex-wrap items-center gap-2 border-b border-border px-6 py-4">
+    <section className="flex h-full min-w-0 flex-col bg-background">
+      <header className="flex flex-wrap items-center gap-2 border-b border-border bg-background px-6 py-3">
+        <BackToLibrary />
         <div className="min-w-0 flex-1">
           <DocTitleInput
             value={draftTitle}
@@ -228,8 +244,8 @@ export default function DocPage() {
         />
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-        <div className="mx-auto w-full max-w-3xl">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
+        <div className="mx-auto w-full max-w-[760px]">
           <DocEditor
             documentId={activeNode.id}
             initialMarkdown={activeNode.content}
