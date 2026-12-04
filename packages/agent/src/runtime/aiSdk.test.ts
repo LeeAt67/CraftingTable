@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createAgent,
+  defineBusinessTool,
+  mapToolExecutionResult,
   type AgentStore,
   type CompleteModelStepInput,
 } from "../index";
@@ -29,6 +31,8 @@ function createStore() {
     runId: "run-1",
     stepNumber: input.stepNumber,
   }));
+  const startToolInvocation = vi.fn(async () => {});
+  const completeToolInvocation = vi.fn(async () => {});
 
   const store: AgentStore = {
     createSession: async () => {
@@ -43,13 +47,19 @@ function createStore() {
     },
     startModelStep,
     completeModelStep,
-    startToolInvocation: async () => {},
-    completeToolInvocation: async () => {},
+    startToolInvocation,
+    completeToolInvocation,
     updateAssistantParts: async () => {},
     completeRun: vi.fn(async () => {}),
   };
 
-  return { store, startModelStep, completeModelStep };
+  return {
+    store,
+    startModelStep,
+    completeModelStep,
+    startToolInvocation,
+    completeToolInvocation,
+  };
 }
 
 describe("AI SDK runtime", () => {
@@ -223,5 +233,118 @@ describe("AI SDK runtime", () => {
         ?.map((registeredTool) => registeredTool.name)
         .sort(),
     ).toEqual(["skill_load", "today_search"]);
+  });
+
+  it("records tool invocations from AI SDK lifecycle events", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call-skill",
+              toolName: "skill_load",
+              input: JSON.stringify({ name: "today" }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: undefined },
+          usage,
+          warnings: [],
+        },
+        {
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call-search",
+              toolName: "today_search",
+              input: JSON.stringify({ query: "review" }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: undefined },
+          usage,
+          warnings: [],
+        },
+        {
+          content: [{ type: "text", text: "search complete" }],
+          finishReason: { unified: "stop", raw: undefined },
+          usage,
+          warnings: [],
+        },
+      ],
+    });
+    const {
+      store,
+      startToolInvocation,
+      completeToolInvocation,
+    } = createStore();
+
+    const agent = createAgent({
+      model,
+      tools: {
+        today_search: defineBusinessTool({
+          name: "today_search",
+          version: "1.2.0",
+          skillName: "today",
+          skillVersion: "1.1.0",
+          description: "Search today tasks.",
+          inputSchema: z.object({ query: z.string() }),
+          execute: async ({ query }) => ({ query }),
+        }),
+      },
+      skills: [
+        {
+          name: "today",
+          title: "Today",
+          description: "Read today tasks.",
+          version: "1.1.0",
+          instructions: "Search before answering.",
+          tools: ["today_search"],
+        },
+      ],
+      store,
+      context: { runId: "run-tools" },
+      initialModelStepId: "step-1",
+      maxSteps: 4,
+    });
+
+    await agent.generate({ prompt: "Find review tasks." });
+
+    expect(startToolInvocation).toHaveBeenCalledTimes(2);
+    expect(startToolInvocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "run-tools",
+        stepId: "step-2",
+        toolName: "today_search",
+        toolVersion: "1.2.0",
+        skillName: "today",
+        skillVersion: "1.1.0",
+        arguments: { query: "review" },
+      }),
+    );
+    expect(completeToolInvocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "run-tools",
+        stepId: "step-2",
+        toolName: "today_search",
+        result: expect.objectContaining({
+          type: "result",
+        }),
+      }),
+    );
+  });
+
+  it("maps tool-error output without reading an output field", () => {
+    const result = mapToolExecutionResult({
+      type: "tool-error",
+      error: new Error("provider rejected the call"),
+    });
+
+    expect(result).toEqual({
+      type: "error",
+      error: {
+        code: "TOOL_EXECUTION_FAILED",
+        message: "Error: provider rejected the call",
+      },
+    });
   });
 });

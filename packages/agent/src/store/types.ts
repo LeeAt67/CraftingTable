@@ -66,6 +66,7 @@ export type CompleteToolInvocationInput = {
   providerCallId: string;
   toolName: string;
   result: AgentToolResult;
+  encodedBytes: number;
   durationMs?: number;
 };
 
