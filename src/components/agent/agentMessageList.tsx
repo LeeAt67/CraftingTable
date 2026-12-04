@@ -188,17 +188,8 @@ export function AgentMessageList({
               aria-label={isUser ? "你的消息" : "Agent 消息"}
               className="flex min-w-0 flex-col gap-1.5"
             >
-              <p
-                className={cn(
-                  "flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium",
-                  isUser
-                    ? "justify-end text-brand"
-                    : "justify-start text-textSecondary",
-                )}
-              >
-                {isUser ? (
-                  <span>leeat</span>
-                ) : (
+              {!isUser && (
+                <p className="flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium text-textSecondary">
                   <span
                     role="img"
                     aria-label="助手"
@@ -210,13 +201,8 @@ export function AgentMessageList({
                       className="h-7 w-auto"
                     />
                   </span>
-                )}
-                {message.status === "streaming" && (
-                  <span className="font-normal text-textSecondary">
-                    · 生成中
-                  </span>
-                )}
-              </p>
+                </p>
+              )}
               <div
                 className={cn(
                   "min-w-0",
