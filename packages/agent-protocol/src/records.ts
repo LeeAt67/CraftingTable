@@ -9,6 +9,13 @@ export const agentRunStatuses = [
   "interrupted",
 ] as const;
 
+export const agentTerminalRunStatuses = [
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+] as const;
+
 export const agentMessageStatuses = [
   "streaming",
   "complete",
@@ -128,6 +135,27 @@ export const ToolInvocationRecordSchema = z.object({
 });
 
 export type ToolInvocationRecord = z.infer<typeof ToolInvocationRecordSchema>;
+
+export const skillActivationStatuses = [
+  "loading",
+  "active",
+  "failed",
+] as const;
+
+export const SkillActivationSchema = z.object({
+  id: z.string().min(1),
+  runId: z.string().min(1),
+  stepId: z.string().min(1).optional(),
+  skillName: z.string().min(1),
+  skillVersion: z.string().min(1),
+  status: z.enum(skillActivationStatuses),
+  allowedTools: z.array(z.string().min(1)),
+  errorCode: z.string().min(1).optional(),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+});
+
+export type SkillActivation = z.infer<typeof SkillActivationSchema>;
 
 export const ActiveRunSchema = z.object({
   runId: z.string().min(1),
