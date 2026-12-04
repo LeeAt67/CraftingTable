@@ -13,6 +13,24 @@ export default defineConfig({
       "@craftingtable/agent": fileURLToPath(
         new URL("./packages/agent/src/index.ts", import.meta.url),
       ),
+      "@craftingtable/agent-sse": fileURLToPath(
+        new URL("./packages/agent-sse/src/index.ts", import.meta.url),
+      ),
+      "@craftingtable/agent-model": fileURLToPath(
+        new URL("./packages/agent-model/src/index.ts", import.meta.url),
+      ),
+      "@craftingtable/agent-core": fileURLToPath(
+        new URL("./packages/agent-core/src/index.ts", import.meta.url),
+      ),
+      "@craftingtable/agent-tools": fileURLToPath(
+        new URL("./packages/agent-tools/src/index.ts", import.meta.url),
+      ),
+      "@craftingtable/agent-skills": fileURLToPath(
+        new URL("./packages/agent-skills/src/index.ts", import.meta.url),
+      ),
+      "@craftingtable/agent-observability": fileURLToPath(
+        new URL("./packages/agent-observability/src/index.ts", import.meta.url),
+      ),
       "@craftingtable/agent-react": fileURLToPath(
         new URL("./packages/agent-react/src/index.ts", import.meta.url),
       ),

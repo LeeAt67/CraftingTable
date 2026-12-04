@@ -167,6 +167,45 @@ importers:
         specifier: ^3.25.76
         version: 3.25.76
 
+  packages/agent-core:
+    dependencies:
+      '@craftingtable/agent-model':
+        specifier: workspace:*
+        version: link:../agent-model
+      '@craftingtable/agent-observability':
+        specifier: workspace:*
+        version: link:../agent-observability
+      '@craftingtable/agent-protocol':
+        specifier: workspace:*
+        version: link:../agent-protocol
+      '@craftingtable/agent-skills':
+        specifier: workspace:*
+        version: link:../agent-skills
+      '@craftingtable/agent-tools':
+        specifier: workspace:*
+        version: link:../agent-tools
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+
+  packages/agent-model:
+    dependencies:
+      '@craftingtable/agent-protocol':
+        specifier: workspace:*
+        version: link:../agent-protocol
+      '@craftingtable/agent-sse':
+        specifier: workspace:*
+        version: link:../agent-sse
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+
+  packages/agent-observability:
+    dependencies:
+      '@craftingtable/agent-protocol':
+        specifier: workspace:*
+        version: link:../agent-protocol
+
   packages/agent-protocol:
     dependencies:
       zod:
@@ -187,6 +226,36 @@ importers:
       react:
         specifier: ^19.0.0
         version: 19.3.1
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+
+  packages/agent-skills:
+    dependencies:
+      '@craftingtable/agent-protocol':
+        specifier: workspace:*
+        version: link:../agent-protocol
+      '@craftingtable/agent-tools':
+        specifier: workspace:*
+        version: link:../agent-tools
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+
+  packages/agent-sse:
+    dependencies:
+      eventsource-encoder:
+        specifier: 1.0.2
+        version: 1.0.2
+      eventsource-parser:
+        specifier: 3.1.1
+        version: 3.1.1
+
+  packages/agent-tools:
+    dependencies:
+      '@craftingtable/agent-protocol':
+        specifier: workspace:*
+        version: link:../agent-protocol
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -1466,6 +1535,10 @@ packages:
 
   estree-walker@3.0.3:
     resolution: {integrity: sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g==}
+
+  eventsource-encoder@1.0.2:
+    resolution: {integrity: sha512-iG7mY5LhweLKpgxQ+YdW7Y6YjBgRzGMrKlXzeUpm0VtJpdeag32Q/DMQ11HAT7kO9Jx8dreUL5SHGl6KAGJ9Lg==}
+    engines: {node: '>=18.0.0'}
 
   eventsource-parser@3.1.1:
     resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
@@ -3752,6 +3825,8 @@ snapshots:
   estree-walker@3.0.3:
     dependencies:
       '@types/estree': 1.0.10
+
+  eventsource-encoder@1.0.2: {}
 
   eventsource-parser@3.1.1: {}
 

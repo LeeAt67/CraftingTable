@@ -39,6 +39,26 @@ const packages = [
 ] as const;
 
 describe("agent package boundaries", () => {
+  it("declares every source-derived runtime package", () => {
+    const runtimePackages = [
+      "agent-sse",
+      "agent-model",
+      "agent-core",
+      "agent-tools",
+      "agent-skills",
+      "agent-observability",
+    ] as const;
+
+    for (const packageName of runtimePackages) {
+      const manifest = readManifest("packages", packageName);
+
+      expect(manifest.name).toBe(`@craftingtable/${packageName}`);
+      expect(manifest.version).toBe("0.1.0");
+      expect(manifest.type).toBe("module");
+      expect(manifest.sideEffects).toBe(false);
+    }
+  });
+
   it("keeps the three public packages on lockstep ESM metadata", () => {
     for (const entry of packages) {
       const manifest = readManifest(entry.path);

@@ -21,6 +21,14 @@
       "@/*": ["./src/*"],
       "@craftingtable/agent-protocol": ["./packages/agent-protocol/src/index.ts"],
       "@craftingtable/agent": ["./packages/agent/src/index.ts"],
+      "@craftingtable/agent-sse": ["./packages/agent-sse/src/index.ts"],
+      "@craftingtable/agent-model": ["./packages/agent-model/src/index.ts"],
+      "@craftingtable/agent-core": ["./packages/agent-core/src/index.ts"],
+      "@craftingtable/agent-tools": ["./packages/agent-tools/src/index.ts"],
+      "@craftingtable/agent-skills": ["./packages/agent-skills/src/index.ts"],
+      "@craftingtable/agent-observability": [
+        "./packages/agent-observability/src/index.ts"
+      ],
       "@craftingtable/agent-react": ["./packages/agent-react/src/index.ts"]
     }
   },
