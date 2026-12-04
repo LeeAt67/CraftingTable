@@ -1,4 +1,5 @@
 import {
+  type ActiveTools,
   ToolLoopAgent,
   isStepCount,
   type Agent,
@@ -8,6 +9,10 @@ import {
   type StreamTextResult,
   type ToolSet,
 } from "ai";
+import {
+  RunScopedSkillState,
+  createSkillLoadTool,
+} from "../host/skill";
 import { createModelStepLifecycle } from "./lifecycle";
 import type {
   AgentContext,
@@ -71,20 +76,37 @@ export function createAgent<
   TOOLS extends ToolSet,
   CONTEXT extends AgentContext,
 >(options: CreateAgentOptions<TOOLS, CONTEXT>): RunAgent<TOOLS, CONTEXT> {
+  const skillState = new RunScopedSkillState({
+    skills: options.skills,
+    registeredToolNames: new Set(Object.keys(options.tools)),
+  });
   const lifecycle = createModelStepLifecycle<TOOLS, CONTEXT>({
     store: options.store,
     runId: options.context.runId,
     initialModelStepId: options.initialModelStepId,
   });
 
+  const runTools = {
+    ...options.tools,
+    skill_load: createSkillLoadTool(skillState),
+  } as TOOLS & {
+    skill_load: ReturnType<typeof createSkillLoadTool>;
+  };
+
   const agent = new ToolLoopAgent({
     model: options.model,
     instructions: options.instructions,
-    tools: options.tools,
+    tools: runTools,
     toolsContext: {} as never,
     stopWhen: isStepCount(options.maxSteps),
     runtimeContext: options.context,
-  }) as ToolLoopAgent<never, TOOLS, CONTEXT>;
+    prepareStep: () => ({
+      activeTools: skillState.activeTools as ActiveTools<
+        TOOLS & { skill_load: ReturnType<typeof createSkillLoadTool> }
+      >,
+      instructions: skillState.instructions(options.instructions),
+    }),
+  }) as unknown as ToolLoopAgent<never, TOOLS, CONTEXT>;
 
   return new CraftingTableRunAgent(agent, lifecycle);
 }
