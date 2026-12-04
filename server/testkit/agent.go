@@ -22,6 +22,7 @@ type CreateAgentModelStepRecord = core.CreateAgentModelStepRecord
 type CompleteAgentModelStepRecord = core.CompleteAgentModelStepRecord
 type BeginAgentToolCallRecord = core.BeginAgentToolCallRecord
 type CompleteAgentToolCallRecord = core.CompleteAgentToolCallRecord
+type UpdateAgentRunPartsRecord = core.UpdateAgentRunPartsRecord
 type StreamChunk = core.StreamChunk
 type EventJournal = core.EventJournal
 type JournalSnapshot = core.JournalSnapshot

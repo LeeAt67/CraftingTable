@@ -141,6 +141,15 @@ func run() error {
 	router := httpapi.NewRouter(logger)
 	today.NewController(sqliteStore, logger).Register(router)
 	docs.NewController(sqliteStore, logger).Register(router)
+	internalToken, err := resolveInternalToken(logger)
+	if err != nil {
+		return err
+	}
+	access.NewInternalGatewayController(
+		sqliteStore,
+		internalToken,
+		logger,
+	).Register(router)
 	access.NewSessionController(agentService, logger).Register(router)
 	streamHeartbeat, err := resolveAgentStreamHeartbeat()
 	if err != nil {
@@ -320,6 +329,25 @@ func resolveAgentRuntimeConfig() (core.RuntimeConfig, error) {
 	}
 	config.MaxToolCalls = maxToolCalls
 	return config, nil
+}
+
+func resolveInternalToken(logger *slog.Logger) (string, error) {
+	token := strings.TrimSpace(os.Getenv("CRAFTINGTABLE_INTERNAL_TOKEN"))
+	if token != "" {
+		return token, nil
+	}
+	if strings.EqualFold(
+		strings.TrimSpace(os.Getenv("NODE_ENV")),
+		"production",
+	) {
+		return "", fmt.Errorf(
+			"CRAFTINGTABLE_INTERNAL_TOKEN is required in production",
+		)
+	}
+	logger.Warn(
+		"CRAFTINGTABLE_INTERNAL_TOKEN is unset; internal Agent routes are limited to loopback",
+	)
+	return "", nil
 }
 
 func positiveEnvironmentInteger(name string, fallback int) (int, error) {

@@ -215,7 +215,9 @@ func isolatedEnvironment(overrides map[string]string) []string {
 		"CRAFTINGTABLE_AGENT_TOOLS_ENABLED":   {},
 		"CRAFTINGTABLE_AGENT_MAX_MODEL_STEPS": {},
 		"CRAFTINGTABLE_AGENT_MAX_TOOL_CALLS":  {},
+		"CRAFTINGTABLE_INTERNAL_TOKEN":        {},
 		"CRAFTINGTABLE_TEST_HOOKS":            {},
+		"NODE_ENV":                            {},
 	}
 	environment := make([]string, 0, len(os.Environ())+len(overrides))
 	for _, value := range os.Environ() {

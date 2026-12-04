@@ -73,6 +73,8 @@ type ToolInvocation struct {
 	ProviderCallID     string          `json:"providerCallId"`
 	ToolName           string          `json:"toolName"`
 	ToolVersion        string          `json:"toolVersion"`
+	SkillName          string          `json:"skillName"`
+	SkillVersion       string          `json:"skillVersion"`
 	Arguments          json.RawMessage `json:"arguments"`
 	Result             json.RawMessage `json:"result,omitempty"`
 	Status             string          `json:"status"`

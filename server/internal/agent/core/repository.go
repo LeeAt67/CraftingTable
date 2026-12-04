@@ -103,6 +103,8 @@ type BeginAgentToolCallRecord struct {
 	ProviderCallID string
 	ToolName       string
 	ToolVersion    string
+	SkillName      string
+	SkillVersion   string
 	Arguments      json.RawMessage
 	ArgumentsHash  string
 }
@@ -114,6 +116,12 @@ type CompleteAgentToolCallRecord struct {
 	EncodedBytes int
 }
 
+type UpdateAgentRunPartsRecord struct {
+	RunID         string
+	AssistantText string
+	ReasoningText string
+}
+
 type Repository interface {
 	CreateAgentSession(context.Context, CreateSessionRecord) (domain.Session, error)
 	ListAgentSessions(context.Context) ([]domain.Session, error)
@@ -123,6 +131,8 @@ type Repository interface {
 	FinalizeAgentRun(context.Context, FinalizeRunRecord) error
 	InterruptAgentRun(context.Context, InterruptRunRecord) error
 	GetAgentRun(context.Context, string) (domain.Run, error)
+	GetAgentRunExecution(context.Context, string) (domain.RunExecution, error)
+	UpdateAgentRunParts(context.Context, UpdateAgentRunPartsRecord) error
 	RecoverInterruptedAgentRuns(context.Context) (int, error)
 	CreateAgentModelStep(context.Context, CreateAgentModelStepRecord) (domain.AgentStep, error)
 	CompleteAgentModelStep(context.Context, CompleteAgentModelStepRecord) error

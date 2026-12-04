@@ -51,7 +51,9 @@ func TestSQLiteMigrationsAreRecordedAndChecksumGuarded(t *testing.T) {
 		"001_initial.sql",
 		"002_agent.sql",
 		"003_agent_reasoning.sql",
+		"005_agent_tools.sql",
 		"006_docs.sql",
+		"007_agent_tool_skill.sql",
 	} {
 		if len(applied[name]) != 64 {
 			t.Fatalf("migration %s checksum = %q", name, applied[name])
@@ -71,6 +73,90 @@ func TestSQLiteMigrationsAreRecordedAndChecksumGuarded(t *testing.T) {
 	_, err = testkit.OpenSQLite(ctx, path)
 	if err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("reopen error = %v, want checksum mismatch", err)
+	}
+}
+
+func TestSQLiteMigration007KeepsLegacyToolSkillAuditEmpty(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "tool-skill-migration.sqlite")
+	store, err := testkit.OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := store.CreateAgentSession(
+		ctx,
+		testkit.CreateSessionRecord{
+			ClientRequestID: "migration-session",
+			RequestHash:     "migration-session-hash",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execution, err := store.CreateAgentSendRun(
+		ctx,
+		testkit.CreateSendRunRecord{
+			SessionID:       session.ID,
+			ClientRequestID: "migration-run",
+			RequestHash:     "migration-run-hash",
+			UserMessageID:   "migration-user-message",
+			UserParts:       []string{"legacy tool"},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(
+		ctx,
+		`INSERT INTO agent_steps (
+		   id, run_id, step_index, kind, parent_step_id, status, created_at
+		 ) VALUES (
+		   'legacy-tool-step', ?, 99, 'tool', ?, 'completed',
+		   '2026-11-05T00:00:00Z'
+		 );
+		 INSERT INTO agent_tool_invocations (
+		   id, step_id, run_id, provider_call_id, tool_name, tool_version,
+		   arguments_json, arguments_hash, created_at, updated_at
+		 ) VALUES (
+		   'legacy-tool-invocation', 'legacy-tool-step', ?,
+		   'legacy-provider-call', 'legacy_tool', '0.1.0',
+		   '{}', 'hash', '2026-11-05T00:00:00Z', '2026-11-05T00:00:00Z'
+		 );`,
+		execution.Run.ID,
+		execution.ModelStepID,
+		execution.Run.ID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := testkit.OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	detail, err := reopened.GetAgentSession(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.ToolInvocations) != 1 {
+		t.Fatalf("tool invocation count = %d, want 1", len(detail.ToolInvocations))
+	}
+	invocation := detail.ToolInvocations[0]
+	if invocation.SkillName != "" || invocation.SkillVersion != "" {
+		t.Fatalf("legacy skill audit = %q/%q, want empty",
+			invocation.SkillName, invocation.SkillVersion)
 	}
 }
 

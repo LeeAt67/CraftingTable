@@ -922,6 +922,118 @@ func (s *SQLiteStore) GetAgentRun(
 	return getRunRecord(ctx, s.db, runID)
 }
 
+// GetAgentRunExecution resolves all durable IDs needed to execute one Run.
+func (s *SQLiteStore) GetAgentRunExecution(
+	ctx context.Context,
+	runID string,
+) (domain.RunExecution, error) {
+	return s.getRunExecution(ctx, runID)
+}
+
+// UpdateAgentRunParts persists cumulative text without finalizing the Run.
+func (s *SQLiteStore) UpdateAgentRunParts(
+	ctx context.Context,
+	input core.UpdateAgentRunPartsRecord,
+) error {
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		var (
+			assistantMessageID string
+			status             domain.RunStatus
+		)
+		err := tx.QueryRowContext(
+			ctx,
+			`SELECT assistant_message_id, status
+			 FROM agent_runs WHERE id = ?`,
+			input.RunID,
+		).Scan(&assistantMessageID, &status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return core.ErrRunNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load run for part update: %w", err)
+		}
+		if status != domain.RunRunning {
+			return &core.RunStateError{
+				Err:    core.ErrRunNotFound,
+				RunID:  input.RunID,
+				Status: status,
+			}
+		}
+
+		var assistantPartID string
+		err = tx.QueryRowContext(
+			ctx,
+			`SELECT id FROM agent_message_parts
+			 WHERE run_id = ? AND message_id = ? AND type = 'text'`,
+			input.RunID,
+			assistantMessageID,
+		).Scan(&assistantPartID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return core.ErrRunNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load assistant part for update: %w", err)
+		}
+
+		now := timestamp()
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE agent_message_parts
+			 SET text_content = ?, updated_at = ?
+			 WHERE id = ? AND run_id = ? AND type = 'text'`,
+			input.AssistantText,
+			now,
+			assistantPartID,
+			input.RunID,
+		); err != nil {
+			return fmt.Errorf("update assistant part: %w", err)
+		}
+
+		var reasoningPartID string
+		err = tx.QueryRowContext(
+			ctx,
+			`SELECT id FROM agent_message_parts
+			 WHERE run_id = ? AND message_id = ? AND type = 'reasoning'`,
+			input.RunID,
+			assistantMessageID,
+		).Scan(&reasoningPartID)
+		if errors.Is(err, sql.ErrNoRows) {
+			if strings.TrimSpace(input.ReasoningText) != "" {
+				return core.ErrRunNotFound
+			}
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load reasoning part for update: %w", err)
+		}
+		if strings.TrimSpace(input.ReasoningText) == "" {
+			if _, err := tx.ExecContext(
+				ctx,
+				`DELETE FROM agent_message_parts
+				 WHERE id = ? AND run_id = ? AND type = 'reasoning'`,
+				reasoningPartID,
+				input.RunID,
+			); err != nil {
+				return fmt.Errorf("delete empty reasoning part: %w", err)
+			}
+			return nil
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE agent_message_parts
+			 SET text_content = ?, updated_at = ?
+			 WHERE id = ? AND run_id = ? AND type = 'reasoning'`,
+			input.ReasoningText,
+			now,
+			reasoningPartID,
+			input.RunID,
+		); err != nil {
+			return fmt.Errorf("update reasoning part: %w", err)
+		}
+		return nil
+	})
+}
+
 func (s *SQLiteStore) ListAgentRunEvents(
 	ctx context.Context,
 	runID string,

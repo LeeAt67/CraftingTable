@@ -1,0 +1,413 @@
+package access
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"github.com/leeat/craftingtable/server/internal/agent/core"
+	"github.com/leeat/craftingtable/server/internal/agent/domain"
+	"github.com/leeat/craftingtable/server/internal/platform/httpapi"
+	"github.com/leeat/craftingtable/server/internal/platform/store"
+)
+
+const internalGatewayTestToken = "test-token"
+
+type gatewayFixture struct {
+	t      *testing.T
+	ctx    context.Context
+	sqlite *store.SQLiteStore
+	server *httptest.Server
+}
+
+type gatewayResponse[T any] struct {
+	Data T `json:"data"`
+}
+
+type gatewayErrorResponse struct {
+	Error struct {
+		Code string `json:"code"`
+	} `json:"error"`
+}
+
+type gatewayCreateRunResult struct {
+	RunID              string `json:"runId"`
+	SessionID          string `json:"sessionId"`
+	UserMessageID      string `json:"userMessageId"`
+	AssistantMessageID string `json:"assistantMessageId"`
+	AssistantPartID    string `json:"assistantPartId"`
+	ReasoningPartID    string `json:"reasoningPartId"`
+	InitialModelStepID string `json:"initialModelStepId"`
+}
+
+type gatewaySessionDetail struct {
+	Messages []struct {
+		ID     string `json:"id"`
+		Role   string `json:"role"`
+		Status string `json:"status"`
+		Seq    int    `json:"seq"`
+		Parts  []gatewayPart
+	} `json:"messages"`
+	MessageParts    []gatewayPart `json:"messageParts"`
+	ToolInvocations []struct {
+		SkillName    string `json:"skillName"`
+		SkillVersion string `json:"skillVersion"`
+	} `json:"toolInvocations"`
+}
+
+type gatewayPart struct {
+	MessageID string `json:"messageId"`
+	Type      string `json:"type"`
+	Status    string `json:"status"`
+	Content   struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+}
+
+func newGatewayFixture(t *testing.T) *gatewayFixture {
+	t.Helper()
+	ctx := context.Background()
+	sqlite, err := store.OpenSQLite(
+		ctx,
+		filepath.Join(t.TempDir(), "internal-gateway.sqlite"),
+	)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := sqlite.Close(); err != nil {
+			t.Errorf("close sqlite: %v", err)
+		}
+	})
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router := httpapi.NewRouter(logger)
+	NewInternalGatewayController(
+		sqlite,
+		internalGatewayTestToken,
+		logger,
+	).Register(router)
+	server := httptest.NewServer(router.Handler())
+	t.Cleanup(server.Close)
+
+	return &gatewayFixture{
+		t:      t,
+		ctx:    ctx,
+		sqlite: sqlite,
+		server: server,
+	}
+}
+
+func (f *gatewayFixture) request(
+	method string,
+	path string,
+	token string,
+	body any,
+	target any,
+) int {
+	f.t.Helper()
+	var requestBody io.Reader
+	if body != nil {
+		payload, err := json.Marshal(body)
+		if err != nil {
+			f.t.Fatalf("marshal request: %v", err)
+		}
+		requestBody = bytes.NewReader(payload)
+	}
+	request, err := http.NewRequestWithContext(
+		f.ctx,
+		method,
+		f.server.URL+path,
+		requestBody,
+	)
+	if err != nil {
+		f.t.Fatalf("create request: %v", err)
+	}
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		request.Header.Set("X-CraftingTable-Internal-Token", token)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		f.t.Fatalf("send request: %v", err)
+	}
+	defer response.Body.Close()
+	if target != nil {
+		if err := json.NewDecoder(response.Body).Decode(target); err != nil {
+			f.t.Fatalf("decode response: %v", err)
+		}
+	}
+	return response.StatusCode
+}
+
+func (f *gatewayFixture) createSession(clientRequestID string) domain.Session {
+	f.t.Helper()
+	session, err := f.sqlite.CreateAgentSession(
+		f.ctx,
+		core.CreateSessionRecord{
+			ClientRequestID: clientRequestID,
+			RequestHash:     clientRequestID + "-hash",
+		},
+	)
+	if err != nil {
+		f.t.Fatalf("create session: %v", err)
+	}
+	return session
+}
+
+func TestInternalGatewayRejectsBadToken(t *testing.T) {
+	fixture := newGatewayFixture(t)
+
+	for name, token := range map[string]string{
+		"missing": "",
+		"wrong":   "wrong-token",
+	} {
+		t.Run(name, func(t *testing.T) {
+			status := fixture.request(
+				http.MethodGet,
+				"/internal/agent/session/list",
+				token,
+				nil,
+				&gatewayErrorResponse{},
+			)
+			if status != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401", status)
+			}
+		})
+	}
+}
+
+func TestInternalGatewayRejectsMissingSession(t *testing.T) {
+	fixture := newGatewayFixture(t)
+
+	status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId":       "missing-session",
+			"clientRequestId": "request-missing-session",
+			"userMessage": map[string]any{
+				"id":   "user-message-missing-session",
+				"text": "hello",
+			},
+		},
+		&gatewayErrorResponse{},
+	)
+	if status != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", status)
+	}
+}
+
+func TestInternalGatewayRunCreateIsIdempotent(t *testing.T) {
+	fixture := newGatewayFixture(t)
+	session := fixture.createSession("session-idempotent")
+	body := map[string]any{
+		"sessionId":       session.ID,
+		"clientRequestId": "request-idempotent",
+		"userMessage": map[string]any{
+			"id":   "user-message-idempotent",
+			"text": "same request",
+		},
+	}
+
+	var first gatewayResponse[gatewayCreateRunResult]
+	if status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		body,
+		&first,
+	); status != http.StatusOK {
+		t.Fatalf("first status = %d, want 200", status)
+	}
+	var second gatewayResponse[gatewayCreateRunResult]
+	if status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		body,
+		&second,
+	); status != http.StatusOK {
+		t.Fatalf("second status = %d, want 200", status)
+	}
+	if first.Data.RunID == "" || second.Data.RunID != first.Data.RunID {
+		t.Fatalf("run ids = %q and %q, want the same non-empty id",
+			first.Data.RunID, second.Data.RunID)
+	}
+
+	body["userMessage"] = map[string]any{
+		"id":   "user-message-idempotent",
+		"text": "different request",
+	}
+	var conflict gatewayErrorResponse
+	if status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		body,
+		&conflict,
+	); status != http.StatusConflict {
+		t.Fatalf("conflict status = %d, want 409", status)
+	}
+}
+
+func TestInternalGatewayPersistsRunPartsToolAndSession(t *testing.T) {
+	fixture := newGatewayFixture(t)
+	session := fixture.createSession("session-persisted")
+
+	var created gatewayResponse[gatewayCreateRunResult]
+	status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId":       session.ID,
+			"clientRequestId": "request-persisted",
+			"userMessage": map[string]any{
+				"id":   "user-message-persisted",
+				"text": "summarize today",
+			},
+		},
+		&created,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("create run status = %d, want 200", status)
+	}
+	result := created.Data
+	if result.RunID == "" ||
+		result.SessionID != session.ID ||
+		result.UserMessageID != "user-message-persisted" ||
+		result.AssistantMessageID == "" ||
+		result.AssistantPartID == "" ||
+		result.ReasoningPartID == "" ||
+		result.InitialModelStepID == "" {
+		t.Fatalf("create run result = %#v", result)
+	}
+
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/update-parts",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId":         result.RunID,
+			"assistantText": "intermediate answer",
+			"reasoningText": "intermediate reasoning",
+		},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("update parts status = %d, want 204", status)
+	}
+
+	var createdTool gatewayResponse[struct {
+		StepID string `json:"stepId"`
+	}]
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/tool-call/create",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId":          result.RunID,
+			"parentStepId":   result.InitialModelStepID,
+			"providerCallId": "provider-call-1",
+			"toolName":       "today_search",
+			"toolVersion":    "1.0.0",
+			"skillName":      "today",
+			"skillVersion":   "1.0.0",
+			"arguments":      map[string]any{"query": "today"},
+		},
+		&createdTool,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("create tool status = %d, want 200", status)
+	}
+	if createdTool.Data.StepID == "" {
+		t.Fatalf("tool step id is empty")
+	}
+
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/tool-call/complete",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId":        result.RunID,
+			"stepId":       createdTool.Data.StepID,
+			"encodedBytes": 21,
+			"result": map[string]any{
+				"type":   "result",
+				"output": map[string]any{"items": []any{}},
+			},
+		},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("complete tool status = %d, want 204", status)
+	}
+
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/complete",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId":         result.RunID,
+			"status":        "completed",
+			"assistantText": "final answer",
+			"reasoningText": "",
+		},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("complete run status = %d, want 204", status)
+	}
+
+	var detail gatewayResponse[gatewaySessionDetail]
+	status = fixture.request(
+		http.MethodGet,
+		"/internal/agent/session/get?sessionId="+session.ID,
+		internalGatewayTestToken,
+		nil,
+		&detail,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("get session status = %d, want 200", status)
+	}
+	var assistantMessageID string
+	for _, message := range detail.Data.Messages {
+		if message.Role == "assistant" && message.ID == result.AssistantMessageID {
+			assistantMessageID = message.ID
+			if message.Status != "complete" {
+				t.Fatalf("assistant message status = %q, want complete", message.Status)
+			}
+		}
+	}
+	if assistantMessageID == "" {
+		t.Fatalf("assistant message %q not found", result.AssistantMessageID)
+	}
+	var assistantText string
+	for _, part := range detail.Data.MessageParts {
+		if part.MessageID == assistantMessageID && part.Type == "text" {
+			assistantText = part.Content.Text
+		}
+	}
+	if assistantText != "final answer" {
+		t.Fatalf("assistant text = %q, want final answer", assistantText)
+	}
+	if len(detail.Data.ToolInvocations) != 1 {
+		t.Fatalf("tool invocation count = %d, want 1", len(detail.Data.ToolInvocations))
+	}
+	invocation := detail.Data.ToolInvocations[0]
+	if invocation.SkillName != "today" || invocation.SkillVersion != "1.0.0" {
+		t.Fatalf("tool skill audit = %q/%q, want today/1.0.0",
+			invocation.SkillName, invocation.SkillVersion)
+	}
+}
