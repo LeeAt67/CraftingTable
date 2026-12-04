@@ -11,6 +11,10 @@
 
 - [ADR-001 Agent Run Recovery](./ADR-001-agent-run-recovery.md)
 
+## 参考调研
+
+- [参考项目 Coordinator 架构借鉴笔记](../research/2026-11-07-reference-project-coordinator-decomposition.md)：记录后续拆分 Coordinator 时可借鉴的职责边界，不改变当前执行链路。
+
 ## 系统架构
 
 ![CraftingTable Agent 系统架构](./agent-system-architecture.png)
@@ -25,6 +29,21 @@
 - Runtime 不访问数据库，Repository 不依赖 HTTP。
 
 源文件：[agent-system-architecture.svg](./agent-system-architecture.svg)
+
+## Tool Calling
+
+![Agent Tool Calling 架构](./agent-tool-calling-flow.png)
+
+这张图按一次真实 Tool Calling 闭环展开：
+
+- 模型通过 `tool_choice=auto` 决定是否返回 ToolCall。
+- SSE Parser 按 `index` 聚合跨事件参数分片。
+- Registry 在 Handler 执行前校验 JSON Schema。
+- ToolExecutor 负责超时、取消、panic 和结果边界。
+- Today Tool 通过领域 Reader 查询 SQLite，不直接持有 SQL。
+- ToolResult 以 `role=tool` 消息进入下一次模型请求，而不是 `user_message`。
+
+详细说明：[Agent Tool Calling 架构](./agent-tool-calling-flow.md)
 
 ## 分层与依赖方向
 
@@ -100,12 +119,13 @@ Bootstrap -> create Adapter -> inject Port
 当前主线只实现单 Agent：
 
 - 一次只维护一条 Live Run。
-- 一次 Run 当前只有一个 model Step。
-- 不接入工具、Skills、MCP、多 Agent 或评测平台。
+- 一次 Run 最多 4 个 Model Step 和 8 个 ToolCall。
+- 已接入只读 Today 工具、Tool Registry、JSON Schema 校验和 ToolExecutor。
+- 不接入 Skills、MCP、多 Agent 或评测平台。
 
 以下能力只保留领域模型和协议扩展点，不进入当前执行链路：
 
-- 工具调用与 Tool Registry。
+- 工具审批、Shell、文件写入和沙箱。
 - Skills 版本化和上下文注入。
 - MCP Client。
 - 父子 Run 和子 Agent。
