@@ -120,6 +120,82 @@ describe("AgentEffect", () => {
     expect(useAgentStore.getState().liveRun).toBeNull();
   });
 
+  it("restores persisted tool invocations into assistant message parts", async () => {
+    const detail = {
+      session: {
+        id: "session-tools",
+        title: "工具历史",
+        createdAt: "2026-11-05T00:00:00Z",
+        updatedAt: "2026-11-05T00:00:02Z",
+      },
+      messages: [
+        {
+          id: "assistant-tools",
+          sessionId: "session-tools",
+          seq: 2,
+          role: "assistant" as const,
+          status: "complete" as const,
+          activeRunId: "run-tools",
+          userMessageId: "user-tools",
+          createdAt: "2026-11-05T00:00:00Z",
+          updatedAt: "2026-11-05T00:00:02Z",
+        },
+      ],
+      messageParts: [],
+      toolInvocations: [
+        {
+          id: "invocation-1",
+          runId: "run-tools",
+          stepId: "step-tool-1",
+          assistantMessageId: "assistant-tools",
+          providerCallId: "call-1",
+          toolName: "today_search",
+          toolVersion: "1.0.0",
+          arguments: { date: "2026-11-06" },
+          result: {
+            content: [{ type: "text", text: "found" }],
+            isError: false,
+            truncated: false,
+            encodedBytes: 7,
+          },
+          status: "completed" as const,
+          isError: false,
+          truncated: false,
+          encodedBytes: 7,
+          createdAt: "2026-11-05T00:00:00Z",
+          updatedAt: "2026-11-05T00:00:01Z",
+          finishedAt: "2026-11-05T00:00:01Z",
+        },
+      ],
+      activeRun: null,
+      nextMessageCursor: null,
+    };
+    const model: AgentModel = {
+      ...createFakeAgentModel({ chunkDelayMs: 0 }),
+      getSession: async () => [detail, null],
+    };
+    const effect = createAgentEffect(model, { success: () => undefined });
+
+    await effect.loadSession("session-tools");
+
+    expect(
+      useAgentStore.getState().partsByMessageId["assistant-tools"],
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "step-tool-1",
+          type: "tool",
+          status: "complete",
+          content: expect.objectContaining({
+            toolName: "today_search",
+            arguments: { date: "2026-11-06" },
+            result: expect.objectContaining({ encodedBytes: 7 }),
+          }),
+        }),
+      ]),
+    );
+  });
+
   it("keeps the live run when another session is opened", async () => {
     const effect = createAgentEffect(
       createFakeAgentModel({ chunkDelayMs: 1000 }),

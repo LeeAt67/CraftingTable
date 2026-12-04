@@ -48,4 +48,35 @@ describe("agentStreamSchema", () => {
     expect(delta?.kind).toBe("known");
     expect(ended?.kind).toBe("known");
   });
+
+  it("accepts tool start and result chunks", () => {
+    const [started, startError] = parseAgentStreamPart({
+      type: "tool-call-start",
+      id: "step-tool-1",
+      toolCallId: "call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      arguments: { date: "2026-11-06" },
+    });
+    const [result, resultError] = parseAgentStreamPart({
+      type: "tool-call-result",
+      id: "step-tool-1",
+      toolCallId: "call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      arguments: { date: "2026-11-06" },
+      status: "completed",
+      result: {
+        content: [{ type: "text", text: "found" }],
+        isError: false,
+        truncated: false,
+        encodedBytes: 7,
+      },
+    });
+
+    expect(startError).toBeNull();
+    expect(resultError).toBeNull();
+    expect(started?.kind).toBe("known");
+    expect(result?.kind).toBe("known");
+  });
 });

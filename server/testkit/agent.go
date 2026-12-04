@@ -6,6 +6,7 @@ import (
 	"github.com/leeat/craftingtable/server/internal/agent/core"
 	"github.com/leeat/craftingtable/server/internal/agent/domain"
 	"github.com/leeat/craftingtable/server/internal/agent/provider"
+	"github.com/leeat/craftingtable/server/internal/agent/skills"
 	"github.com/leeat/craftingtable/server/internal/agent/tools"
 	"github.com/leeat/craftingtable/server/internal/platform/store"
 	"github.com/leeat/craftingtable/server/internal/today"
@@ -42,6 +43,7 @@ type ToolDefinition = core.ToolDefinition
 type ToolResult = core.ToolResult
 type ToolResultContent = core.ToolResultContent
 type ToolError = core.ToolError
+type SkillDefinition = skills.Definition
 type TodayReader = tools.TodayReader
 type CreateItemInput = today.CreateItemInput
 type Item = today.Item
@@ -57,7 +59,9 @@ var NewEventJournal = core.NewEventJournal
 var NewAgentService = core.NewService
 var NewAgentServiceWithConfig = core.NewServiceWithConfig
 var NewServiceWithTools = core.NewServiceWithTools
+var NewServiceWithSkills = core.NewServiceWithSkills
 var NewToolRegistry = core.NewToolRegistry
+var NewSkillRegistry = skills.NewRegistry
 var NewTodayTools = tools.NewTodayTools
 var NewOpenAICompatible = provider.NewOpenAICompatible
 var DefaultRuntimeConfig = core.DefaultRuntimeConfig
@@ -78,6 +82,8 @@ const (
 	StreamReasoningStart = core.StreamReasoningStart
 	StreamReasoningDelta = core.StreamReasoningDelta
 	StreamReasoningEnd   = core.StreamReasoningEnd
+	StreamToolCallStart  = core.StreamToolCallStart
+	StreamToolCallResult = core.StreamToolCallResult
 	StreamTextDelta      = core.StreamTextDelta
 	StreamFinish         = core.StreamFinish
 )

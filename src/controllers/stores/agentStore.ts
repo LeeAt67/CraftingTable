@@ -4,7 +4,9 @@ import type {
   AgentMessage,
   AgentMessagePart,
   AgentSession,
+  AgentToolInvocation,
 } from "@/models/agentContracts";
+import { toolInvocationToPart } from "@/models/agentToolParts";
 
 export type AgentSendPhase = "idle" | "submitting" | "streaming" | "error";
 
@@ -26,6 +28,7 @@ type AgentActions = {
     sessionId: string,
     messages: AgentMessage[],
     parts?: AgentMessagePart[],
+    toolInvocations?: AgentToolInvocation[],
   ) => void;
   appendMessage: (sessionId: string, message: AgentMessage) => void;
   upsertMessage: (sessionId: string, message: AgentMessage) => void;
@@ -63,12 +66,22 @@ export const useAgentStore = create<AgentState & AgentActions>()((set) => ({
       };
     }),
   setActiveSession: (activeSessionId) => set({ activeSessionId }),
-  setSessionMessages: (sessionId, messages, parts = []) =>
+  setSessionMessages: (
+    sessionId,
+    messages,
+    parts = [],
+    toolInvocations = [],
+  ) =>
     set((state) => {
       const partsByMessageId = { ...state.partsByMessageId };
+      const restoredToolParts = toolInvocations.map(toolInvocationToPart);
       for (const message of messages) {
-        partsByMessageId[message.id] = parts
-          .filter((part) => part.messageId === message.id)
+        partsByMessageId[message.id] = [
+          ...parts.filter((part) => part.messageId === message.id),
+          ...restoredToolParts.filter(
+            (part) => part.messageId === message.id,
+          ),
+        ]
           .sort((left, right) => left.index - right.index);
       }
       return {

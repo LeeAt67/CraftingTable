@@ -59,6 +59,34 @@ function finishFrame(cursor: number) {
   })}\n\n`;
 }
 
+function toolFrames() {
+  return [
+    `id: 2\ndata: ${JSON.stringify({
+      type: "tool-call-start",
+      id: "step-tool-1",
+      toolCallId: "call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      arguments: { date: "2026-11-06" },
+    })}\n\n`,
+    `id: 3\ndata: ${JSON.stringify({
+      type: "tool-call-result",
+      id: "step-tool-1",
+      toolCallId: "call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      arguments: { date: "2026-11-06" },
+      status: "completed",
+      result: {
+        content: [{ type: "text", text: "found" }],
+        isError: false,
+        truncated: false,
+        encodedBytes: 7,
+      },
+    })}\n\n`,
+  ];
+}
+
 function materializer() {
   return createAgentRunMaterializer({
     sessionId: "session-1",
@@ -151,6 +179,44 @@ describe("AgentRunClient", () => {
       "/api/v1/agent/run/stream?runId=run-1&after=0",
       "/api/v1/agent/run/stream?runId=run-1&after=2",
     ]);
+  });
+
+  it("materializes live tool start and result events by step id", async () => {
+    const input = baseInput(async () =>
+      streamResponse([
+        startFrame(1),
+        ...toolFrames(),
+        textFrame(4, "完成"),
+        finishFrame(5),
+        "data: [DONE]\n\n",
+      ]),
+    );
+    let finalTool:
+      | {
+          id: string;
+          status: string;
+          resultBytes?: number;
+        }
+      | undefined;
+    input.handlers.onSnapshot = (snapshot) => {
+      const tool = snapshot.parts.find((part) => part.type === "tool");
+      if (tool?.type === "tool" && tool.content.result) {
+        finalTool = {
+          id: tool.id,
+          status: tool.status,
+          resultBytes: tool.content.result.encodedBytes,
+        };
+      }
+    };
+
+    const [, error] = await consumeAgentRun(input);
+
+    expect(error).toBeNull();
+    expect(finalTool).toEqual({
+      id: "step-tool-1",
+      status: "complete",
+      resultBytes: 7,
+    });
   });
 
   it("falls back to persisted session detail when the cursor expired", async () => {

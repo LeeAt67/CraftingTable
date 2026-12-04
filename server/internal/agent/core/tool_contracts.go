@@ -58,6 +58,14 @@ type ToolResult struct {
 	Truncated    bool                `json:"truncated"`
 	EncodedBytes int                 `json:"encodedBytes"`
 	CreatedAt    string              `json:"createdAt,omitempty"`
+	Activation   *ToolActivation     `json:"activation,omitempty"`
+}
+
+// ToolActivation declares capabilities that become available to the same Run.
+type ToolActivation struct {
+	SkillName    string   `json:"skillName"`
+	SkillVersion string   `json:"skillVersion"`
+	ToolNames    []string `json:"toolNames"`
 }
 
 // ToolError is a stable error safe to return to the model.

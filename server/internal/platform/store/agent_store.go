@@ -173,6 +173,10 @@ func (s *SQLiteStore) GetAgentSession(
 	if err != nil {
 		return domain.SessionDetail{}, err
 	}
+	toolInvocations, err := listToolInvocations(ctx, tx, sessionID)
+	if err != nil {
+		return domain.SessionDetail{}, err
+	}
 	activeRun, err := getActiveRun(ctx, tx, sessionID)
 	if err != nil {
 		return domain.SessionDetail{}, err
@@ -181,6 +185,7 @@ func (s *SQLiteStore) GetAgentSession(
 		Session:           session,
 		Messages:          messages,
 		MessageParts:      parts,
+		ToolInvocations:   toolInvocations,
 		ActiveRun:         activeRun,
 		NextMessageCursor: nil,
 	}, nil

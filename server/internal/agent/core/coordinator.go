@@ -54,6 +54,7 @@ type Coordinator struct {
 	provider   StreamProvider
 	registry   *ToolRegistry
 	tools      *ToolExecutor
+	skills     SkillToolSource
 	logger     *slog.Logger
 	baseCtx    context.Context
 	mu         sync.RWMutex
@@ -67,13 +68,14 @@ func NewCoordinator(
 	logger *slog.Logger,
 	config RuntimeConfig,
 ) *Coordinator {
-	return newCoordinator(repository, provider, nil, logger, config)
+	return newCoordinator(repository, provider, nil, nil, logger, config)
 }
 
 func newCoordinator(
 	repository Repository,
 	provider StreamProvider,
 	registry *ToolRegistry,
+	skills SkillToolSource,
 	logger *slog.Logger,
 	config RuntimeConfig,
 ) *Coordinator {
@@ -86,6 +88,7 @@ func newCoordinator(
 		provider:   provider,
 		registry:   registry,
 		tools:      tools,
+		skills:     skills,
 		logger:     logger,
 		baseCtx:    context.Background(),
 		runs:       make(map[string]*activeRun),
@@ -284,6 +287,32 @@ func (s *runStream) close() error {
 	))
 }
 
+func (s *runStream) toolStart(call ToolCall) error {
+	chunk := s.chunk(StreamToolCallStart, call.StepID)
+	chunk.ToolCallID = call.ProviderCallID
+	chunk.ToolName = call.Name
+	chunk.ToolVersion = call.Version
+	chunk.ToolArguments = append(
+		json.RawMessage(nil),
+		call.Arguments...,
+	)
+	return s.active.journal.Append(chunk)
+}
+
+func (s *runStream) toolResult(call ToolCall, result ToolResult) error {
+	chunk := s.chunk(StreamToolCallResult, call.StepID)
+	chunk.ToolCallID = call.ProviderCallID
+	chunk.ToolName = call.Name
+	chunk.ToolVersion = call.Version
+	chunk.ToolArguments = append(
+		json.RawMessage(nil),
+		call.Arguments...,
+	)
+	resultCopy := result
+	chunk.ToolResult = &resultCopy
+	return s.active.journal.Append(chunk)
+}
+
 func (c *Coordinator) execute(active *activeRun) {
 	defer close(active.done)
 	defer c.stopRun(active)
@@ -326,6 +355,7 @@ func (c *Coordinator) executeModelToolLoop(active *activeRun) error {
 	modelSteps := 0
 	toolCallsUsed := 0
 	seenProviderCallIDs := make(map[string]struct{})
+	loadedSkills := make(map[string]struct{})
 
 	for {
 		if modelSteps >= c.config.MaxModelSteps {
@@ -333,8 +363,17 @@ func (c *Coordinator) executeModelToolLoop(active *activeRun) error {
 		}
 
 		request := ModelRequest{Messages: messages}
+		var allowedTools map[string]struct{}
 		if c.config.ToolsEnabled && c.tools != nil && c.registry != nil {
-			request.Tools = c.registry.ProviderTools()
+			if c.skills != nil {
+				request.Tools = c.skills.ProviderTools(loadedSkills)
+				allowedTools = make(map[string]struct{}, len(request.Tools))
+				for _, tool := range request.Tools {
+					allowedTools[tool.Function.Name] = struct{}{}
+				}
+			} else {
+				request.Tools = c.registry.ProviderTools()
+			}
 			request.ToolChoice = "auto"
 		}
 		body, err := c.provider.Stream(active.ctx, request)
@@ -418,19 +457,23 @@ func (c *Coordinator) executeModelToolLoop(active *activeRun) error {
 			ToolCalls: turn.ToolCalls,
 		})
 		for _, providerCall := range turn.ToolCalls {
-			message, err := c.executeToolCall(
+			executed, err := c.executeToolCall(
 				active,
 				modelStepID,
 				providerCall,
+				allowedTools,
 			)
 			if err != nil {
 				return err
 			}
 			messages = append(messages, ProviderMessage{
 				Role:       "tool",
-				Content:    message,
+				Content:    executed.context,
 				ToolCallID: providerCall.ID,
 			})
+			if executed.activation != nil {
+				loadedSkills[executed.activation.SkillName] = struct{}{}
+			}
 			toolCallsUsed++
 		}
 
@@ -448,11 +491,17 @@ func (c *Coordinator) executeModelToolLoop(active *activeRun) error {
 	}
 }
 
+type executedToolCall struct {
+	context    string
+	activation *ToolActivation
+}
+
 func (c *Coordinator) executeToolCall(
 	active *activeRun,
 	parentStepID string,
 	providerCall ProviderToolCall,
-) (string, error) {
+	allowedTools map[string]struct{},
+) (executedToolCall, error) {
 	version := c.toolVersion(providerCall.Function.Name)
 	arguments := providerCall.Function.Arguments
 	argumentsHash := hashToolArguments(arguments)
@@ -479,14 +528,14 @@ func (c *Coordinator) executeToolCall(
 		},
 	)
 	if err != nil {
-		return "", toolExecutionFailure(err)
+		return executedToolCall{}, toolExecutionFailure(err)
 	}
 
 	callID := serverToolCallID(
 		active.execution.Run.ID,
 		providerCall.ID,
 	)
-	result, err := c.tools.Execute(active.ctx, ToolCall{
+	call := ToolCall{
 		ID:             callID,
 		ProviderCallID: providerCall.ID,
 		RunID:          active.execution.Run.ID,
@@ -495,9 +544,23 @@ func (c *Coordinator) executeToolCall(
 		Version:        version,
 		Arguments:      arguments,
 		ArgumentsHash:  argumentsHash,
-	})
+	}
+	if err := active.stream.toolStart(call); err != nil {
+		return executedToolCall{}, toolExecutionFailure(err)
+	}
+	var result ToolResult
+	if _, allowed := allowedTools[providerCall.Function.Name]; allowedTools != nil &&
+		!allowed {
+		result, err = encodeToolResult(
+			toolErrorResult(call, notFoundToolError(providerCall.Function.Name)),
+			call,
+			4096,
+		)
+	} else {
+		result, err = c.tools.Execute(active.ctx, call)
+	}
 	if err != nil {
-		return "", err
+		return executedToolCall{}, err
 	}
 	if err := c.repository.CompleteAgentToolCall(
 		active.ctx,
@@ -508,13 +571,19 @@ func (c *Coordinator) executeToolCall(
 			EncodedBytes: result.EncodedBytes,
 		},
 	); err != nil {
-		return "", toolExecutionFailure(err)
+		return executedToolCall{}, toolExecutionFailure(err)
+	}
+	if err := active.stream.toolResult(call, result); err != nil {
+		return executedToolCall{}, toolExecutionFailure(err)
 	}
 	content, err := encodeToolResultContext(result)
 	if err != nil {
-		return "", toolExecutionFailure(err)
+		return executedToolCall{}, toolExecutionFailure(err)
 	}
-	return content, nil
+	return executedToolCall{
+		context:    content,
+		activation: result.Activation,
+	}, nil
 }
 
 func (c *Coordinator) completeModelStep(

@@ -122,4 +122,51 @@ describe("AgentRunMaterializer reasoning", () => {
       content: { type: "reasoning", text: "已恢复推理，继续" },
     });
   });
+
+  it("upserts tool start and result by the durable step id", () => {
+    const run = materializer();
+    run.start(handle, "2026-11-05T00:00:00.000Z");
+    const started = run.toolStart({
+      id: "step-tool-1",
+      toolCallId: "call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      arguments: { date: "2026-11-06" },
+      cursor: 3,
+    });
+    const completed = run.toolResult({
+      id: "step-tool-1",
+      toolCallId: "call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      arguments: { date: "2026-11-06" },
+      status: "completed",
+      result: {
+        content: [{ type: "text", text: "found" }],
+        isError: false,
+        truncated: false,
+        encodedBytes: 7,
+      },
+      cursor: 4,
+    });
+
+    expect(started.parts.filter((part) => part.type === "tool")).toHaveLength(1);
+    expect(started.parts.find((part) => part.type === "tool")).toMatchObject({
+      id: "step-tool-1",
+      status: "streaming",
+      content: {
+        toolName: "today_search",
+        result: null,
+      },
+    });
+    expect(completed.parts.filter((part) => part.type === "tool")).toHaveLength(1);
+    expect(completed.parts.find((part) => part.type === "tool")).toMatchObject({
+      id: "step-tool-1",
+      status: "complete",
+      content: {
+        toolName: "today_search",
+        result: { encodedBytes: 7 },
+      },
+    });
+  });
 });

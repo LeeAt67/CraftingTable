@@ -19,6 +19,7 @@ import {
   createAgentRunMaterializer,
   type RunMaterializer,
 } from "@/models/agentRunMaterializer";
+import { toolInvocationToPart } from "@/models/agentToolParts";
 import {
   cancelAgentRun,
   createAgentSession,
@@ -116,9 +117,18 @@ function activeAssistantSnapshot(
   }
   return {
     message,
-    parts: detail.messageParts.filter(
-      (part) => part.messageId === message.id && part.runId === runId,
-    ),
+    parts: [
+      ...detail.messageParts.filter(
+        (part) => part.messageId === message.id && part.runId === runId,
+      ),
+      ...(detail.toolInvocations ?? [])
+        .filter(
+          (invocation) =>
+            invocation.runId === runId &&
+            invocation.assistantMessageId === message.id,
+        )
+        .map(toolInvocationToPart),
+    ],
   };
 }
 
@@ -188,9 +198,18 @@ async function recoverStartedRun(input: {
   }
   const snapshot = {
     message,
-    parts: detail.messageParts.filter(
-      (part) => part.messageId === message.id && part.runId === runId,
-    ),
+    parts: [
+      ...detail.messageParts.filter(
+        (part) => part.messageId === message.id && part.runId === runId,
+      ),
+      ...(detail.toolInvocations ?? [])
+        .filter(
+          (invocation) =>
+            invocation.runId === runId &&
+            invocation.assistantMessageId === message.id,
+        )
+        .map(toolInvocationToPart),
+    ],
   };
   const status = statusFromPersistedMessage(message.status);
   input.handlers.onStarted({

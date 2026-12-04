@@ -107,6 +107,18 @@ function cloneMessage(message: AgentMessage): AgentMessage {
 }
 
 function clonePart(part: AgentMessagePart): AgentMessagePart {
+  if (part.type === "tool") {
+    return {
+      ...part,
+      content: {
+        ...part.content,
+        arguments: structuredClone(part.content.arguments),
+        result: part.content.result
+          ? structuredClone(part.content.result)
+          : null,
+      },
+    };
+  }
   if (part.type === "error") {
     return {
       ...part,

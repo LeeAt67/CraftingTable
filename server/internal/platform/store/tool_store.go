@@ -253,6 +253,93 @@ func (s *SQLiteStore) CompleteAgentToolCall(
 	})
 }
 
+func listToolInvocations(
+	ctx context.Context,
+	tx *sql.Tx,
+	sessionID string,
+) ([]domain.ToolInvocation, error) {
+	rows, err := tx.QueryContext(
+		ctx,
+		`SELECT
+		   ti.id,
+		   ti.run_id,
+		   ti.step_id,
+		   ar.assistant_message_id,
+		   ti.provider_call_id,
+		   ti.tool_name,
+		   ti.tool_version,
+		   ti.arguments_json,
+		   ti.result_json,
+		   ti.result_is_error,
+		   ti.result_truncated,
+		   ti.encoded_bytes,
+		   step.status,
+		   step.error_code,
+		   ti.created_at,
+		   ti.updated_at,
+		   step.finished_at
+		 FROM agent_tool_invocations ti
+		 JOIN agent_steps step ON step.id = ti.step_id
+		 JOIN agent_runs ar ON ar.id = ti.run_id
+		 WHERE ar.session_id = ?
+		 ORDER BY ar.started_at, step.step_index`,
+		sessionID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list session tool invocations: %w", err)
+	}
+	defer rows.Close()
+
+	invocations := make([]domain.ToolInvocation, 0)
+	for rows.Next() {
+		var (
+			invocation domain.ToolInvocation
+			arguments  string
+			result     string
+			errorCode  sql.NullString
+			finishedAt sql.NullString
+		)
+		if err := rows.Scan(
+			&invocation.ID,
+			&invocation.RunID,
+			&invocation.StepID,
+			&invocation.AssistantMessageID,
+			&invocation.ProviderCallID,
+			&invocation.ToolName,
+			&invocation.ToolVersion,
+			&arguments,
+			&result,
+			&invocation.IsError,
+			&invocation.Truncated,
+			&invocation.EncodedBytes,
+			&invocation.Status,
+			&errorCode,
+			&invocation.CreatedAt,
+			&invocation.UpdatedAt,
+			&finishedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan session tool invocation: %w", err)
+		}
+		invocation.Arguments = json.RawMessage(arguments)
+		if result != "" {
+			invocation.Result = json.RawMessage(result)
+		}
+		if errorCode.Valid {
+			value := errorCode.String
+			invocation.ErrorCode = &value
+		}
+		if finishedAt.Valid {
+			value := finishedAt.String
+			invocation.FinishedAt = &value
+		}
+		invocations = append(invocations, invocation)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate session tool invocations: %w", err)
+	}
+	return invocations, nil
+}
+
 func ensureAgentRunRunning(
 	ctx context.Context,
 	tx *sql.Tx,

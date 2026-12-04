@@ -112,6 +112,44 @@ export function reduceAgentStream(
         },
         null,
       ];
+    case "tool-call-start":
+      return [
+        {
+          state: nextState("streaming"),
+          events: [
+            {
+              type: "tool-start",
+              id: part.id,
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              toolVersion: part.toolVersion,
+              arguments: part.arguments,
+              cursor: frame.cursor,
+            },
+          ],
+        },
+        null,
+      ];
+    case "tool-call-result":
+      return [
+        {
+          state: nextState("streaming"),
+          events: [
+            {
+              type: "tool-result",
+              id: part.id,
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              toolVersion: part.toolVersion,
+              arguments: part.arguments,
+              status: part.status,
+              result: part.result,
+              cursor: frame.cursor,
+            },
+          ],
+        },
+        null,
+      ];
     case "finish":
       return [
         {

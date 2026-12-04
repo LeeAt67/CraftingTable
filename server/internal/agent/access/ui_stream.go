@@ -1,12 +1,82 @@
 package access
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 
 	"github.com/leeat/craftingtable/server/internal/agent/core"
 )
+
+type uiToolCallStartPart struct {
+	ID          string
+	ToolCallID  string
+	ToolName    string
+	ToolVersion string
+	Arguments   json.RawMessage
+}
+
+func (uiToolCallStartPart) UIStreamType() string {
+	return "tool-call-start"
+}
+
+func (p uiToolCallStartPart) UIStreamJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Type        string          `json:"type"`
+		ID          string          `json:"id"`
+		ToolCallID  string          `json:"toolCallId"`
+		ToolName    string          `json:"toolName"`
+		ToolVersion string          `json:"toolVersion"`
+		Arguments   json.RawMessage `json:"arguments"`
+	}{
+		Type:        "tool-call-start",
+		ID:          p.ID,
+		ToolCallID:  p.ToolCallID,
+		ToolName:    p.ToolName,
+		ToolVersion: p.ToolVersion,
+		Arguments:   p.Arguments,
+	})
+}
+
+type uiToolCallResultPart struct {
+	ID          string
+	ToolCallID  string
+	ToolName    string
+	ToolVersion string
+	Arguments   json.RawMessage
+	Result      core.ToolResult
+}
+
+func (uiToolCallResultPart) UIStreamType() string {
+	return "tool-call-result"
+}
+
+func (p uiToolCallResultPart) UIStreamJSON() ([]byte, error) {
+	status := "completed"
+	if p.Result.IsError {
+		status = "failed"
+	}
+	return json.Marshal(struct {
+		Type        string          `json:"type"`
+		ID          string          `json:"id"`
+		ToolCallID  string          `json:"toolCallId"`
+		ToolName    string          `json:"toolName"`
+		ToolVersion string          `json:"toolVersion"`
+		Arguments   json.RawMessage `json:"arguments"`
+		Status      string          `json:"status"`
+		Result      core.ToolResult `json:"result"`
+	}{
+		Type:        "tool-call-result",
+		ID:          p.ID,
+		ToolCallID:  p.ToolCallID,
+		ToolName:    p.ToolName,
+		ToolVersion: p.ToolVersion,
+		Arguments:   p.Arguments,
+		Status:      status,
+		Result:      p.Result,
+	})
+}
 
 func writeAgentStreamHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -82,6 +152,26 @@ func uiPartFromStreamChunk(chunk core.StreamChunk) uiMessageStreamPart {
 		return uiTextDeltaPart{ID: chunk.PartID, Delta: chunk.Text}
 	case core.StreamTextEnd:
 		return uiTextEndPart{ID: chunk.PartID}
+	case core.StreamToolCallStart:
+		return uiToolCallStartPart{
+			ID:          chunk.PartID,
+			ToolCallID:  chunk.ToolCallID,
+			ToolName:    chunk.ToolName,
+			ToolVersion: chunk.ToolVersion,
+			Arguments:   chunk.ToolArguments,
+		}
+	case core.StreamToolCallResult:
+		if chunk.ToolResult == nil {
+			return nil
+		}
+		return uiToolCallResultPart{
+			ID:          chunk.PartID,
+			ToolCallID:  chunk.ToolCallID,
+			ToolName:    chunk.ToolName,
+			ToolVersion: chunk.ToolVersion,
+			Arguments:   chunk.ToolArguments,
+			Result:      *chunk.ToolResult,
+		}
 	case core.StreamFinishStep:
 		return uiFinishStepPart{}
 	case core.StreamFinish:

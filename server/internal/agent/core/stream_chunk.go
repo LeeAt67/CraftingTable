@@ -1,6 +1,10 @@
 package core
 
-import "github.com/leeat/craftingtable/server/internal/agent/domain"
+import (
+	"encoding/json"
+
+	"github.com/leeat/craftingtable/server/internal/agent/domain"
+)
 
 type StreamChunkKind string
 
@@ -13,6 +17,8 @@ const (
 	StreamTextStart      StreamChunkKind = "text-start"
 	StreamTextDelta      StreamChunkKind = "text-delta"
 	StreamTextEnd        StreamChunkKind = "text-end"
+	StreamToolCallStart  StreamChunkKind = "tool-call-start"
+	StreamToolCallResult StreamChunkKind = "tool-call-result"
 	StreamFinishStep     StreamChunkKind = "finish-step"
 	StreamFinish         StreamChunkKind = "finish"
 	StreamError          StreamChunkKind = "error"
@@ -27,6 +33,11 @@ type StreamChunk struct {
 	AssistantMessageID string
 	PartID             string
 	Text               string
+	ToolCallID         string
+	ToolName           string
+	ToolVersion        string
+	ToolArguments      json.RawMessage
+	ToolResult         *ToolResult
 	Status             domain.RunStatus
 	Error              *domain.Error
 }

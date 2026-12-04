@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
+import { AgentToolPart } from "@/components/agent/agentToolPart";
 import { cn } from "@/components/utils";
 import { Button } from "@/components/ui/button";
 import { useAgentStore } from "@/controllers/stores/agentStore";
@@ -27,7 +28,9 @@ function MessageBody({
     (part): part is AgentReasoningPart => part.type === "reasoning",
   );
   const textStarted = visibleParts.some(
-    (part) => part.type === "text" && part.content.text.length > 0,
+    (part) =>
+      part.type === "tool" ||
+      (part.type === "text" && part.content.text.length > 0),
   );
 
   if (visibleParts.length === 0) {
@@ -48,7 +51,9 @@ function MessageBody({
         />
       ))}
       {visibleParts.map((part) => (
-        part.type === "error" ? (
+        part.type === "tool" ? (
+          <AgentToolPart key={part.id} part={part} />
+        ) : part.type === "error" ? (
           <div
             key={part.id}
             role="alert"
@@ -94,7 +99,12 @@ function runAnnouncement(
       message.role === "assistant" && message.status === "streaming",
   );
   if (streaming) {
-    const hasText = (partsByMessageId[streaming.id] ?? []).some(
+    const visibleParts = partsByMessageId[streaming.id] ?? [];
+    const hasTool = visibleParts.some((part) => part.type === "tool");
+    if (hasTool) {
+      return "Agent 正在使用工具";
+    }
+    const hasText = visibleParts.some(
       (part) => part.type === "text" && part.content.text.length > 0,
     );
     return hasText ? "Agent 正在回复" : "Agent 正在思考";

@@ -213,4 +213,74 @@ describe("agentStreamReducer", () => {
       events: [],
     });
   });
+
+  it("emits tool start and result while remaining in streaming", () => {
+    const [started, startError] = reduceAgentStream(
+      { phase: "streaming", lastCursor: 5 },
+      frame(
+        {
+          type: "tool-call-start",
+          id: "step-tool-1",
+          toolCallId: "call-1",
+          toolName: "today_search",
+          toolVersion: "1.0.0",
+          arguments: { date: "2026-11-06" },
+        },
+        6,
+      ),
+    );
+    const [finished, resultError] = reduceAgentStream(
+      { phase: "streaming", lastCursor: 6 },
+      frame(
+        {
+          type: "tool-call-result",
+          id: "step-tool-1",
+          toolCallId: "call-1",
+          toolName: "today_search",
+          toolVersion: "1.0.0",
+          arguments: { date: "2026-11-06" },
+          status: "completed",
+          result: {
+            content: [{ type: "text", text: "found" }],
+            isError: false,
+            truncated: false,
+            encodedBytes: 7,
+          },
+        },
+        7,
+      ),
+    );
+
+    expect(startError).toBeNull();
+    expect(resultError).toBeNull();
+    expect(started?.events).toEqual([
+      {
+        type: "tool-start",
+        id: "step-tool-1",
+        toolCallId: "call-1",
+        toolName: "today_search",
+        toolVersion: "1.0.0",
+        arguments: { date: "2026-11-06" },
+        cursor: 6,
+      },
+    ]);
+    expect(finished?.events).toEqual([
+      {
+        type: "tool-result",
+        id: "step-tool-1",
+        toolCallId: "call-1",
+        toolName: "today_search",
+        toolVersion: "1.0.0",
+        arguments: { date: "2026-11-06" },
+        status: "completed",
+        result: {
+          content: [{ type: "text", text: "found" }],
+          isError: false,
+          truncated: false,
+          encodedBytes: 7,
+        },
+        cursor: 7,
+      },
+    ]);
+  });
 });

@@ -7,12 +7,22 @@ import type {
   AgentReasoningPart,
   AgentRunHandle,
   AgentRunStatus,
+  AgentToolPart,
+  AgentToolResult,
 } from "@/models/agentContracts";
+import {
+  completeToolPart,
+  startToolPart,
+  type ToolPartResultInput,
+  type ToolPartStartInput,
+} from "@/models/agentToolParts";
 
 export type RunMaterializer = {
   start: (handle: AgentRunHandle, timestamp: string) => AgentMessageSnapshot;
   reasoningStart: () => AgentMessageSnapshot;
   reasoningDelta: (text: string, cursor: number) => AgentMessageSnapshot;
+  toolStart: (update: ToolPartStartInput) => AgentMessageSnapshot;
+  toolResult: (update: ToolPartResultInput) => AgentMessageSnapshot;
   delta: (text: string, cursor: number) => AgentMessageSnapshot;
   finish: (status: AgentRunStatus, timestamp: string) => AgentMessageSnapshot;
   error: (error: AgentError, timestamp: string) => AgentMessageSnapshot;
@@ -39,6 +49,16 @@ function messageStatus(status: AgentRunStatus): AgentMessageStatus {
 }
 
 function clonePart(part: AgentMessagePart): AgentMessagePart {
+  if (part.type === "tool") {
+    return {
+      ...part,
+      content: {
+        ...part.content,
+        arguments: cloneJSON(part.content.arguments),
+        result: cloneToolResult(part.content.result),
+      },
+    };
+  }
   if (part.type === "error") {
     return {
       ...part,
@@ -57,6 +77,27 @@ function clonePart(part: AgentMessagePart): AgentMessagePart {
   return {
     ...part,
     content: { type: "text", text: part.content.text },
+  };
+}
+
+function cloneJSON(value: unknown): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  return structuredClone(value);
+}
+
+function cloneToolResult(result: AgentToolResult | null): AgentToolResult | null {
+  if (!result) {
+    return null;
+  }
+  return {
+    ...result,
+    content: result.content?.map((block) => ({
+      ...block,
+      json: cloneJSON(block.json),
+    })) ?? null,
+    error: result.error ? { ...result.error } : undefined,
   };
 }
 
@@ -98,6 +139,9 @@ export function createAgentRunMaterializer(
     (part): part is Extract<AgentMessagePart, { type: "error" }> =>
       part.type === "error",
   );
+  let toolParts = initialParts?.filter(
+    (part): part is AgentToolPart => part.type === "tool",
+  ) ?? [];
 
   if (!textPart) {
     textPart = {
@@ -113,10 +157,32 @@ export function createAgentRunMaterializer(
     };
   }
 
+  const reindex = () => {
+    let index = 0;
+    if (reasoningPart) {
+      reasoningPart = { ...reasoningPart, index };
+      index += 1;
+    } else if (input.reasoningPartId) {
+      index = 1;
+    }
+    toolParts = toolParts.map((part) => {
+      const updated = { ...part, index };
+      index += 1;
+      return updated;
+    });
+    textPart = { ...textPart!, index };
+    index += 1;
+    if (errorPart) {
+      errorPart = { ...errorPart, index };
+    }
+  };
+  reindex();
+
   const snapshot = (): AgentMessageSnapshot => ({
     message: { ...message },
     parts: [
       ...(reasoningPart ? [clonePart(reasoningPart)] : []),
+      ...toolParts.map(clonePart),
       clonePart(textPart!),
       ...(errorPart ? [clonePart(errorPart)] : []),
     ],
@@ -143,6 +209,12 @@ export function createAgentRunMaterializer(
         updatedAt,
       };
     }
+    toolParts = toolParts.map((part) => ({
+      ...part,
+      status:
+        part.status === "streaming" ? terminalStatus : part.status,
+      updatedAt,
+    }));
   };
 
   return {
@@ -159,11 +231,12 @@ export function createAgentRunMaterializer(
         updatedAt: startedAt,
       };
       reasoningPart = undefined;
+      toolParts = [];
       textPart = {
         id: handle.assistantPartId,
         messageId: handle.assistantMessageId,
         runId: handle.runId,
-        index: input.reasoningPartId ? 1 : 0,
+        index: 0,
         type: "text",
         status: "streaming",
         content: { type: "text", text: "" },
@@ -171,6 +244,7 @@ export function createAgentRunMaterializer(
         updatedAt: startedAt,
       };
       errorPart = undefined;
+      reindex();
       return snapshot();
     },
 
@@ -190,7 +264,7 @@ export function createAgentRunMaterializer(
         createdAt: updatedAt,
         updatedAt,
       };
-      textPart = { ...textPart!, index: 1, updatedAt };
+      reindex();
       message = { ...message, status: "streaming", updatedAt };
       return snapshot();
     },
@@ -208,6 +282,42 @@ export function createAgentRunMaterializer(
         },
         updatedAt,
       };
+      message = { ...message, status: "streaming", updatedAt };
+      return snapshot();
+    },
+
+    toolStart(update) {
+      const updatedAt = new Date().toISOString();
+      const existing = toolParts.find((part) => part.id === update.id);
+      const started = startToolPart(
+        input.assistantMessageId,
+        input.runId,
+        update,
+        updatedAt,
+        existing,
+      );
+      toolParts = existing
+        ? toolParts.map((part) => (part.id === update.id ? started : part))
+        : [...toolParts, started];
+      reindex();
+      message = { ...message, status: "streaming", updatedAt };
+      return snapshot();
+    },
+
+    toolResult(update) {
+      const updatedAt = new Date().toISOString();
+      const existing = toolParts.find((part) => part.id === update.id);
+      const completed = completeToolPart(
+        input.assistantMessageId,
+        input.runId,
+        update,
+        updatedAt,
+        existing,
+      );
+      toolParts = existing
+        ? toolParts.map((part) => (part.id === update.id ? completed : part))
+        : [...toolParts, completed];
+      reindex();
       message = { ...message, status: "streaming", updatedAt };
       return snapshot();
     },
@@ -238,10 +348,10 @@ export function createAgentRunMaterializer(
     error(agentError, failedAt) {
       setTerminalStatus("failed", failedAt);
       errorPart = {
-        id: `${input.assistantMessageId}:error:${runIndex(errorPart)}`,
+        id: `${input.assistantMessageId}:error:${errorPart ? errorPart.index + 1 : 0}`,
         messageId: input.assistantMessageId,
         runId: input.runId,
-        index: (textPart?.index ?? 0) + 1,
+        index: 0,
         type: "error",
         status: "failed",
         content: {
@@ -251,11 +361,8 @@ export function createAgentRunMaterializer(
         createdAt: failedAt,
         updatedAt: failedAt,
       };
+      reindex();
       return snapshot();
     },
   };
-}
-
-function runIndex(errorPart?: AgentMessagePart) {
-  return errorPart ? errorPart.index + 1 : 0;
 }

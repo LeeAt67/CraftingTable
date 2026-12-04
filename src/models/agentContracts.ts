@@ -150,10 +150,49 @@ export type AgentErrorPart = AgentMessagePartBase & {
   content: AgentErrorPartContent;
 };
 
+export type AgentToolError = {
+  code: string;
+  kind: string;
+  message: string;
+  retryable: boolean;
+  hint?: string;
+};
+
+export type AgentToolResultContent = {
+  type: string;
+  text?: string;
+  json?: unknown;
+};
+
+export type AgentToolResult = {
+  content: AgentToolResultContent[] | null;
+  isError: boolean;
+  error?: AgentToolError;
+  truncated: boolean;
+  encodedBytes: number;
+  createdAt?: string;
+};
+
+export type AgentToolPartContent = {
+  type: "tool";
+  providerCallId: string;
+  toolName: string;
+  toolVersion: string;
+  arguments: unknown;
+  result: AgentToolResult | null;
+  truncated: boolean;
+};
+
+export type AgentToolPart = AgentMessagePartBase & {
+  type: "tool";
+  content: AgentToolPartContent;
+};
+
 export type AgentMessagePart =
   | AgentTextPart
   | AgentReasoningPart
-  | AgentErrorPart;
+  | AgentErrorPart
+  | AgentToolPart;
 
 export type AgentRunStatus =
   | "running"
@@ -231,6 +270,34 @@ export type AgentSessionDetail = {
   session: AgentSession;
   messages: AgentMessage[];
   messageParts: AgentMessagePart[];
+  toolInvocations?: AgentToolInvocation[];
   activeRun: AgentActiveRun | null;
   nextMessageCursor: string | null;
+};
+
+export type AgentToolInvocationStatus =
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
+
+export type AgentToolInvocation = {
+  id: string;
+  runId: string;
+  stepId: string;
+  assistantMessageId: string;
+  providerCallId: string;
+  toolName: string;
+  toolVersion: string;
+  arguments: unknown;
+  result?: AgentToolResult | null;
+  status: AgentToolInvocationStatus;
+  isError: boolean;
+  truncated: boolean;
+  encodedBytes: number;
+  errorCode?: string;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string;
 };

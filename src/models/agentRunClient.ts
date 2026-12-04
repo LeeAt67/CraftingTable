@@ -10,6 +10,7 @@ import {
 } from "@/models/agentContracts";
 import type { RunMaterializer } from "@/models/agentRunMaterializer";
 import { readAgentStream } from "@/models/agentStreamProtocol";
+import { toolInvocationToPart } from "@/models/agentToolParts";
 import {
   getAgentSession,
   openAgentRunStream,
@@ -146,20 +147,27 @@ async function recoverPersistedRun(
       continueAfter: null,
     };
   }
-  input.handlers.onSnapshot({
-    message,
-    parts: detail.messageParts.filter(
+  const restoredParts = [
+    ...detail.messageParts.filter(
       (part) =>
         part.messageId === message.id && part.runId === input.runId,
     ),
+    ...(detail.toolInvocations ?? [])
+      .filter(
+        (invocation) =>
+          invocation.runId === input.runId &&
+          invocation.assistantMessageId === message.id,
+      )
+      .map(toolInvocationToPart),
+  ];
+  input.handlers.onSnapshot({
+    message,
+    parts: restoredParts,
   });
   if (input.recreateMaterializer) {
     input.materializer = input.recreateMaterializer({
       message,
-      parts: detail.messageParts.filter(
-        (part) =>
-          part.messageId === message.id && part.runId === input.runId,
-      ),
+      parts: restoredParts,
     });
   }
   const status = statusFromPersistedMessage(message.status);
@@ -215,6 +223,14 @@ export async function consumeAgentRun(
           input.handlers.onSnapshot(
             input.materializer.delta(event.delta, event.cursor),
           );
+          continue;
+        }
+        if (event.type === "tool-start") {
+          input.handlers.onSnapshot(input.materializer.toolStart(event));
+          continue;
+        }
+        if (event.type === "tool-result") {
+          input.handlers.onSnapshot(input.materializer.toolResult(event));
           continue;
         }
         if (event.type === "error") {

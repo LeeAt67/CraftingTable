@@ -171,6 +171,7 @@ export function createAgentEffect(
         detail.session.id,
         detail.messages,
         detail.messageParts,
+        detail.toolInvocations ?? [],
       );
       state.setActiveSession(detail.session.id);
       state.setError(null);

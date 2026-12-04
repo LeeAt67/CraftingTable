@@ -23,6 +23,18 @@ func TestAgentToolRuntimeIsWiredThroughHttpServer(t *testing.T) {
 				Name      string
 				Arguments string
 			}{
+				ID:        "runtime-skill-load",
+				Name:      "skill_load",
+				Arguments: `{"name":"today"}`,
+			}))
+			return
+		}
+		if index == 1 {
+			_, _ = io.WriteString(w, toolCallScript(struct {
+				ID        string
+				Name      string
+				Arguments string
+			}{
 				ID:        "runtime-summary",
 				Name:      "today_summary",
 				Arguments: `{"date":"2026-11-06","timezone":"Asia/Shanghai"}`,
@@ -37,16 +49,26 @@ func TestAgentToolRuntimeIsWiredThroughHttpServer(t *testing.T) {
 	_, runID := createSessionAndRun(t, server, "总结今天")
 	waitForRunTerminal(t, server, runID)
 
-	if provider.requestCount() != 2 {
-		t.Fatalf("provider request count = %d, want 2", provider.requestCount())
+	if provider.requestCount() != 3 {
+		t.Fatalf("provider request count = %d, want 3", provider.requestCount())
 	}
 	first := provider.request(0)
-	if len(first.Tools) != 3 || first.ToolChoice != "auto" {
+	if len(first.Tools) != 1 ||
+		first.Tools[0].Function.Name != "skill_load" ||
+		first.ToolChoice != "auto" {
 		t.Fatalf("first provider request = %#v", first)
 	}
 	second := provider.request(1)
-	if !requestContainsToolResult(second, "runtime-summary", "completionRate") {
-		t.Fatalf("second provider request missing tool result: %#v", second)
+	if !requestContainsToolResult(
+		second,
+		"runtime-skill-load",
+		"Use the Today tools",
+	) {
+		t.Fatalf("second provider request missing Skill result: %#v", second)
+	}
+	third := provider.request(2)
+	if !requestContainsToolResult(third, "runtime-summary", "completionRate") {
+		t.Fatalf("third provider request missing tool result: %#v", third)
 	}
 }
 

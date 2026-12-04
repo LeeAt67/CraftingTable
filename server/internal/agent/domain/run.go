@@ -1,5 +1,7 @@
 package domain
 
+import "encoding/json"
+
 type RunStatus string
 
 const (
@@ -62,6 +64,27 @@ type AgentStep struct {
 	FinishedAt   *string
 }
 
+// ToolInvocation is the durable UI-facing audit record for one tool call.
+type ToolInvocation struct {
+	ID                 string          `json:"id"`
+	RunID              string          `json:"runId"`
+	StepID             string          `json:"stepId"`
+	AssistantMessageID string          `json:"assistantMessageId"`
+	ProviderCallID     string          `json:"providerCallId"`
+	ToolName           string          `json:"toolName"`
+	ToolVersion        string          `json:"toolVersion"`
+	Arguments          json.RawMessage `json:"arguments"`
+	Result             json.RawMessage `json:"result,omitempty"`
+	Status             string          `json:"status"`
+	IsError            bool            `json:"isError"`
+	Truncated          bool            `json:"truncated"`
+	EncodedBytes       int             `json:"encodedBytes"`
+	ErrorCode          *string         `json:"errorCode,omitempty"`
+	CreatedAt          string          `json:"createdAt"`
+	UpdatedAt          string          `json:"updatedAt"`
+	FinishedAt         *string         `json:"finishedAt,omitempty"`
+}
+
 type RunHandle struct {
 	RunID              string    `json:"runId"`
 	SessionID          string    `json:"sessionId"`
@@ -81,9 +104,10 @@ type ActiveRun struct {
 }
 
 type SessionDetail struct {
-	Session           Session       `json:"session"`
-	Messages          []Message     `json:"messages"`
-	MessageParts      []MessagePart `json:"messageParts"`
-	ActiveRun         *ActiveRun    `json:"activeRun"`
-	NextMessageCursor *string       `json:"nextMessageCursor"`
+	Session           Session          `json:"session"`
+	Messages          []Message        `json:"messages"`
+	MessageParts      []MessagePart    `json:"messageParts"`
+	ToolInvocations   []ToolInvocation `json:"toolInvocations"`
+	ActiveRun         *ActiveRun       `json:"activeRun"`
+	NextMessageCursor *string          `json:"nextMessageCursor"`
 }

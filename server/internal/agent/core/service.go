@@ -54,6 +54,29 @@ func NewServiceWithTools(
 			repository,
 			provider,
 			registry,
+			nil,
+			logger,
+			config,
+		),
+		logger: logger,
+		config: normalizedRuntimeConfig(config),
+	}
+}
+
+func NewServiceWithSkills(
+	repository Repository,
+	provider StreamProvider,
+	skills SkillRuntime,
+	logger *slog.Logger,
+	config RuntimeConfig,
+) *Service {
+	return &Service{
+		repository: repository,
+		coordinator: newCoordinator(
+			repository,
+			provider,
+			skills.ToolRegistry(),
+			skills,
 			logger,
 			config,
 		),

@@ -21,6 +21,7 @@ import (
 	"github.com/leeat/craftingtable/server/internal/agent/access"
 	"github.com/leeat/craftingtable/server/internal/agent/core"
 	"github.com/leeat/craftingtable/server/internal/agent/provider"
+	"github.com/leeat/craftingtable/server/internal/agent/skills"
 	agenttools "github.com/leeat/craftingtable/server/internal/agent/tools"
 	"github.com/leeat/craftingtable/server/internal/docs"
 	"github.com/leeat/craftingtable/server/internal/platform/config"
@@ -107,14 +108,29 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create agent tools: %w", err)
 	}
-	toolRegistry, err := core.NewToolRegistry(todayTools)
+	skillRegistry, err := skills.NewRegistry(
+		[]skills.Definition{{
+			Name:        "today",
+			Title:       "Today",
+			Description: "Read the user's tasks, events, and daily summary.",
+			Version:     "1.0.0",
+			Instructions: "Use the Today tools for task and schedule questions. " +
+				"Only report items returned by tools and respect the requested date.",
+			Tools: []string{
+				"today_search",
+				"today_get_item",
+				"today_summary",
+			},
+		}},
+		todayTools,
+	)
 	if err != nil {
-		return fmt.Errorf("create agent tool registry: %w", err)
+		return fmt.Errorf("create agent skill registry: %w", err)
 	}
-	agentService := core.NewServiceWithTools(
+	agentService := core.NewServiceWithSkills(
 		sqliteStore,
 		streamProvider,
-		toolRegistry,
+		skillRegistry,
 		logger,
 		runtimeConfig,
 	)

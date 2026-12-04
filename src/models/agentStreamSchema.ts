@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   agentErrorSchema,
   type AgentError,
+  type AgentToolResult,
   type Result,
 } from "@/models/agentContracts";
 
@@ -45,6 +46,44 @@ const textEndPartSchema = z.object({
   type: z.literal("text-end"),
   id: z.string().min(1),
 });
+const toolErrorSchema = z.object({
+  code: z.string().min(1),
+  kind: z.string().min(1),
+  message: z.string(),
+  retryable: z.boolean(),
+  hint: z.string().optional(),
+});
+const toolResultContentSchema = z.object({
+  type: z.string().min(1),
+  text: z.string().optional(),
+  json: z.unknown().optional(),
+});
+const toolResultSchema = z.object({
+  content: z.array(toolResultContentSchema).nullable(),
+  isError: z.boolean(),
+  error: toolErrorSchema.optional(),
+  truncated: z.boolean(),
+  encodedBytes: z.number().int().nonnegative(),
+  createdAt: z.string().optional(),
+});
+const toolCallStartPartSchema = z.object({
+  type: z.literal("tool-call-start"),
+  id: z.string().min(1),
+  toolCallId: z.string().min(1),
+  toolName: z.string().min(1),
+  toolVersion: z.string().min(1),
+  arguments: z.unknown(),
+});
+const toolCallResultPartSchema = z.object({
+  type: z.literal("tool-call-result"),
+  id: z.string().min(1),
+  toolCallId: z.string().min(1),
+  toolName: z.string().min(1),
+  toolVersion: z.string().min(1),
+  arguments: z.unknown(),
+  status: z.enum(["completed", "failed"]),
+  result: toolResultSchema,
+});
 const finishStepPartSchema = z.object({ type: z.literal("finish-step") });
 const finishPartSchema = z.object({
   type: z.literal("finish"),
@@ -71,6 +110,8 @@ const streamPartSchema = z.discriminatedUnion("type", [
   textStartPartSchema,
   textDeltaPartSchema,
   textEndPartSchema,
+  toolCallStartPartSchema,
+  toolCallResultPartSchema,
   finishStepPartSchema,
   finishPartSchema,
   errorPartSchema,
@@ -85,6 +126,8 @@ const knownPartTypes = new Set([
   "text-start",
   "text-delta",
   "text-end",
+  "tool-call-start",
+  "tool-call-result",
   "finish-step",
   "finish",
   "error",
@@ -96,6 +139,26 @@ export type AgentStreamEvent =
   | { type: "reasoning-start"; id: string; cursor: number }
   | { type: "reasoning-delta"; id: string; delta: string; cursor: number }
   | { type: "text-delta"; id: string; delta: string; cursor: number }
+  | {
+      type: "tool-start";
+      id: string;
+      toolCallId: string;
+      toolName: string;
+      toolVersion: string;
+      arguments: unknown;
+      cursor: number;
+    }
+  | {
+      type: "tool-result";
+      id: string;
+      toolCallId: string;
+      toolName: string;
+      toolVersion: string;
+      arguments: unknown;
+      status: "completed" | "failed";
+      result: AgentToolResult;
+      cursor: number;
+    }
   | {
       type: "finish";
       finishReason?: string;

@@ -100,6 +100,7 @@ func (c *SessionController) getSession(
 		Session:           detail.Session,
 		Messages:          detail.Messages,
 		MessageParts:      messagePartResponses(detail.MessageParts),
+		ToolInvocations:   detail.ToolInvocations,
 		ActiveRun:         detail.ActiveRun,
 		NextMessageCursor: detail.NextMessageCursor,
 	})
@@ -237,11 +238,12 @@ func requestHash(value any) (string, error) {
 }
 
 type sessionDetailResponse struct {
-	Session           domain.Session        `json:"session"`
-	Messages          []domain.Message      `json:"messages"`
-	MessageParts      []messagePartResponse `json:"messageParts"`
-	ActiveRun         *domain.ActiveRun     `json:"activeRun"`
-	NextMessageCursor *string               `json:"nextMessageCursor"`
+	Session           domain.Session          `json:"session"`
+	Messages          []domain.Message        `json:"messages"`
+	MessageParts      []messagePartResponse   `json:"messageParts"`
+	ToolInvocations   []domain.ToolInvocation `json:"toolInvocations"`
+	ActiveRun         *domain.ActiveRun       `json:"activeRun"`
+	NextMessageCursor *string                 `json:"nextMessageCursor"`
 }
 
 type messagePartResponse struct {

@@ -199,6 +199,32 @@ func (r *ToolRegistry) ProviderTools() []ProviderToolDefinition {
 	return result
 }
 
+// ProviderToolsFor returns the named tools in the registry's stable order.
+func (r *ToolRegistry) ProviderToolsFor(
+	names []string,
+) []ProviderToolDefinition {
+	if r == nil || len(names) == 0 {
+		return nil
+	}
+	included := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		included[name] = struct{}{}
+	}
+	result := make([]ProviderToolDefinition, 0, len(names))
+	for _, definition := range r.providerTool {
+		name := definition.Function.Name
+		if _, exists := included[name]; !exists {
+			continue
+		}
+		definition.Function.Parameters = append(
+			json.RawMessage(nil),
+			definition.Function.Parameters...,
+		)
+		result = append(result, definition)
+	}
+	return result
+}
+
 // Resolve returns one exact name/version pair.
 func (r *ToolRegistry) Resolve(name, version string) (Tool, bool) {
 	if r == nil {
