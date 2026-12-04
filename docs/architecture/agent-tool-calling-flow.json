@@ -1,0 +1,313 @@
+{
+  "schema_version": 1,
+  "mode": "agent",
+  "template_type": "agent",
+  "style": 1,
+  "quality_profile": "showcase",
+  "width": 960,
+  "height": 720,
+  "title": "Agent Tool Calling Architecture",
+  "subtitle": "真实模型 API · SSE ToolCall 聚合 · Schema 校验 · 工具续轮",
+  "containers": [
+    {
+      "id": "request-layer",
+      "x": 40,
+      "y": 110,
+      "width": 880,
+      "height": 110,
+      "label": "01  Request and Model Step"
+    },
+    {
+      "id": "runtime-layer",
+      "x": 40,
+      "y": 290,
+      "width": 880,
+      "height": 330,
+      "label": "02  Tool Runtime, Execution and Follow-up"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "frontend",
+      "kind": "rect",
+      "x": 60,
+      "y": 140,
+      "width": 150,
+      "height": 58,
+      "label": "Frontend",
+      "sublabel": "user request",
+      "fill": "#eff6ff",
+      "stroke": "#3b82f6",
+      "flat": true
+    },
+    {
+      "id": "access",
+      "kind": "rect",
+      "x": 280,
+      "y": 140,
+      "width": 160,
+      "height": 58,
+      "label": "HTTP / SSE Access",
+      "sublabel": "protocol boundary",
+      "fill": "#ffffff",
+      "stroke": "#cbd5e1",
+      "flat": true
+    },
+    {
+      "id": "coordinator",
+      "kind": "double_rect",
+      "x": 510,
+      "y": 140,
+      "width": 170,
+      "height": 58,
+      "label": "Coordinator",
+      "sublabel": "bounded model loop",
+      "fill": "#faf5ff",
+      "stroke": "#8b5cf6",
+      "flat": true
+    },
+    {
+      "id": "provider",
+      "kind": "rect",
+      "x": 750,
+      "y": 140,
+      "width": 150,
+      "height": 58,
+      "label": "Model Provider",
+      "sublabel": "OpenAI-compatible",
+      "fill": "#f0fdfa",
+      "stroke": "#14b8a6",
+      "flat": true
+    },
+    {
+      "id": "executor",
+      "kind": "rect",
+      "x": 60,
+      "y": 315,
+      "width": 150,
+      "height": 58,
+      "label": "ToolExecutor",
+      "sublabel": "resolve · run · bound",
+      "fill": "#fff7ed",
+      "stroke": "#f97316",
+      "flat": true
+    },
+    {
+      "id": "registry",
+      "kind": "rect",
+      "x": 280,
+      "y": 315,
+      "width": 160,
+      "height": 58,
+      "label": "Tool Registry",
+      "sublabel": "JSON Schema gate",
+      "fill": "#fef2f2",
+      "stroke": "#ef4444",
+      "flat": true
+    },
+    {
+      "id": "accumulator",
+      "kind": "rect",
+      "x": 510,
+      "y": 315,
+      "width": 170,
+      "height": 58,
+      "label": "ToolCall Assembly",
+      "sublabel": "aggregate by index",
+      "fill": "#eff6ff",
+      "stroke": "#3b82f6",
+      "flat": true
+    },
+    {
+      "id": "parser",
+      "kind": "rect",
+      "x": 750,
+      "y": 315,
+      "width": 150,
+      "height": 58,
+      "label": "SSE Parser",
+      "sublabel": "delta + finish",
+      "fill": "#eff6ff",
+      "stroke": "#3b82f6",
+      "flat": true
+    },
+    {
+      "id": "today-tool",
+      "kind": "rect",
+      "x": 60,
+      "y": 520,
+      "width": 150,
+      "height": 58,
+      "label": "Today Tool",
+      "sublabel": "validated handler",
+      "fill": "#f0fdf4",
+      "stroke": "#22c55e",
+      "flat": true
+    },
+    {
+      "id": "today-reader",
+      "kind": "rect",
+      "x": 280,
+      "y": 520,
+      "width": 160,
+      "height": 58,
+      "label": "Today Reader",
+      "sublabel": "domain read port",
+      "fill": "#ffffff",
+      "stroke": "#cbd5e1",
+      "flat": true
+    },
+    {
+      "id": "sqlite",
+      "kind": "cylinder",
+      "x": 510,
+      "y": 520,
+      "width": 170,
+      "height": 58,
+      "label": "SQLite Store",
+      "sublabel": "data + invocation audit",
+      "fill": "#ecfdf5",
+      "stroke": "#10b981"
+    },
+    {
+      "id": "tool-result",
+      "kind": "rect",
+      "x": 750,
+      "y": 520,
+      "width": 150,
+      "height": 58,
+      "label": "ToolResult",
+      "sublabel": "role=tool message",
+      "fill": "#faf5ff",
+      "stroke": "#8b5cf6",
+      "flat": true
+    }
+  ],
+  "arrows": [
+    {
+      "id": "send",
+      "source": "frontend",
+      "target": "access",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "control",
+      "label": "request"
+    },
+    {
+      "id": "dispatch",
+      "source": "access",
+      "target": "coordinator",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "control",
+      "label": "run"
+    },
+    {
+      "id": "model-call",
+      "source": "coordinator",
+      "target": "provider",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "control",
+      "label": "model request"
+    },
+    {
+      "id": "stream",
+      "source": "provider",
+      "target": "parser",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "data",
+      "label": "SSE"
+    },
+    {
+      "id": "decode",
+      "source": "parser",
+      "target": "accumulator",
+      "source_port": "left",
+      "target_port": "right",
+      "flow": "data",
+      "label": "fragments"
+    },
+    {
+      "id": "finalize",
+      "source": "accumulator",
+      "target": "registry",
+      "source_port": "left",
+      "target_port": "right",
+      "flow": "data",
+      "label": "ToolCall"
+    },
+    {
+      "id": "validate",
+      "source": "registry",
+      "target": "executor",
+      "source_port": "left",
+      "target_port": "right",
+      "flow": "read",
+      "label": "eligible call"
+    },
+    {
+      "id": "execute",
+      "source": "executor",
+      "target": "today-tool",
+      "source_port": "bottom",
+      "target_port": "top",
+      "flow": "control",
+      "label": "invoke handler"
+    },
+    {
+      "id": "reader-call",
+      "source": "today-tool",
+      "target": "today-reader",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "control",
+      "label": "domain call"
+    },
+    {
+      "id": "sql",
+      "source": "today-reader",
+      "target": "sqlite",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "read",
+      "label": "SQL read"
+    },
+    {
+      "id": "result",
+      "source": "sqlite",
+      "target": "tool-result",
+      "source_port": "right",
+      "target_port": "left",
+      "flow": "data",
+      "label": "rows"
+    },
+    {
+      "id": "follow-up",
+      "source": "tool-result",
+      "target": "provider",
+      "source_port": "right",
+      "target_port": "right",
+      "flow": "feedback",
+      "route_points": [
+        [930, 549],
+        [930, 169]
+      ],
+      "label": "next model step"
+    }
+  ],
+  "legend_orientation": "horizontal",
+  "legend_x": 48,
+  "legend_y": 655,
+  "legend_locked": false,
+  "legend": [
+    { "flow": "control", "label": "control / invocation" },
+    { "flow": "read", "label": "lookup / validation" },
+    { "flow": "data", "label": "data transform" },
+    { "flow": "feedback", "label": "tool result follow-up" }
+  ],
+  "footer": "真实链路：模型发起调用，服务端校验与执行，ToolResult 回填后再次请求模型",
+  "footer_x": 48,
+  "footer_y": 700
+}

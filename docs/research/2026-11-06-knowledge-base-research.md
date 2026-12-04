@@ -2,12 +2,12 @@
 
 日期：2026-11-06
 状态：调研结论（未进入设计）
-范围：CraftingTable 应用内知识库的能力边界、触发条件、数据模型方向；以 MiCO wiki 的真实实现为对照基线
+范围：CraftingTable 应用内知识库的能力边界、触发条件、数据模型方向；以参考项目 wiki 的真实实现为对照基线
 排除：Agent 自动写入知识库、多人协同编辑、跨租户权限
 关联需求：[K-01](../requirements.md)、[K-02](../requirements.md)
-依据：MiCO 仓库 `~/repos/mico`（`main` @ `fb894a8f639`）源码与设计文档、本仓库 `feat/docs-writing` 分支产物、[测试策略调研](./2026-11-06-testing-strategy.md)
+依据：参考项目仓库 `~/repos/参考项目`（`main` @ `fb894a8f639`）源码与设计文档、本仓库 `feat/docs-writing` 分支产物、[测试策略调研](./2026-11-06-testing-strategy.md)
 
-> 本文回答三个问题：MiCO 的知识库真实是怎么实现的、CraftingTable 该抄什么不该抄什么、什么条件下才值得动手。
+> 本文回答三个问题：参考项目的知识库真实是怎么实现的、CraftingTable 该抄什么不该抄什么、什么条件下才值得动手。
 
 ## 1. 结论
 
@@ -15,25 +15,25 @@
 
 理由不是"太复杂"，而是：CraftingTable 的 Documents 工作区还没进主分支（`feat/docs-writing` 仍在独立分支），连"文档能稳定保存和检索"都还没有基线。在基线之上再叠一层"知识库"，等于在一栋没验收的楼上加层。
 
-同时，MiCO 的实现给出了一个**极有价值的反例**：它的知识库不是"文档 + 全文搜索"，而是"文档 → 蒸馏页 → 知识图谱"三层，配套 22 个 CLI 子命令、外部数据源同步、人工纠错工作流。这个体量对一个多租户企业产品成立，对单用户本地应用则是明显过度设计。
+同时，参考项目的实现给出了一个**极有价值的反例**：它的知识库不是"文档 + 全文搜索"，而是"文档 → 蒸馏页 → 知识图谱"三层，配套 22 个 CLI 子命令、外部数据源同步、人工纠错工作流。这个体量对一个多租户企业产品成立，对单用户本地应用则是明显过度设计。
 
 **真正该立刻借鉴的是三条与体量无关的设计**（§6）：作用域锚定、原文/蒸馏双通道、渐进式披露。
 
-## 2. MiCO 知识库的真实架构
+## 2. 参考项目知识库的真实架构
 
 先说清分层，否则容易把 UI、BFF 和真正的知识服务混为一谈。
 
 ```text
-mico-wiki（Module Federation 子应用，React 19 + rsbuild）
-  挂在 mico 宿主的 /wiki 路由，remote name = mico_wiki
+参考项目-wiki（Module Federation 子应用，React 19 + rsbuild）
+  挂在参考项目宿主的 /wiki 路由，remote name = 参考项目_wiki
         ↓ HTTP
-mico（宿主，Next.js + Go）：BFF、鉴权、工作区设置、成员同步
+参考项目（宿主，Next.js + Go）：BFF、鉴权、工作区设置、成员同步
         ↓ X5 签名内部协议
 mi-knowledge-service（Java，8085）：文档 / 目录 / 检索 / 图谱
 mi-knowledge-collab（Java，8086）：实时协同编辑
 ```
 
-依据：`docs/wiki-subapp-dev-guide.md` 明确写了「知识库的 wiki 页面代码不在本仓（mico），而在独立仓库 `mico-wiki`」，并列出四个仓库的分工与端口。`server/internal/mico/knowledgeplatform/` 里有 `java_authorization_live_test.go`、`java_compatibility_live_test.go`，印证对端是 Java 服务。
+依据：`docs/wiki-subapp-dev-guide.md` 明确写了「知识库的 wiki 页面代码不在本仓（参考项目），而在独立仓库 `参考项目-wiki`」，并列出四个仓库的分工与端口。`server/internal/参考项目/knowledgeplatform/` 里有 `java_authorization_live_test.go`、`java_compatibility_live_test.go`，印证对端是 Java 服务。
 
 这个分层本身就是一条经验：**知识库的业务逻辑应该是一个独立服务，而不是塞进宿主后端的某个 package**。CraftingTable 是模块化单体，对应做法是独立模块 + 明确 port，而不是散在 `today` 或 `agent` 里。
 
@@ -41,9 +41,9 @@ mi-knowledge-collab（Java，8086）：实时协同编辑
 
 | 层 | 载体 | 证据 |
 | --- | --- | --- |
-| 原始文档 | `document` + `document_chunk` | `docs/superpowers/specs/2026-09-16-mico-wiki-search-raw-text-flag-design.md`：`text → document_chunk` |
-| 蒸馏页 | `page`，类型 `entity` / `topic` / `document` / `directory` | `mico wiki search --page-type`；`mico wiki page-get`（"distill page"） |
-| 图谱 | `edge`，可编辑可删除 | `mico wiki edge-list`、`correction-submit --mode edge_edit\|edge_delete` |
+| 原始文档 | `document` + `document_chunk` | `docs/superpowers/specs/2026-09-16-参考项目-wiki-search-raw-text-flag-design.md`：`text → document_chunk` |
+| 蒸馏页 | `page`，类型 `entity` / `topic` / `document` / `directory` | `参考项目 wiki search --page-type`；`参考项目 wiki page-get`（"distill page"） |
+| 图谱 | `edge`，可编辑可删除 | `参考项目 wiki edge-list`、`correction-submit --mode edge_edit\|edge_delete` |
 
 关键事实：**文档不是检索的最小单位，chunk 才是**。`SearchResult` 结构里有 `DocumentID`、`ChunkID`、`ChunkIndex`、`Snippet`、`Body`，注释写明「Body is the full chunk content; Snippet is its truncated preview (first ~240 chars upstream). Agents get uncut context via Body」。
 
@@ -52,7 +52,7 @@ mi-knowledge-collab（Java，8086）：实时协同编辑
 ### 2.2 两种库模式与按请求覆盖
 
 ```go
-// server/internal/mico/knowledge/models.go
+// server/internal/参考项目/knowledge/models.go
 type CreateLibraryRequest struct {
     Mode string `json:"mode"` // "text" | "hybrid"
     ...
@@ -87,7 +87,7 @@ type CreateLibraryRequest struct {
 
 ### 2.4 外部数据源同步
 
-`mico wiki ds-*` 支持 `git`、`feishu_wiki`、`feishu_doc`、`gitlab`、`meeting`、`local_file`、`custom`。
+`参考项目 wiki ds-*` 支持 `git`、`feishu_wiki`、`feishu_doc`、`gitlab`、`meeting`、`local_file`、`custom`。
 
 | 设计点 | 做法 | 为什么值得注意 |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ type CreateLibraryRequest struct {
 ### 2.5 人工纠错
 
 ```bash
-mico wiki correction-submit --mode entity_full_edit | entity_span_edit
+参考项目 wiki correction-submit --mode entity_full_edit | entity_span_edit
                                  | entity_merge | edge_edit | edge_delete
                            --instruction "用户原始诉求"   # 必填
 ```
@@ -110,7 +110,7 @@ mico wiki correction-submit --mode entity_full_edit | entity_span_edit
 
 ### 2.6 代码也是一种知识资产（Atlas）
 
-`mico wiki code` 把代码结构与文档放进同一套检索：
+`参考项目 wiki code` 把代码结构与文档放进同一套检索：
 
 | 命令 | 能力 |
 | --- | --- |
@@ -128,7 +128,7 @@ mico wiki correction-submit --mode entity_full_edit | entity_span_edit
 
 ### 3.1 作用域锚定：Agent 必须按最窄上下文行动
 
-MiCO 的 `docs/adr/0012-knowledge-context-scope-anchoring.md` 记录了一次真实事故：
+参考项目的 `docs/adr/0012-knowledge-context-scope-anchoring.md` 记录了一次真实事故：
 
 > 用户在一篇文档里选中一句话，让 Agent「删除这句」，Agent 却删掉了**整篇文档**。
 
@@ -148,15 +148,15 @@ MiCO 的 `docs/adr/0012-knowledge-context-scope-anchoring.md` 记录了一次真
 | 无 selection、有 `node-id` | 只作用于该节点对应的文档或目录 |
 | 破坏性整体操作 | 必须①用户明确点名整篇/整实体 ②二次确认 |
 
-**这一条对 CraftingTable 是硬需求，不是可选优化。** 我们计划让 Agent 读今日条目和文档（AG-01 已完成只读工具），一旦开放写操作（AG-03），同类事故必然发生。差别只在于 MiCO 有 22 个命令可误用，我们有更少的命令但同样会误用。
+**这一条对 CraftingTable 是硬需求，不是可选优化。** 我们计划让 Agent 读今日条目和文档（AG-01 已完成只读工具），一旦开放写操作（AG-03），同类事故必然发生。差别只在于参考项目有 22 个命令可误用，我们有更少的命令但同样会误用。
 
 ### 3.2 原文与摘要是两条通道
 
-MiCO 用了半年才发现"hybrid 模式下蒸馏淹没原文"是个真问题。这个教训可以直接前移：**如果要做摘要层，第一天就保留原文通道的开关**。
+参考项目用了半年才发现"hybrid 模式下蒸馏淹没原文"是个真问题。这个教训可以直接前移：**如果要做摘要层，第一天就保留原文通道的开关**。
 
 ### 3.3 Skill 的渐进式披露
 
-`docs/superpowers/specs/2026-09-16-mico-wiki-skill-progressive-disclosure-design.md` 把 skill 拆成三层：
+`docs/superpowers/specs/2026-09-16-参考项目-wiki-skill-progressive-disclosure-design.md` 把 skill 拆成三层：
 
 | 层 | 内容 | Token 成本 | 何时加载 |
 | --- | --- | --- | --- |
@@ -188,9 +188,9 @@ MiCO 用了半年才发现"hybrid 模式下蒸馏淹没原文"是个真问题。
 | 全文搜索 | **明确列为非目标** | 设计文档 §3.2 第 9 条：「文档数超过 500 或接入 PostgreSQL 全文索引时再做」 |
 | 与 Agent 集成 | 不接 | 设计文档 §3.2 第 1 条 |
 
-### 与 MiCO 的能力差距
+### 与参考项目的能力差距
 
-| 能力 | MiCO | CraftingTable Documents | 差距性质 |
+| 能力 | 参考项目 | CraftingTable Documents | 差距性质 |
 | --- | --- | --- | --- |
 | 检索 | 混合（chunk + 蒸馏 + 图谱），RRF 融合 | `LIKE` 子串 | 量级差异 |
 | 分块 | `document_chunk` 表，chunk 级召回 | 无 | 结构性缺失 |
@@ -252,7 +252,7 @@ MiCO 用了半年才发现"hybrid 模式下蒸馏淹没原文"是个真问题。
 
 | 说法 | 为什么不成立 |
 | --- | --- |
-| "MiCO 有知识库，我们也应该有" | 产品形态不同：多租户企业协作 vs 单用户本地 |
+| "参考项目有知识库，我们也应该有" | 产品形态不同：多租户企业协作 vs 单用户本地 |
 | "向量检索更先进" | 500 文档以下，子串检索的精确度反而更高，且延迟更低 |
 | "以后文档会很多" | 到 500 再切换，迁移成本远低于提前建设的维护成本 |
 | "Agent 需要知识库才聪明" | Agent 需要的是**上下文**，不是知识库。AG-09 已经覆盖 |
@@ -263,7 +263,7 @@ MiCO 用了半年才发现"hybrid 模式下蒸馏淹没原文"是个真问题。
 
 ### 6.1 作用域锚定（现在就该做）
 
-在 AG-03（工具审批与暂停恢复）设计时，把 MiCO 的五条铁律作为硬约束：
+在 AG-03（工具审批与暂停恢复）设计时，把参考项目的五条铁律作为硬约束：
 
 ```text
 Agent 收到的最窄上下文决定它的作用域上限。
@@ -275,9 +275,7 @@ Agent 收到的最窄上下文决定它的作用域上限。
 具体到 CraftingTable，需要两条保障：
 
 1. **工具契约层面**：写工具必须区分"片段级"和"整体级"，不能让"整体级"成为唯一选择。
-2. **审批层面**：整体级操作强制走二次确认，不能与片段级共用同一条审批路径。
-
-MiCO 的教训是"skill prose 软约束 + `--force` 硬防护"的纵深防御。我们的对应做法是"工具 Schema 约束 + 审批流程约束"。
+2. **审批层面**：整体级操作强制走二次确认，不能与片段级共用同一条审批路径。参考项目的教训是"skill prose 软约束 + `--force` 硬防护"的纵深防御。我们的对应做法是"工具 Schema 约束 + 审批流程约束"。
 
 ### 6.2 原文与摘要双通道（做摘要层的第一天就要有）
 
@@ -286,11 +284,11 @@ MiCO 的教训是"skill prose 软约束 + `--force` 硬防护"的纵深防御。
 - 摘要视图：省 token，适合概览。
 - 原文视图：完整内容，适合精确引用。
 
-并且**按请求可切**，而不是建库时定死。MiCO 花了半年才补上 `--source text`，这个坑可以跳过。
+并且**按请求可切**，而不是建库时定死。参考项目花了半年才补上 `--source text`，这个坑可以跳过。
 
 ### 6.3 渐进式披露（现在就能改）
 
-`skills/worktree-task-flow/SKILL.md` 的 description 目前带了较长概述。按 MiCO 的结论应该改成：
+`skills/worktree-task-flow/SKILL.md` 的 description 目前带了较长概述。按参考项目的结论应该改成：
 
 - description 只写触发条件（"什么时候用"），不写"它能做什么"。
 - 正文只放决策级内容，命令细节移到 `scripts/` 或 `references/`。
@@ -303,13 +301,13 @@ MiCO 的教训是"skill prose 软约束 + `--force` 硬防护"的纵深防御。
 
 1. 先上 PostgreSQL `tsvector` + `pg_trgm`，不引入向量。
 2. 数据模型增加 `doc_chunks` 表：`document_id`、`chunk_index`、`content`、`tokens`、`tsv`。
-3. 检索返回 chunk 级结果，带 `documentId` + `chunkId` + `snippet` + `body`，与 MiCO 的 `SearchResult` 同形。
+3. 检索返回 chunk 级结果，带 `documentId` + `chunkId` + `snippet` + `body`，与参考项目的 `SearchResult` 同形。
 
 在第 1 步就能解决问题的情况下引入向量，是负收益。
 
 ### 6.5 失效链接检测（低成本，可提前做）
 
-MiCO 的 `doc-dead-links` 是一个独立小功能：列出文档里指向不存在目标的链接。
+参考项目的 `doc-dead-links` 是一个独立小功能：列出文档里指向不存在目标的链接。
 
 对 CraftingTable，等 Documents 工作区进主分支后，可以做一个更简单的版本：扫描 `doc_nodes.content` 里的内部链接，比对目标是否存在。**成本约一个人天，收益是不可见的数据腐坏变成可见清单。**
 
@@ -345,7 +343,7 @@ doc_links           新增：内部链接（支撑失效检测与反链）
 
 三条约束：
 
-1. **单表自引用不要拆**。MiCO 用 `doc_nodes` 单表承载目录与文档是可行的，我们的 `003_docs.sql` 已经是这个形状，不要为了"规范化"拆成两张。
+1. **单表自引用不要拆**。参考项目用 `doc_nodes` 单表承载目录与文档是可行的，我们的 `003_docs.sql` 已经是这个形状，不要为了"规范化"拆成两张。
 2. **chunk 是派生数据**，可以从 `doc_nodes.content` 重建。因此它不需要迁移历史，重建成本可接受。
 3. **不建 `pages` 表**。摘要层在触发前不实现；实现时优先考虑"按需生成 + 缓存"而不是"定期全量蒸馏"。
 
@@ -356,8 +354,8 @@ doc_links           新增：内部链接（支撑失效检测与反链）
 | 在未验收的 Documents 之上建知识库 | 两个不稳定层叠加，问题无法定位 | 先让 Documents 进主分支并有测试基线（Q-05） |
 | 过早引入向量检索 | 延迟上升、结果不可解释、调优成本高 | 先用 PostgreSQL 全文索引，向量只在 K-T1 第三条触发时引入 |
 | 摘要层与原文不一致 | Agent 引用摘要回答，但原文已变 | 摘要带 `sourceUpdatedAt`，不一致时降级为原文 |
-| Agent 越权修改 | 与 MiCO ADR-0012 同类事故 | §6.1 的锚定规则 + 审批分层 |
-| 检索接口过早固化 | 将来接向量时需要破坏性变更 | 沿用 MiCO 的 `source` override 思路，模式可按请求覆盖 |
+| Agent 越权修改 | 与参考项目 ADR-0012 同类事故 | §6.1 的锚定规则 + 审批分层 |
+| 检索接口过早固化 | 将来接向量时需要破坏性变更 | 沿用参考项目的 `source` override 思路，模式可按请求覆盖 |
 
 ## 10. 待决策
 
@@ -370,19 +368,17 @@ doc_links           新增：内部链接（支撑失效检测与反链）
 | KQ-05 | 是否现在就把 skill description 改成纯触发条件 | 现在改 / 等下次迭代 |
 | KQ-06 | 失效链接检测是否提前做 | 提前 / 随知识库一起 / 不做 |
 
-## 11. 参考
-
-MiCO 仓库（`~/repos/mico`，`main` @ `fb894a8f639`）：
+## 11. 参考项目仓库（`~/repos/参考项目`，`main` @ `fb894a8f639`）：
 
 - `docs/wiki-subapp-dev-guide.md` — 四仓库分工、端口、启动与发布流程
-- `docs/mico/knowledge-decoupling-freeze.md` — 知识业务迁出的冻结边界、声明分类与基线
-- `docs/superpowers/specs/2026-09-16-mico-wiki-search-raw-text-flag-design.md` — `--source text` 的设计与背景
-- `docs/superpowers/specs/2026-09-16-mico-wiki-skill-progressive-disclosure-design.md` — 三层渐进式披露
+- `docs/参考项目/knowledge-decoupling-freeze.md` — 知识业务迁出的冻结边界、声明分类与基线
+- `docs/superpowers/specs/2026-09-16-参考项目-wiki-search-raw-text-flag-design.md` — `--source text` 的设计与背景
+- `docs/superpowers/specs/2026-09-16-参考项目-wiki-skill-progressive-disclosure-design.md` — 三层渐进式披露
 - `docs/adr/0012-knowledge-context-scope-anchoring.md` — 作用域锚定五条铁律与事故复盘
-- `docs/mico/atlas-distill.md` — 蒸馏报告推送链路与跨仓分工
-- `server/internal/mico/knowledge/models.go` — `SearchRequest` / `SearchResult` / `CreateLibraryRequest` 契约
-- `server/internal/mico/knowledgeplatform/http_handler.go` — BFF 层与 Java 服务的协议适配
-- `server/internal/mico/knowledge/sync_service.go` — 成员同步（含外部成员的两个陷阱）
+- `docs/参考项目/atlas-distill.md` — 蒸馏报告推送链路与跨仓分工
+- `server/internal/参考项目/knowledge/models.go` — `SearchRequest` / `SearchResult` / `CreateLibraryRequest` 契约
+- `server/internal/参考项目/knowledgeplatform/http_handler.go` — BFF 层与 Java 服务的协议适配
+- `server/internal/参考项目/knowledge/sync_service.go` — 成员同步（含外部成员的两个陷阱）
 
 CraftingTable 仓库：
 

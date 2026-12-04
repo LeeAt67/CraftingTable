@@ -158,6 +158,7 @@
 | AG-07 | Trace 平台、Artifact 清单与正式 Eval | P1 | 提案 | [调研 §5.3、§6 P1](./research/2026-11-06-general-agent-comparison.md) |
 | AG-08 | 服务端多供应商归一化 | P2 | 提案 | [调研 §5.3、§7、§10](./research/2026-11-06-general-agent-comparison.md)；按既定计划后置，前端只消费统一契约 |
 | AG-09 | 上下文工程：摘要、检索、压缩与 Step 级上下文快照 | P1 | 提案 | [调研 §5.2、§6 P1](./research/2026-11-06-general-agent-comparison.md) |
+| AG-10 | Coordinator 职责拆分与可测试执行边界 | P1 | 提案 | [参考项目 Coordinator 借鉴调研 §5 至 §8](./research/2026-11-07-reference-project-coordinator-decomposition.md#5-建议的目标边界)；只记录拆分方向和验收标准，当前不改执行逻辑 |
 
 **编号调整记录（2026-11-06）**：本节原先按调研文档的粗粒度分组编写 AG-01 至 AG-06，与 §5.3 的 8 条待实现清单不是一一对应。现按清单逐条拆分为 AG-01 至 AG-08，并补 AG-09 承接原 AG-04 中「上下文工程」一项，避免拆分时丢失。原编号与新编号的对应关系：
 
@@ -196,17 +197,17 @@
 
 ### 3.9 文档与知识库（K）
 
-来源：[应用内知识库调研](./research/2026-11-06-knowledge-base-research.md)。该调研以 MiCO wiki 的真实实现为对照基线，结论是当前不做知识库，但先把触发条件定死。
+来源：[应用内知识库调研](./research/2026-11-06-knowledge-base-research.md)。该调研以参考项目 wiki 的真实实现为对照基线，结论是当前不做知识库，但先把触发条件定死。
 
 | 编号 | 需求 | 优先级 | 状态 | 调研 / 设计文档 |
 | --- | --- | --- | --- | --- |
 | K-01 | 文档检索从 `LIKE` 子串升级为可扩展检索 | P1 | 提案 | [调研 §5 K-T1、§6.4](./research/2026-11-06-knowledge-base-research.md)；触发条件为文档数 > 500 或检索 p95 > 300 ms 或出现"同义不同词"的真实检索失败；第一步用 PostgreSQL `tsvector` + `pg_trgm`，不引入向量 |
-| K-02 | Agent 知识操作的作用域锚定与审批分层 | P0 | 提案 | [调研 §3.1、§6.1](./research/2026-11-06-knowledge-base-research.md)；MiCO ADR-0012 记录了「选中一句 → 删掉整篇」的真实事故，五条铁律可作为 AG-03 的硬约束 |
+| K-02 | Agent 知识操作的作用域锚定与审批分层 | P0 | 提案 | [调研 §3.1、§6.1](./research/2026-11-06-knowledge-base-research.md)；参考项目 ADR-0012 记录了「选中一句 → 删掉整篇」的真实事故，五条铁律可作为 AG-03 的硬约束 |
 | K-03 | 文档失效内部链接检测 | P2 | 提案 | [调研 §6.5](./research/2026-11-06-knowledge-base-research.md)；扫描 `doc_nodes.content` 的内部链接，比对目标存在性，成本约一人天 |
 
 **K-01 的边界说明**：这条需求不是"做知识库"，只是"检索不被文档规模卡死"。知识库（蒸馏页、图谱、外部数据源同步）在调研 §7 中被明确列为不吸收项，任一触发条件成立前都不进入设计。
 
-**与 AG-03 的关系**：K-02 是 AG-03 的前置约束，不是并列项。AG-03 设计工具审批时必须先确定作用域判定规则，否则写工具一上线就会重复 MiCO 的事故。
+**与 AG-03 的关系**：K-02 是 AG-03 的前置约束，不是并列项。AG-03 设计工具审批时必须先确定作用域判定规则，否则写工具一上线就会重复参考项目的事故。
 
 ## 4. 调研与设计文档绑定
 
@@ -219,6 +220,7 @@
 | [今日服务端实施计划](./superpowers/plans/2026-11-05-craftingtable-today-server.md) | 计划 | A-01、A-02、A-03 | 已交付 |
 | [通用 Agent 调研与当前实现对比](./research/2026-11-06-general-agent-comparison.md) | 调研 | AG-01 至 AG-09 | 调研结论，未进入设计 |
 | [AG-01 工具运行时深度调研](./research/2026-11-06-ag-01-tool-runtime-deep-dive.md) | 调研 | AG-01 | 已实现 |
+| [参考项目 Coordinator 架构借鉴笔记](./research/2026-11-07-reference-project-coordinator-decomposition.md) | 调研 | AG-10 | 调研结论，后续再设计 |
 | [SQLite 迁移 PostgreSQL 条件调研](./research/2026-11-06-sqlite-to-postgresql-migration-conditions.md) | 调研 | D-01 | 调研结论，当前不迁移 |
 | [测试策略调研](./research/2026-11-06-testing-strategy.md) | 调研 | Q-05、Q-06 | 调研结论，未进入设计 |
 | [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md) | 调研 | K-01、K-02、K-03 | 调研结论，当前不做知识库 |
@@ -240,9 +242,10 @@
 - [今日服务端设计](./superpowers/specs/2026-11-05-craftingtable-today-server-design.md)：A-01 至 A-03 的契约与取舍
 - [通用 Agent 调研](./research/2026-11-06-general-agent-comparison.md)：AG 需求的来源与差距分析
 - [AG-01 工具运行时深度调研](./research/2026-11-06-ag-01-tool-runtime-deep-dive.md)：工具契约、执行、持久化、Provider 映射与首版范围
+- [参考项目 Coordinator 架构借鉴笔记](./research/2026-11-07-reference-project-coordinator-decomposition.md)：中心调度与执行面的职责边界、可借鉴机制和本地拆分顺序
 - [SQLite 迁移 PostgreSQL 条件调研](./research/2026-11-06-sqlite-to-postgresql-migration-conditions.md)：D-01 的触发条件、量化门槛与前置条件
 - [测试策略调研](./research/2026-11-06-testing-strategy.md)：Q-05、Q-06 的边界覆盖方法、框架组织、书写规范与正确性验证
-- [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md)：K 系列的触发条件，以及 MiCO wiki 的可借鉴与不借鉴项
+- [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md)：K 系列的触发条件，以及参考项目 wiki 的可借鉴与不借鉴项
 - [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md)：Agent 现有契约
 - [工程化设计规范](./superpowers/specs/2026-11-05-craftingtable-engineering-design.md)：SDD 流程与边界规则
 - [Agent 架构图](./architecture/README.md)
