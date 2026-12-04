@@ -1,16 +1,33 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AgentComposer } from "@/components/agent/agentComposer";
 import { AgentEmptyState } from "@/components/agent/agentEmptyState";
 import { AgentErrorBanner } from "@/components/agent/agentErrorBanner";
 import { AgentMessageList } from "@/components/agent/agentMessageList";
+import {
+  AgentRunProvider,
+  useAgentRunActions,
+} from "@/controllers/AgentRunProvider";
 import { useAgentEffect } from "@/controllers/effects/useAgentEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
+import type { AgentSessionDetail } from "@/models/agentContracts";
+import { agentSessionDetailToUiMessages } from "@/models/agentSdkAdapter";
 
-export default function AgentPage() {
-  const { sessionId } = useParams();
-  const navigate = useNavigate();
-  const effect = useAgentEffect();
+type RunActions = {
+  sendMessage: (text: string) => void;
+  stop: () => void;
+  retry: () => void;
+};
+
+function AgentPageView({
+  sessionId,
+  actions,
+  createSession,
+}: {
+  sessionId: string | null;
+  actions: RunActions | null;
+  createSession: () => void;
+}) {
   const activeSessionId = useAgentStore((state) => state.activeSessionId);
   const liveRun = useAgentStore((state) => state.liveRun);
   const sendPhase = useAgentStore((state) => state.sendPhase);
@@ -42,35 +59,19 @@ export default function AgentPage() {
     );
   });
   const isCurrentSessionStreaming =
-    liveRun?.sessionId === activeSessionId &&
-    (sendPhase === "submitting" || sendPhase === "streaming");
+    activeSessionId === sessionId &&
+    (sendPhase === "submitting" ||
+      (Boolean(liveRun) &&
+        liveRun?.sessionId === activeSessionId &&
+        sendPhase === "streaming"));
   const hasBlockingRun = Boolean(liveRun);
-
-  useEffect(() => {
-    if (!sessionId) {
-      useAgentStore.getState().setActiveSession(null);
-      return;
-    }
-    void effect.loadSession(sessionId);
-  }, [effect, sessionId]);
-
-  const createSession = async () => {
-    const [created, createError] = await effect.createSession();
-    if (!createError && created) {
-      navigate(`/agent/${created.session.id}`);
-    }
-  };
-
-  const sendMessage = (text: string) => {
-    void effect.sendMessage(text);
-  };
 
   const retry = () => {
     if (!activeSessionId) {
-      void createSession();
+      createSession();
       return;
     }
-    void effect.retryLastMessage();
+    actions?.retry();
   };
 
   return (
@@ -92,14 +93,99 @@ export default function AgentPage() {
         )}
       </div>
 
-      {activeSessionId && (
+      {activeSessionId && sessionId && (
         <AgentComposer
           disabled={hasBlockingRun && !isCurrentSessionStreaming}
           isStreaming={isCurrentSessionStreaming}
-          onSend={sendMessage}
-          onStop={() => void effect.cancelRun()}
+          onSend={(text) => actions?.sendMessage(text)}
+          onStop={() => actions?.stop()}
         />
       )}
     </section>
+  );
+}
+
+function AgentPageWithRun({
+  sessionId,
+  createSession,
+}: {
+  sessionId: string;
+  createSession: () => void;
+}) {
+  const actions = useAgentRunActions();
+  return (
+    <AgentPageView
+      sessionId={sessionId}
+      actions={actions}
+      createSession={createSession}
+    />
+  );
+}
+
+export default function AgentPage() {
+  const { sessionId } = useParams();
+  const navigate = useNavigate();
+  const effect = useAgentEffect();
+  const activeSessionId = useAgentStore((state) => state.activeSessionId);
+  const [detail, setDetail] = useState<AgentSessionDetail | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!sessionId) {
+      setDetail(null);
+      useAgentStore.getState().setActiveSession(null);
+      return () => {
+        active = false;
+      };
+    }
+
+    setDetail(null);
+    void effect
+      .loadSession(sessionId, { recoverRun: false })
+      .then(([loaded]) => {
+        if (active && loaded) {
+          setDetail(loaded);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [effect, sessionId]);
+
+  const createSession = async () => {
+    const [created, createError] = await effect.createSession();
+    if (!createError && created) {
+      navigate(`/agent/${created.session.id}`);
+    }
+  };
+
+  const initialMessages = useMemo(
+    () => (detail ? agentSessionDetailToUiMessages(detail) : []),
+    [detail],
+  );
+  const runSessionId = activeSessionId ?? sessionId;
+
+  if (runSessionId) {
+    return (
+      <AgentRunProvider
+        key={runSessionId}
+        sessionId={runSessionId}
+        initialMessages={initialMessages}
+        resumeOnMount={detail?.activeRun?.status === "running"}
+      >
+        <AgentPageWithRun
+          sessionId={runSessionId}
+          createSession={() => void createSession()}
+        />
+      </AgentRunProvider>
+    );
+  }
+
+  return (
+    <AgentPageView
+      sessionId={null}
+      actions={null}
+      createSession={() => void createSession()}
+    />
   );
 }

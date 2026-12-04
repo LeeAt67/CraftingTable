@@ -189,7 +189,9 @@ describe("Agent Gateway", () => {
     expect(chat.headers.get("content-type")).toContain("text/event-stream");
     const runId = chat.headers.get("x-craftingtable-run-id");
     expect(runId).toBeTruthy();
-    expect(await chat.text()).toContain("你好");
+    const streamBody = await chat.text();
+    expect(streamBody).toContain("你好");
+    expect(streamBody).toContain(`"runId":"${runId}"`);
 
     const detail = await getJson(
       `${baseURL}/api/agent/session/get?sessionId=${created.body.data.session.id}`,

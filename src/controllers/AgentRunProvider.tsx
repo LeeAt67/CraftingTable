@@ -1,0 +1,156 @@
+import {
+  useAgentRun,
+  type CraftingTableUIMessage,
+} from "@craftingtable/agent-react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
+import { useAgentEffect } from "@/controllers/effects/useAgentEffect";
+import { useAgentStore } from "@/controllers/stores/agentStore";
+import type { AgentError } from "@/models/agentContracts";
+import { projectAgentUiMessages } from "@/models/agentSdkAdapter";
+
+type AgentRunContextValue = {
+  sendMessage: (text: string) => void;
+  stop: () => void;
+  retry: () => void;
+};
+
+const AgentRunContext = createContext<AgentRunContextValue | null>(null);
+
+function sdkError(cause: Error): AgentError {
+  return {
+    code: "AGENT_PROVIDER_FAILED",
+    kind: "server",
+    message: cause.message || "Agent 服务暂时不可用",
+    retryable: true,
+    cause,
+  };
+}
+
+export function AgentRunProvider({
+  sessionId,
+  initialMessages = [],
+  resumeOnMount = false,
+  children,
+}: {
+  sessionId: string;
+  initialMessages?: CraftingTableUIMessage[];
+  resumeOnMount?: boolean;
+  children: ReactNode;
+}) {
+  const effect = useAgentEffect();
+  const run = useAgentRun({
+    sessionId,
+    apiBase: import.meta.env.VITE_AGENT_GATEWAY_BASE ?? "/api/agent",
+    initialMessages,
+  });
+  const resumed = useRef(false);
+
+  useEffect(() => {
+    if (!resumeOnMount || resumed.current) {
+      return;
+    }
+    resumed.current = true;
+    void run.resumeStream();
+  }, [resumeOnMount, run]);
+
+  useEffect(() => {
+    if (run.messages.length === 0 && initialMessages.length === 0) {
+      return;
+    }
+    const projected = projectAgentUiMessages(sessionId, run.messages);
+    const state = useAgentStore.getState();
+    state.replaceSessionMessages(
+      sessionId,
+      projected.messages,
+      projected.parts,
+    );
+
+    const assistantWithRun = [...run.messages]
+      .reverse()
+      .find(
+        (message) =>
+          message.role === "assistant" &&
+          typeof message.metadata?.runId === "string",
+      );
+    const runId =
+      typeof assistantWithRun?.metadata?.runId === "string"
+        ? assistantWithRun.metadata.runId
+        : null;
+
+    if (run.status === "submitted" || run.status === "streaming") {
+      state.setSendPhase(
+        run.status === "submitted" ? "submitting" : "streaming",
+      );
+      if (runId) {
+        state.setLiveRun({ sessionId, runId });
+      }
+    } else if (run.status === "ready") {
+      if (state.liveRun?.sessionId === sessionId) {
+        state.setLiveRun(null);
+      }
+      state.setSendPhase("idle");
+    } else if (run.status === "error") {
+      if (state.liveRun?.sessionId === sessionId) {
+        state.setLiveRun(null);
+      }
+    }
+
+    if (run.error) {
+      state.setError(sdkError(run.error));
+      state.setSendPhase("error");
+    }
+  }, [initialMessages.length, run, sessionId]);
+
+  const sendMessage = useCallback(
+    (rawText: string) => {
+      const text = rawText.trim();
+      if (!text) {
+        return;
+      }
+      const state = useAgentStore.getState();
+      state.setError(null);
+      state.setSendPhase("submitting");
+      void run.sendMessage({ text });
+    },
+    [run],
+  );
+
+  const stop = useCallback(() => {
+    run.stop();
+    void effect.cancelRun();
+  }, [effect, run]);
+
+  const retry = useCallback(() => {
+    const state = useAgentStore.getState();
+    state.setError(null);
+    state.setSendPhase("submitting");
+    void run.regenerate();
+  }, [run]);
+
+  const value = useMemo(
+    () => ({ sendMessage, stop, retry }),
+    [retry, sendMessage, stop],
+  );
+
+  return (
+    <AgentRunContext.Provider value={value}>
+      {children}
+    </AgentRunContext.Provider>
+  );
+}
+
+export function useAgentRunActions() {
+  const context = useContext(AgentRunContext);
+  if (!context) {
+    throw new Error("useAgentRunActions must be used inside AgentRunProvider");
+  }
+  return context;
+}

@@ -149,6 +149,7 @@ export function createGatewayServer<TOOLS extends ToolSet>(
           uiMessages: body.messages,
           abortSignal: managedRun.abortController.signal,
           headers: { "x-craftingtable-run-id": run.runId },
+          messageMetadata: () => ({ runId: run.runId }),
           onUIMessageStepEnd: async ({ responseMessage }) => {
             const text = messagePartsToText(responseMessage);
             managedRun.assistantText = text.assistantText;

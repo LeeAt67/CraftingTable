@@ -30,6 +30,11 @@ type AgentActions = {
     parts?: AgentMessagePart[],
     toolInvocations?: AgentToolInvocation[],
   ) => void;
+  replaceSessionMessages: (
+    sessionId: string,
+    messages: AgentMessage[],
+    parts?: AgentMessagePart[],
+  ) => void;
   appendMessage: (sessionId: string, message: AgentMessage) => void;
   upsertMessage: (sessionId: string, message: AgentMessage) => void;
   upsertMessagePart: (messageId: string, part: AgentMessagePart) => void;
@@ -82,6 +87,33 @@ export const useAgentStore = create<AgentState & AgentActions>()((set) => ({
             (part) => part.messageId === message.id,
           ),
         ]
+          .sort((left, right) => left.index - right.index);
+      }
+      return {
+        messagesBySessionId: {
+          ...state.messagesBySessionId,
+          [sessionId]: messages,
+        },
+        partsByMessageId,
+      };
+    }),
+  replaceSessionMessages: (sessionId, messages, parts = []) =>
+    set((state) => {
+      const previousMessageIds = new Set(
+        (state.messagesBySessionId[sessionId] ?? []).map(
+          (message) => message.id,
+        ),
+      );
+      const nextMessageIds = new Set(messages.map((message) => message.id));
+      const partsByMessageId = { ...state.partsByMessageId };
+      for (const messageId of previousMessageIds) {
+        if (!nextMessageIds.has(messageId)) {
+          delete partsByMessageId[messageId];
+        }
+      }
+      for (const message of messages) {
+        partsByMessageId[message.id] = parts
+          .filter((part) => part.messageId === message.id)
           .sort((left, right) => left.index - right.index);
       }
       return {

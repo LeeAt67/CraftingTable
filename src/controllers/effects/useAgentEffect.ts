@@ -139,7 +139,10 @@ export function createAgentEffect(
     }
   };
 
-  const loadSession = async (sessionId: string) => {
+  const loadSession = async (
+    sessionId: string,
+    options: { recoverRun?: boolean } = {},
+  ) => {
     const stateAtStart = useAgentStore.getState();
     const startedDuringLocalRun =
       stateAtStart.liveRun?.sessionId === sessionId ||
@@ -181,7 +184,9 @@ export function createAgentEffect(
           sessionId: detail.session.id,
           runId: detail.activeRun.runId,
         });
-        startRunSubscription(detail, detail.activeRun);
+        if (options.recoverRun !== false) {
+          startRunSubscription(detail, detail.activeRun);
+        }
       } else {
         stopSubscriptionsForSession(detail.session.id);
         if (state.liveRun?.sessionId === detail.session.id) {
