@@ -1,5 +1,5 @@
 import {
-  useAgentRun,
+  useAgent,
   type CraftingTableUIMessage,
 } from "@craftingtable/agent-react";
 import {
@@ -46,7 +46,7 @@ export function AgentRunProvider({
   children: ReactNode;
 }) {
   const effect = useAgentEffect();
-  const run = useAgentRun({
+  const run = useAgent({
     sessionId,
     apiBase: import.meta.env.VITE_AGENT_GATEWAY_BASE ?? "/api/agent",
     initialMessages,

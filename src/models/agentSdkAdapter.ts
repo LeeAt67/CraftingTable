@@ -73,6 +73,7 @@ function toolInvocationToUiPart(
   return {
     type: `tool-${invocation.toolName}`,
     toolCallId: invocation.providerCallId,
+    invocationId: invocation.id,
     toolName: invocation.toolName,
     toolVersion: invocation.toolVersion,
     state: toolInvocationState(invocation),

@@ -21,7 +21,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@craftingtable/agent-protocol": "workspace:*"
+    "@craftingtable/agent-protocol": "workspace:*",
+    "@craftingtable/agent-sse": "workspace:*"
   },
   "peerDependencies": {
     "@ai-sdk/react": "^4.0.195",

@@ -220,6 +220,9 @@ importers:
       '@craftingtable/agent-protocol':
         specifier: workspace:*
         version: link:../agent-protocol
+      '@craftingtable/agent-sse':
+        specifier: workspace:*
+        version: link:../agent-sse
       ai:
         specifier: ^7.1.0
         version: 7.1.0(zod@3.25.76)

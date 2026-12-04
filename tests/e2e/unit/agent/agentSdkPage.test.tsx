@@ -85,14 +85,13 @@ vi.mock("@craftingtable/agent-react", async (importOriginal) => {
   const React = await import("react");
   return {
     ...actual,
-    useAgentRun: vi.fn(() => {
+    useAgent: vi.fn(() => {
       const snapshot = React.useSyncExternalStore(
         sdk.subscribe,
         sdk.getSnapshot,
         sdk.getSnapshot,
       );
       return {
-        id: "session-1",
         messages: snapshot.messages,
         status: snapshot.status,
         error: undefined,
@@ -100,8 +99,6 @@ vi.mock("@craftingtable/agent-react", async (importOriginal) => {
         stop: sdk.stop,
         regenerate: sdk.regenerate,
         resumeStream: sdk.resumeStream,
-        setMessages: sdk.setMessages,
-        clearError: vi.fn(),
       };
     }),
   };
@@ -276,7 +273,7 @@ describe("Agent SDK page", () => {
     expect(await screen.findByText("今日页面")).toBeVisible();
     expect(
       vi.mocked(
-        (await import("@craftingtable/agent-react")).useAgentRun,
+        (await import("@craftingtable/agent-react")).useAgent,
       ),
     ).not.toHaveBeenCalled();
   });
