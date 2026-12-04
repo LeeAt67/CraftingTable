@@ -11,6 +11,15 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         "@": fileURLToPath(new URL("./src", import.meta.url)),
+        "@craftingtable/agent-protocol": fileURLToPath(
+          new URL("./packages/agent-protocol/src/index.ts", import.meta.url),
+        ),
+        "@craftingtable/agent": fileURLToPath(
+          new URL("./packages/agent/src/index.ts", import.meta.url),
+        ),
+        "@craftingtable/agent-react": fileURLToPath(
+          new URL("./packages/agent-react/src/index.ts", import.meta.url),
+        ),
       },
     },
     server: {

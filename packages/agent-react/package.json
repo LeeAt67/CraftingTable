@@ -1,0 +1,32 @@
+{
+  "name": "@craftingtable/agent-react",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@craftingtable/agent-protocol": "workspace:*"
+  },
+  "peerDependencies": {
+    "@ai-sdk/react": "^4.0.195",
+    "ai": "^7.1.0",
+    "react": "^19.0.0",
+    "zod": "^3.25.76"
+  }
+}

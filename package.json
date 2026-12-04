@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "concurrently -k \"pnpm dev:api\" \"pnpm dev:web\"",
+    "dev:gateway": "tsx watch apps/agent-gateway/src/main.ts",
     "dev:web": "vite",
     "dev:api": "go run ./server/cmd/craftingtabled -env-file=.env.local",
     "e2e:api": "go run ./server/cmd/craftingtabled -env-file=.env.e2e -reset-database",
@@ -17,12 +18,15 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit --pretty false",
     "test": "vitest run",
+    "test:gateway": "vitest run apps/agent-gateway/src/**/*.test.ts",
     "test:go": "go test ./server/... ./tests/e2e/integration/...",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:real": "playwright test --config=playwright.real.config.ts",
     "skills:install": "node scripts/installAgentSkills.mjs",
-    "skills:check": "node scripts/installAgentSkills.mjs --check"
+    "skills:check": "node scripts/installAgentSkills.mjs --check",
+    "check:boundaries": "vitest run tests/unit/sdk/package-boundaries.test.ts",
+    "build:packages": "pnpm --recursive --filter \"./packages/*\" build"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",
@@ -45,6 +49,9 @@
     "zustand": "^5.0.0"
   },
   "devDependencies": {
+    "@ai-sdk/openai-compatible": "3.0.99",
+    "@ai-sdk/react": "4.0.195",
+    "@changesets/cli": "^2.29.7",
     "@playwright/test": "^1.55.0",
     "@testing-library/jest-dom": "^6.8.0",
     "@testing-library/react": "^16.3.0",
@@ -53,6 +60,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.0.0",
+    "ai": "7.1.0",
     "autoprefixer": "^10.4.21",
     "concurrently": "^9.2.0",
     "jsdom": "^26.1.0",
