@@ -29,7 +29,15 @@ CraftingTable 的缺陷索引。**维护规范见 [AGENTS.md](./AGENTS.md)**，�
 
 ## 其它模块
 
-尚无登记。出现第一条 issue 时，在 [AGENTS.md](./AGENTS.md) §1 的模块表登记一行，再创建同名目录。
+### agent — Agent 运行时
+
+覆盖 Session、Run、SSE、Gateway 与模型执行链路。
+
+| 编号 | 标题 | 级别 | 状态 | 发现日期 |
+| --- | --- | --- | --- | --- |
+| [BUG-001](./agent/BUG-001-completed-request-replays-core.md) | 已完成请求重放时再次执行 Agent Core | P1 | 已关闭 | 2026-12-04 |
+
+其它模块尚无登记。出现第一条 issue 时，在 [AGENTS.md](./AGENTS.md) §1 的模块表登记一行，再创建同名目录。
 
 ## 未确认的观察（不作为 issue）
 

@@ -125,5 +125,44 @@ describe("reduceAgentEvent", () => {
       ],
     });
   });
+
+  it("accepts sequence numbers that restart for a new Run", () => {
+    let state = createAgentState([], "session-1");
+    state = reduceAgentEvent(state, {
+      ...baseEvent,
+      id: "first-run-start",
+      seq: 1,
+      type: "run-start",
+      data: { assistantMessageId: "assistant-1" },
+    });
+    state = reduceAgentEvent(state, {
+      ...baseEvent,
+      id: "first-run-finish",
+      seq: 5,
+      type: "run-finish",
+      data: { status: "completed", finishReason: "stop" },
+    });
+
+    state = reduceAgentEvent(state, {
+      ...baseEvent,
+      id: "second-run-start",
+      runId: "run-2",
+      seq: 1,
+      type: "run-start",
+      data: { assistantMessageId: "assistant-2" },
+    });
+
+    expect(state.runId).toBe("run-2");
+    expect(state.lastSequence).toBe(1);
+    expect(state.messages).toContainEqual(
+      expect.objectContaining({
+        id: "assistant-2",
+        metadata: expect.objectContaining({
+          runId: "run-2",
+          agentStatus: "streaming",
+        }),
+      }),
+    );
+  });
 });
 

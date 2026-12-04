@@ -1,0 +1,104 @@
+import { StrictMode } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { AgentEvent } from "@craftingtable/agent-protocol";
+import { useAgent } from "./useAgent";
+
+const runEvents: AgentEvent[] = [
+  {
+    version: 1,
+    id: "event-1",
+    seq: 1,
+    type: "run-start",
+    sessionId: "session-1",
+    runId: "run-1",
+    timestamp: "2026-12-04T00:00:00.000Z",
+    data: { assistantMessageId: "assistant-1" },
+  },
+  {
+    version: 1,
+    id: "event-2",
+    seq: 2,
+    type: "text-start",
+    sessionId: "session-1",
+    runId: "run-1",
+    timestamp: "2026-12-04T00:00:00.000Z",
+    data: {},
+  },
+  {
+    version: 1,
+    id: "event-3",
+    seq: 3,
+    type: "text-delta",
+    sessionId: "session-1",
+    runId: "run-1",
+    timestamp: "2026-12-04T00:00:00.000Z",
+    data: { text: "hello" },
+  },
+  {
+    version: 1,
+    id: "event-4",
+    seq: 4,
+    type: "text-end",
+    sessionId: "session-1",
+    runId: "run-1",
+    timestamp: "2026-12-04T00:00:00.000Z",
+    data: {},
+  },
+  {
+    version: 1,
+    id: "event-5",
+    seq: 5,
+    type: "run-finish",
+    sessionId: "session-1",
+    runId: "run-1",
+    timestamp: "2026-12-04T00:00:00.000Z",
+    data: { status: "completed", finishReason: "stop" },
+  },
+];
+
+describe("useAgent", () => {
+  it("renders streamed events after a StrictMode effect replay", async () => {
+    const transport = {
+      send: vi.fn(async ({ onEvent }: { onEvent: (event: AgentEvent) => void }) => {
+        for (const event of runEvents) {
+          onEvent(event);
+        }
+        return {};
+      }),
+      reconnect: vi.fn(),
+      cancel: vi.fn(),
+    };
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <StrictMode>{children}</StrictMode>
+    );
+    const { result } = renderHook(
+      () =>
+        useAgent({
+          apiBase: "/api/agent",
+          sessionId: "session-1",
+          transport,
+        }),
+      { wrapper },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage({ text: "hello" });
+    });
+
+    await waitFor(() => {
+      expect(result.current.messages).toContainEqual(
+        expect.objectContaining({
+          id: "assistant-1",
+          parts: [
+            expect.objectContaining({
+              type: "text",
+              text: "hello",
+              state: "done",
+            }),
+          ],
+        }),
+      );
+    });
+  });
+});

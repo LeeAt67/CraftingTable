@@ -91,13 +91,31 @@ export function createGatewayServer(options: GatewayServerOptions) {
           Connection: "keep-alive",
           "X-CraftingTable-Run-Id": run.runId,
         });
+        const afterSequence = parseLastEventId(request.headers["last-event-id"]);
         for (const entry of run.journal.replay()) {
-          response.write(entry.sse);
+          if (entry.sequence > afterSequence) {
+            response.write(entry.sse);
+          }
         }
-        const unsubscribe = run.journal.subscribe((entry) => {
-          response.write(entry.sse);
+        if (run.journal.isClosed) {
+          response.end();
+          return;
+        }
+        const unsubscribeEntry = run.journal.subscribe((entry) => {
+          if (entry.sequence > afterSequence) {
+            response.write(entry.sse);
+          }
         });
-        response.on("close", unsubscribe);
+        let unsubscribeClose: () => void = () => undefined;
+        const cleanup = () => {
+          unsubscribeEntry();
+          unsubscribeClose();
+        };
+        unsubscribeClose = run.journal.subscribeClose(() => {
+          cleanup();
+          response.end();
+        });
+        response.once("close", cleanup);
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/agent/chat") {
@@ -116,12 +134,14 @@ export function createGatewayServer(options: GatewayServerOptions) {
           writeError(response, 400, "VALIDATION_ERROR", validation);
           return;
         }
-        if (manager.activeForSession(body.sessionId)) {
+        const activeRun = manager.activeForSession(body.sessionId);
+        if (activeRun) {
           writeError(
             response,
             409,
             "AGENT_SESSION_BUSY",
             "当前会话仍有回复正在生成",
+            { runId: activeRun.runId },
           );
           return;
         }
@@ -158,6 +178,26 @@ export function createGatewayServer(options: GatewayServerOptions) {
             ? { retryAssistantMessageId }
             : {}),
         });
+        if (run.replayed) {
+          if (run.status !== "running") {
+            writeError(
+              response,
+              409,
+              "AGENT_REQUEST_ALREADY_PROCESSED",
+              "当前请求已经处理完成",
+              { runId: run.runId, status: run.status },
+            );
+          } else {
+            writeError(
+              response,
+              409,
+              "AGENT_SESSION_BUSY",
+              "当前会话仍有回复正在生成",
+              { runId: run.runId },
+            );
+          }
+          return;
+        }
         const managedRun = manager.begin({
           runId: run.runId,
           sessionId: run.sessionId,
@@ -395,6 +435,12 @@ function lastUserMessage(
   return [...messages].reverse().find((message) => message.role === "user");
 }
 
+function parseLastEventId(value: string | string[] | undefined): number {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const sequence = raw === undefined ? 0 : Number(raw);
+  return Number.isSafeInteger(sequence) && sequence > 0 ? sequence : 0;
+}
+
 async function readJson<T>(request: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -442,6 +488,7 @@ function writeError(
   status: number,
   code: string,
   message: string,
+  details?: Record<string, unknown>,
 ) {
   writeJson(response, status, {
     error: {
@@ -456,6 +503,7 @@ function writeError(
               : "validation",
       message,
       retryable: status >= 500,
+      ...(details === undefined ? {} : { details }),
     },
   });
 }

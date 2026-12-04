@@ -44,6 +44,8 @@ type gatewayCreateRunResult struct {
 	AssistantPartID    string `json:"assistantPartId"`
 	ReasoningPartID    string `json:"reasoningPartId"`
 	InitialModelStepID string `json:"initialModelStepId"`
+	Status             string `json:"status"`
+	Replayed           bool   `json:"replayed"`
 }
 
 type gatewaySessionDetail struct {
@@ -243,6 +245,15 @@ func TestInternalGatewayRunCreateIsIdempotent(t *testing.T) {
 	if first.Data.RunID == "" || second.Data.RunID != first.Data.RunID {
 		t.Fatalf("run ids = %q and %q, want the same non-empty id",
 			first.Data.RunID, second.Data.RunID)
+	}
+	if first.Data.Status != string(domain.RunRunning) ||
+		second.Data.Status != string(domain.RunRunning) {
+		t.Fatalf("run statuses = %q and %q, want running",
+			first.Data.Status, second.Data.Status)
+	}
+	if first.Data.Replayed || !second.Data.Replayed {
+		t.Fatalf("replayed flags = %t and %t, want false and true",
+			first.Data.Replayed, second.Data.Replayed)
 	}
 
 	body["userMessage"] = map[string]any{

@@ -22,7 +22,7 @@ type StoredRun = {
   result: CreateRunResult;
   assistantText: string;
   reasoningText: string;
-  status: AgentMessage["status"];
+  status: import("@craftingtable/agent-protocol").AgentRun["status"];
   sequence: number;
 };
 
@@ -30,6 +30,16 @@ export class MemoryAgentStore implements AgentStore {
   private sequence = 0;
   private readonly sessions = new Map<string, AgentSession>();
   private readonly runs = new Map<string, StoredRun>();
+  private readonly runsByClientRequestId = new Map<
+    string,
+    {
+      runId: string;
+      sessionId: string;
+      userMessageId: string;
+      userMessageText: string;
+      retryAssistantMessageId?: string;
+    }
+  >();
 
   async createSession(input: { clientRequestId: string }) {
     const existing = [...this.sessions.values()].find(
@@ -66,6 +76,12 @@ export class MemoryAgentStore implements AgentStore {
     const messages: AgentMessage[] = [];
     const messageParts: MessagePart[] = [];
     for (const run of runs) {
+      const messageStatus =
+        run.status === "running"
+          ? "streaming"
+          : run.status === "completed"
+            ? "complete"
+            : run.status;
       messages.push(
         {
           id: run.result.userMessageId,
@@ -81,9 +97,9 @@ export class MemoryAgentStore implements AgentStore {
           sessionId: input.sessionId,
           seq: run.sequence + 1,
           role: "assistant",
-          status: run.status,
+          status: messageStatus,
           activeRunId:
-            run.status === "streaming" ? run.result.runId : undefined,
+            run.status === "running" ? run.result.runId : undefined,
           userMessageId: run.result.userMessageId,
           createdAt: session.createdAt,
           updatedAt: session.updatedAt,
@@ -96,7 +112,7 @@ export class MemoryAgentStore implements AgentStore {
           runId: run.result.runId,
           index: 0,
           type: "reasoning",
-          status: run.status,
+          status: messageStatus,
           content: { type: "reasoning", text: run.reasoningText },
           createdAt: session.createdAt,
           updatedAt: session.updatedAt,
@@ -108,7 +124,7 @@ export class MemoryAgentStore implements AgentStore {
         runId: run.result.runId,
         index: 1,
         type: "text",
-        status: run.status,
+        status: messageStatus,
         content: { type: "text", text: run.assistantText },
         createdAt: session.createdAt,
         updatedAt: session.updatedAt,
@@ -128,6 +144,24 @@ export class MemoryAgentStore implements AgentStore {
     if (!this.sessions.has(input.sessionId)) {
       throw new Error("session not found");
     }
+    const replay = this.runsByClientRequestId.get(input.clientRequestId);
+    if (replay) {
+      const existing = this.runs.get(replay.runId);
+      if (
+        !existing ||
+        replay.sessionId !== input.sessionId ||
+        replay.userMessageId !== input.userMessage.id ||
+        replay.userMessageText !== input.userMessage.text ||
+        replay.retryAssistantMessageId !== input.retryAssistantMessageId
+      ) {
+        throw new Error("request id conflict");
+      }
+      return {
+        ...existing.result,
+        status: existing.status,
+        replayed: true,
+      };
+    }
     const index = ++this.sequence;
     const result: CreateRunResult = {
       runId: `run-${index}`,
@@ -137,12 +171,23 @@ export class MemoryAgentStore implements AgentStore {
       assistantPartId: `part-${index}`,
       reasoningPartId: `reasoning-${index}`,
       initialModelStepId: `step-${index}`,
+      status: "running",
+      replayed: false,
     };
+    this.runsByClientRequestId.set(input.clientRequestId, {
+      runId: result.runId,
+      sessionId: input.sessionId,
+      userMessageId: input.userMessage.id,
+      userMessageText: input.userMessage.text,
+      ...(input.retryAssistantMessageId === undefined
+        ? {}
+        : { retryAssistantMessageId: input.retryAssistantMessageId }),
+    });
     this.runs.set(result.runId, {
       result,
       assistantText: "",
       reasoningText: "",
-      status: "streaming",
+      status: "running",
       sequence: index * 2,
     });
     return result;
@@ -182,9 +227,6 @@ export class MemoryAgentStore implements AgentStore {
     }
     run.assistantText = input.assistantText;
     run.reasoningText = input.reasoningText;
-    run.status =
-      input.status === "completed"
-        ? "complete"
-        : input.status;
+    run.status = input.status;
   }
 }

@@ -20,8 +20,9 @@ issues/
 | 模块目录 | 覆盖范围 |
 | --- | --- |
 | `docs/` | 文档工作区：`/docs` 路由、目录树、编辑器、自动保存、搜索、导入导出 |
+| `agent/` | Agent Session、Run、SSE、Gateway 与模型执行链路 |
 
-其它模块（`today/`、`agent/`、`platform/`）在该模块出现第一个 issue 时才建目录，不要预建空目录。
+其它模块（`today/`、`platform/`）在该模块出现第一个 issue 时才建目录，不要预建空目录。
 
 ## 2. 命名规则
 

@@ -111,6 +111,7 @@ export class RunManager {
     } catch {
       // The main response remains authoritative; journal failures stay local.
     } finally {
+      run.journal.close();
       reader.releaseLock();
     }
   }

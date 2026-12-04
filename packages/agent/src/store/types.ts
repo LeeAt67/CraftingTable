@@ -1,4 +1,5 @@
 import type {
+  AgentRun,
   AgentSession,
   SessionDetail,
   ToolInvocationRecord,
@@ -16,6 +17,8 @@ export type CreateRunResult = {
   assistantPartId: string;
   reasoningPartId?: string;
   initialModelStepId: string;
+  status: AgentRun["status"];
+  replayed: boolean;
 };
 
 export type CreateRunInput = {

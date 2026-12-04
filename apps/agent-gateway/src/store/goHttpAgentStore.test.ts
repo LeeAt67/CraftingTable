@@ -55,6 +55,8 @@ describe("GoHttpAgentStore", () => {
             assistantPartId: "part-1",
             reasoningPartId: "reasoning-1",
             initialModelStepId: "step-1",
+            status: "running",
+            replayed: false,
           },
         }),
       );
@@ -80,6 +82,8 @@ describe("GoHttpAgentStore", () => {
       assistantPartId: "part-1",
       reasoningPartId: "reasoning-1",
       initialModelStepId: "step-1",
+      status: "running",
+      replayed: false,
     });
   });
 
@@ -142,6 +146,8 @@ describe("GoHttpAgentStore", () => {
             assistantPartId: "part-2",
             reasoningPartId: "reasoning-2",
             initialModelStepId: "step-2",
+            status: "running",
+            replayed: false,
           },
         }),
       );

@@ -80,6 +80,10 @@ export class AgentStoreRunAdapter implements AgentRunStore {
   }
 
   async startStep(input: StartAgentStepRecord): Promise<void> {
+    if (input.index === 0) {
+      this.#stepIds.set(input.stepId, this.#run.initialModelStepId);
+      return;
+    }
     const record = await this.#store.startModelStep({
       runId: input.runId,
       stepNumber: input.index,

@@ -352,6 +352,63 @@ describe("Agent Gateway", () => {
     );
   });
 
+  it("does not execute a completed Run again for a repeated client request", async () => {
+    let invocationCount = 0;
+    const core: AgentCore = {
+      async *run(input, options) {
+        invocationCount += 1;
+        for await (const event of builtinTextCore("idempotent").run(
+          input,
+          options,
+        )) {
+          yield event;
+        }
+      },
+    };
+    const store = new MemoryAgentStore();
+    const baseURL = await startGateway(core, store);
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-idempotent",
+    });
+    const requestBody = {
+      sessionId: created.body.data.session.id,
+      clientRequestId: "chat-request-idempotent",
+      messages: [
+        {
+          id: "user-message-idempotent",
+          role: "user",
+          parts: [{ type: "text", text: "hello" }],
+        },
+      ],
+    };
+
+    const first = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(requestBody),
+    });
+    expect(first.status).toBe(200);
+    await first.text();
+
+    const second = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(requestBody),
+    });
+
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({
+      error: {
+        code: "AGENT_REQUEST_ALREADY_PROCESSED",
+        details: {
+          runId: expect.any(String),
+          status: "completed",
+        },
+      },
+    });
+    expect(invocationCount).toBe(1);
+  });
+
   it("composes the source-derived core through the builtin factory", async () => {
     const store = new MemoryAgentStore();
     const baseURL = await startBuiltinFactoryGateway(
@@ -474,6 +531,79 @@ describe("Agent Gateway", () => {
       `${baseURL}/api/agent/session/get?sessionId=${created.body.data.session.id}`,
     );
     expect(detail.body.data.messages.at(-1).status).toBe("complete");
+  });
+
+  it("resumes after Last-Event-ID and closes when the Run ends", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const store = new MemoryAgentStore();
+    const baseURL = await startGateway(
+      controlledTextCore("resume", gate),
+      store,
+    );
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-resume",
+    });
+    const chat = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: created.body.data.session.id,
+        clientRequestId: "chat-request-resume",
+        messages: [
+          {
+            id: "user-message-resume",
+            role: "user",
+            parts: [{ type: "text", text: "resume" }],
+          },
+        ],
+      }),
+    });
+    const chatReader = chat.body?.getReader();
+    expect(chatReader).toBeTruthy();
+    await chatReader?.read();
+
+    const reconnectAbort = new AbortController();
+    const reconnect = await fetch(
+      `${baseURL}/api/agent/session/${created.body.data.session.id}/stream`,
+      {
+        headers: { "Last-Event-ID": "1" },
+        signal: reconnectAbort.signal,
+      },
+    );
+    expect(reconnect.status).toBe(200);
+
+    release();
+    while (chatReader) {
+      const { done } = await chatReader.read();
+      if (done) {
+        break;
+      }
+    }
+
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let resumed: string;
+    try {
+      resumed = await Promise.race([
+        reconnect.text(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("resumed stream did not close")),
+            1_000,
+          );
+        }),
+      ]);
+    } finally {
+      if (timeout !== undefined) {
+        clearTimeout(timeout);
+      }
+      reconnectAbort.abort();
+    }
+
+    expect(resumed).not.toContain("id: 1\n");
+    expect(resumed).toContain("id: 5\n");
   });
 
   it("keeps the Run active when the client disconnects without cancel", async () => {

@@ -384,7 +384,7 @@ export function reduceAgentEvent(
   state: AgentEventReducerState,
   event: AgentEvent,
 ): AgentEventReducerState {
-  if (event.seq <= state.lastSequence) {
+  if (state.runId === event.runId && event.seq <= state.lastSequence) {
     return state;
   }
   const next = cloneState(state);

@@ -183,13 +183,15 @@ type internalRunMessagePart struct {
 }
 
 type internalCreateRunResult struct {
-	RunID              string `json:"runId"`
-	SessionID          string `json:"sessionId"`
-	UserMessageID      string `json:"userMessageId"`
-	AssistantMessageID string `json:"assistantMessageId"`
-	AssistantPartID    string `json:"assistantPartId"`
-	ReasoningPartID    string `json:"reasoningPartId,omitempty"`
-	InitialModelStepID string `json:"initialModelStepId"`
+	RunID              string           `json:"runId"`
+	SessionID          string           `json:"sessionId"`
+	UserMessageID      string           `json:"userMessageId"`
+	AssistantMessageID string           `json:"assistantMessageId"`
+	AssistantPartID    string           `json:"assistantPartId"`
+	ReasoningPartID    string           `json:"reasoningPartId,omitempty"`
+	InitialModelStepID string           `json:"initialModelStepId"`
+	Status             domain.RunStatus `json:"status"`
+	Replayed           bool             `json:"replayed"`
 }
 
 func (c *InternalGatewayController) createRun(
@@ -308,6 +310,8 @@ func newInternalCreateRunResult(
 		AssistantPartID:    execution.AssistantPartID,
 		ReasoningPartID:    execution.ReasoningPartID,
 		InitialModelStepID: execution.ModelStepID,
+		Status:             execution.Run.Status,
+		Replayed:           execution.Replayed,
 	}
 }
 

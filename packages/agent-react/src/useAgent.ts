@@ -157,16 +157,16 @@ export function useAgent(options: UseAgentOptions): UseAgentHelpers {
     [scheduler],
   );
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
       mountedRef.current = false;
       if (frameRef.current !== null) {
         scheduler.cancel(frameRef.current);
       }
       controllerRef.current?.abort();
-    },
-    [scheduler],
-  );
+    };
+  }, [scheduler]);
 
   const handleEvent = useCallback(
     (event: AgentEvent) => {
