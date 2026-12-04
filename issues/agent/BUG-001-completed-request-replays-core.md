@@ -87,4 +87,4 @@ cmd.exe /c "D:\nodejs\pnpm.cmd test:go"
 
 - 计划：`docs/superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md`
 - 设计：`docs/superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md`
-- 修复提交：`ac7cfb4`
+- 修复提交：`748653d`
