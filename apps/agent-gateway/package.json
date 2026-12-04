@@ -10,11 +10,13 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@ai-sdk/openai-compatible": "3.0.99",
     "@craftingtable/agent": "workspace:*",
+    "@craftingtable/agent-core": "workspace:*",
+    "@craftingtable/agent-model": "workspace:*",
     "@craftingtable/agent-protocol": "workspace:*",
-    "ai": "7.1.0",
-    "zod": "^3.25.76"
+    "@craftingtable/agent-skills": "workspace:*",
+    "@craftingtable/agent-sse": "workspace:*",
+    "@craftingtable/agent-tools": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.3.0",

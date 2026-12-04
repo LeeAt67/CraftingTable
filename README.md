@@ -18,7 +18,9 @@ CraftingTable 是一个单用户个人事务工作台。当前仓库使用 React
 
 删除采用软删除：`POST /api/v1/item/delete` 写入 `deleted_at` 墓碑，重复删除返回首次墓碑时间戳，从未存在返回 `NOT_FOUND`。已删除条目不会再出现在列表，也不能被 `update`、`complete`、`uncomplete` 修改；`POST /api/v1/item/restore` 清除墓碑并保留原 `id`、分类与完成状态。墓碑为后续跨端增量同步预留。
 
-Agent 的唯一运行链路是 `React -> Agent Gateway -> Vercel AI SDK -> Go Store Adapter`。模型 API Key 只由 Agent Gateway 读取，Go 服务不调用模型；Session、Message、Part、Run 和生命周期事件仍以 SQLite 为事实源，Gateway 通过内部 API 持久化，不直接访问数据库。
+Agent 的唯一运行链路是 `React -> Agent Gateway -> CraftingTable Agent Core -> Model Adapter -> Provider HTTP API`，持久化继续经由 Go Store Adapter。模型 API Key 只由 Agent Gateway 读取，Go 服务不调用模型；Session、Message、Part、Run 和生命周期事件仍以 SQLite 为事实源，Gateway 通过内部 API 持久化，不直接访问数据库。
+
+迁移说明（2026-12-04）：早期基于 Vercel AI SDK `ToolLoopAgent`、`useChat` 和 `createAgentUIStreamResponse` 的运行路径已移除，Gateway 不再读取 `AGENT_RUNTIME`。Vercel AI SDK 源码与公开行为仅保留在 `third_party/vercel-ai` 的来源记录、兼容性调研和许可证说明中，不进入最终运行时依赖。
 
 浏览器只访问 `/api/agent/*`。刷新页面时先通过 Session Detail 恢复历史，再通过 Gateway 的活动 Run Journal 重放或等待最终历史；客户端断线不会终止 Run。Gateway 重启时会把无法继续的进行中 Run 标记为 `interrupted`。
 
@@ -43,6 +45,8 @@ Agent 的唯一运行链路是 `React -> Agent Gateway -> Vercel AI SDK -> Go St
 - [Agent 架构图](docs/architecture/README.md)
 - [Agent SDK 与 npm 拆包设计](docs/superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)
 - [Agent SDK 实施计划](docs/superpowers/plans/2026-12-04-craftingtable-agent-sdk.md)
+- [源码衍生 Runtime 与 Studio 设计](docs/superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md)
+- [源码衍生 Runtime 实施计划](docs/superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md)
 - [非 Agent 工作台需求调研](docs/research/2026-11-05-non-agent-workbench-requirement-research.md)
 - [今日服务端设计（非 Agent）](docs/superpowers/specs/2026-11-05-craftingtable-today-server-design.md)
 - [早期个人工作台设计（已取代）](docs/superpowers/specs/2026-11-04-leeat-personal-workbench-design.md)
@@ -55,12 +59,12 @@ Agent 的唯一运行链路是 `React -> Agent Gateway -> Vercel AI SDK -> Go St
 - 平台顺序：Desktop -> Web -> 手机。
 - 前端：React、TypeScript、Vite、ShadcnUI、Zustand、MVC。
 - 后端：Go 1.26 模块化单体，标准库 `net/http`，Desktop 使用 SQLite，Web 存储和横向扩展方案在进入 Web 实施前通过架构决策记录确定。
-- Agent：Vercel AI SDK 提供模型、Tool Calling、多 Step 循环和 UI Message Stream；CraftingTable SDK 提供 Skill、工具治理、审计、持久化端口和 React 适配。
+- Agent：CraftingTable 的 `agent-core` 提供 ReAct 多 Step 循环，`agent-model` 提供 Provider 归一化，`agent-react` 消费项目自有 `AgentEvent` SSE；Skill、工具治理、审计、持久化端口和 Gateway 仍由项目维护。
 - 架构采用策略：目标架构完整采用，系统能力渐进落地；规范不因 MVP 缩水，也不提前复制外部项目的全部技术栈和进程拓扑。
 - 前端 Model 边界返回 `Result<T>`，Zustand 是业务状态唯一事实源。
-- Vercel AI SDK 是 Agent 运行原语的生产依赖；内部参考资料只用于设计与测试，不复制其 Tool Loop 或 UI Stream。
-- 三个可发布包按职责拆分：`@craftingtable/agent-protocol`、`@craftingtable/agent`、`@craftingtable/agent-react`；Gateway 保持私有。
-- React 页面通过 `@craftingtable/agent-react` 接入 AI SDK UI Message Stream，业务状态仍由 Zustand 管理。
+- Vercel AI SDK 不是 Agent 生产运行时依赖；其源码、许可证和公开行为只作为来源记录、测试对照与设计参考。
+- 可发布包按职责拆分：`agent-protocol`、`agent-sse`、`agent-model`、`agent-core`、`agent-tools`、`agent-skills`、`agent-observability` 和 `agent-react`；`agent` 保留持久化、审计与策略类型，Gateway 保持私有。
+- React 页面通过 `@craftingtable/agent-react` 消费项目自有 `AgentEvent` SSE，业务状态仍由 Zustand 管理。
 - 开发流程遵循 SDD：先更新设计与实施计划，再写失败测试和最小实现；未完成文档评审的变更不进入生产代码。
 - 产品行为、API、契约和桌面验收测试统一位于 `tests/e2e`。
 - Web 身份、多端同步、多实例租约、可恢复流和 Redis 职责必须在对应架构决策门完成后才能进入生产实现。

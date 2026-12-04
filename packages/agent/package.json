@@ -22,9 +22,5 @@
   },
   "dependencies": {
     "@craftingtable/agent-protocol": "workspace:*"
-  },
-  "peerDependencies": {
-    "ai": "^7.1.0",
-    "zod": "^3.25.76"
   }
 }

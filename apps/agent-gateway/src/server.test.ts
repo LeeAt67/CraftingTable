@@ -1,6 +1,5 @@
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { MockLanguageModelV4 } from "ai/test";
 import type {
   AgentCore,
   AgentRunInput,
@@ -11,20 +10,6 @@ import type { AgentEvent } from "@craftingtable/agent-protocol";
 import { ToolRegistry } from "@craftingtable/agent-tools";
 import { createGatewayServer } from "./server";
 import { MemoryAgentStore } from "./store/memoryAgentStore";
-
-const usage = {
-  inputTokens: {
-    total: 10,
-    noCache: 10,
-    cacheRead: undefined,
-    cacheWrite: undefined,
-  },
-  outputTokens: {
-    total: 5,
-    text: 5,
-    reasoning: undefined,
-  },
-};
 
 const servers: Array<{ close: (callback: (error?: Error) => void) => void }> = [];
 
@@ -45,101 +30,11 @@ afterEach(async () => {
   );
 });
 
-function textModel(text: string) {
-  return new MockLanguageModelV4({
-    doStream: {
-      stream: new ReadableStream({
-        start(controller) {
-          controller.enqueue({ type: "stream-start", warnings: [] });
-          controller.enqueue({ type: "text-start", id: "text-1" });
-          controller.enqueue({
-            type: "text-delta",
-            id: "text-1",
-            delta: text,
-          });
-          controller.enqueue({ type: "text-end", id: "text-1" });
-          controller.enqueue({
-            type: "finish",
-            finishReason: { unified: "stop", raw: undefined },
-            usage,
-          });
-          controller.close();
-        },
-      }),
-    },
-  });
-}
-
-function controlledTextModel(text: string, release: Promise<void>) {
-  return new MockLanguageModelV4({
-    doStream: {
-      stream: new ReadableStream({
-        start(controller) {
-          controller.enqueue({ type: "stream-start", warnings: [] });
-          controller.enqueue({ type: "text-start", id: "text-1" });
-          controller.enqueue({
-            type: "text-delta",
-            id: "text-1",
-            delta: text,
-          });
-          void release.then(() => {
-            controller.enqueue({ type: "text-end", id: "text-1" });
-            controller.enqueue({
-              type: "finish",
-              finishReason: { unified: "stop", raw: undefined },
-              usage,
-            });
-            controller.close();
-          });
-        },
-      }),
-    },
-  });
-}
-
-function abortableTextModel(text: string) {
-  return new MockLanguageModelV4({
-    doStream: async (options) => {
-      const stream = new ReadableStream({
-        start(controller) {
-          controller.enqueue({ type: "stream-start", warnings: [] });
-          controller.enqueue({ type: "text-start", id: "text-1" });
-          controller.enqueue({
-            type: "text-delta",
-            id: "text-1",
-            delta: text,
-          });
-          const finish = () => {
-            try {
-              controller.enqueue({ type: "text-end", id: "text-1" });
-              controller.enqueue({
-                type: "finish",
-                finishReason: { unified: "stop", raw: undefined },
-                usage,
-              });
-              controller.close();
-            } catch {
-              // The stream may already be closed by the AI SDK.
-            }
-          };
-          options.abortSignal?.addEventListener("abort", finish, {
-            once: true,
-          });
-        },
-      });
-      return { stream };
-    },
-  });
-}
-
-async function startGateway(model: MockLanguageModelV4, store: MemoryAgentStore) {
+async function startGateway(core: AgentCore, store: MemoryAgentStore) {
   const server = createGatewayServer({
     store,
-    model,
+    core,
     instructions: "Reply concisely.",
-    tools: {},
-    skills: [],
-    maxSteps: 2,
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -153,12 +48,7 @@ async function startBuiltinGateway(
 ) {
   const server = createGatewayServer({
     store,
-    runtime: "builtin",
-    model: null,
     core,
-    tools: {},
-    skills: [],
-    maxSteps: 2,
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -172,12 +62,7 @@ async function startBuiltinFactoryGateway(
 ) {
   const server = createGatewayServer({
     store,
-    runtime: "builtin",
-    model: null,
     createCore,
-    tools: {},
-    skills: [],
-    maxSteps: 2,
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -236,6 +121,110 @@ function builtinTextCore(text: string): AgentCore {
   };
 }
 
+function controlledTextCore(text: string, release: Promise<void>): AgentCore {
+  return {
+    async *run(input: AgentRunInput): AsyncIterable<AgentEvent> {
+      const runId = input.runId ?? "run-controlled";
+      const base = {
+        version: 1 as const,
+        sessionId: input.sessionId,
+        runId,
+        timestamp: "2026-12-04T00:00:00.000Z",
+      };
+      yield {
+        ...base,
+        id: "event-1",
+        seq: 1,
+        type: "run-start",
+        data: {},
+      };
+      yield {
+        ...base,
+        id: "event-2",
+        seq: 2,
+        type: "text-start",
+        data: {},
+      };
+      yield {
+        ...base,
+        id: "event-3",
+        seq: 3,
+        type: "text-delta",
+        data: { text },
+      };
+      await release;
+      yield {
+        ...base,
+        id: "event-4",
+        seq: 4,
+        type: "text-end",
+        data: {},
+      };
+      yield {
+        ...base,
+        id: "event-5",
+        seq: 5,
+        type: "run-finish",
+        data: { status: "completed", finishReason: "stop" },
+      };
+    },
+  };
+}
+
+function abortableTextCore(text: string): AgentCore {
+  return {
+    async *run(
+      input: AgentRunInput,
+      options,
+    ): AsyncIterable<AgentEvent> {
+      const runId = input.runId ?? "run-abortable";
+      const base = {
+        version: 1 as const,
+        sessionId: input.sessionId,
+        runId,
+        timestamp: "2026-12-04T00:00:00.000Z",
+      };
+      yield {
+        ...base,
+        id: "event-1",
+        seq: 1,
+        type: "run-start",
+        data: {},
+      };
+      yield {
+        ...base,
+        id: "event-2",
+        seq: 2,
+        type: "text-start",
+        data: {},
+      };
+      yield {
+        ...base,
+        id: "event-3",
+        seq: 3,
+        type: "text-delta",
+        data: { text },
+      };
+      await new Promise<void>((resolve) => {
+        if (options?.signal?.aborted) {
+          resolve();
+          return;
+        }
+        options?.signal?.addEventListener("abort", () => resolve(), {
+          once: true,
+        });
+      });
+      yield {
+        ...base,
+        id: "event-4",
+        seq: 4,
+        type: "run-finish",
+        data: { status: "cancelled", finishReason: "abort" },
+      };
+    },
+  };
+}
+
 function builtinModel(text: string): ModelPort {
   return {
     provider: "test",
@@ -272,7 +261,7 @@ async function getJson(url: string) {
 describe("Agent Gateway", () => {
   it("reports health without invoking the model", async () => {
     const store = new MemoryAgentStore();
-    const baseURL = await startGateway(textModel("unused"), store);
+    const baseURL = await startGateway(builtinTextCore("unused"), store);
 
     const health = await getJson(`${baseURL}/healthz`);
 
@@ -282,7 +271,7 @@ describe("Agent Gateway", () => {
 
   it("streams a completed chat and persists the final assistant text", async () => {
     const store = new MemoryAgentStore();
-    const baseURL = await startGateway(textModel("你好"), store);
+    const baseURL = await startGateway(builtinTextCore("你好"), store);
     const created = await postJson(`${baseURL}/api/agent/session/create`, {
       clientRequestId: "session-request-1",
     });
@@ -406,7 +395,7 @@ describe("Agent Gateway", () => {
 
   it("returns 204 when reconnecting to a run that has already ended", async () => {
     const store = new MemoryAgentStore();
-    const baseURL = await startGateway(textModel("done"), store);
+    const baseURL = await startGateway(builtinTextCore("done"), store);
     const created = await postJson(`${baseURL}/api/agent/session/create`, {
       clientRequestId: "session-request-2",
     });
@@ -440,7 +429,7 @@ describe("Agent Gateway", () => {
     });
     const store = new MemoryAgentStore();
     const baseURL = await startGateway(
-      controlledTextModel("streaming", gate),
+      controlledTextCore("streaming", gate),
       store,
     );
     const created = await postJson(`${baseURL}/api/agent/session/create`, {
@@ -494,7 +483,7 @@ describe("Agent Gateway", () => {
     });
     const store = new MemoryAgentStore();
     const baseURL = await startGateway(
-      controlledTextModel("keep-running", gate),
+      controlledTextCore("keep-running", gate),
       store,
     );
     const created = await postJson(`${baseURL}/api/agent/session/create`, {
@@ -531,7 +520,7 @@ describe("Agent Gateway", () => {
 
   it("marks an explicitly cancelled Run as cancelled", async () => {
     const store = new MemoryAgentStore();
-    const baseURL = await startGateway(abortableTextModel("cancel me"), store);
+    const baseURL = await startGateway(abortableTextCore("cancel me"), store);
     const created = await postJson(`${baseURL}/api/agent/session/create`, {
       clientRequestId: "session-request-5",
     });

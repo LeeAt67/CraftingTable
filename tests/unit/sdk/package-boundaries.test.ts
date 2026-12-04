@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -16,11 +16,46 @@ type PackageManifest = {
 };
 
 const root = process.cwd();
+const runtimeSourceRoots = [
+  "apps/agent-gateway/src",
+  "packages/agent/src",
+  "packages/agent-core/src",
+  "packages/agent-model/src",
+  "packages/agent-observability/src",
+  "packages/agent-protocol/src",
+  "packages/agent-react/src",
+  "packages/agent-skills/src",
+  "packages/agent-sse/src",
+  "packages/agent-tools/src",
+] as const;
 
 function readManifest(...segments: string[]): PackageManifest {
   return JSON.parse(
     readFileSync(resolve(root, ...segments, "package.json"), "utf8"),
   ) as PackageManifest;
+}
+
+function readRuntimeSourceFiles(): string {
+  return readSourceFiles(runtimeSourceRoots);
+}
+
+function readSourceFiles(sourceRoots: readonly string[]): string {
+  return sourceRoots
+    .flatMap((sourceRoot) =>
+      readdirSync(resolve(root, sourceRoot), {
+        recursive: true,
+        withFileTypes: true,
+      })
+        .filter(
+          (entry) =>
+            entry.isFile() &&
+            (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")),
+        )
+        .map((entry) =>
+          readFileSync(resolve(entry.parentPath, entry.name), "utf8"),
+        ),
+    )
+    .join("\n");
 }
 
 const packages = [
@@ -89,19 +124,68 @@ describe("agent package boundaries", () => {
     expect(allDependencies).not.toHaveProperty("@ai-sdk/react");
   });
 
-  it("keeps the react package off the server sdk and on peer ai", () => {
+  it("keeps the builtin runtime independent from vercel runtime packages", () => {
+    const source = readRuntimeSourceFiles();
+
+    expect(source).not.toMatch(
+      /from\s+["'](?:ai|@ai-sdk\/[^"']+)["']/,
+    );
+  });
+
+  it("keeps the react package browser-only and independent from AI SDKs", () => {
     const manifest = readManifest("packages/agent-react");
     const allDependencies = {
       ...manifest.dependencies,
+      ...manifest.devDependencies,
       ...manifest.peerDependencies,
     };
 
     expect(allDependencies).not.toHaveProperty("@craftingtable/agent");
+    expect(allDependencies).not.toHaveProperty("ai");
+    expect(allDependencies).not.toHaveProperty("@ai-sdk/react");
     expect(manifest.peerDependencies).toMatchObject({
-      ai: "^7.1.0",
-      "@ai-sdk/react": "^4.0.195",
       react: "^19.0.0",
     });
+  });
+
+  it("removes Vercel runtime packages from every manifest", () => {
+    const manifests = [
+      readManifest(),
+      readManifest("apps", "agent-gateway"),
+      readManifest("packages", "agent"),
+      readManifest("packages", "agent-react"),
+      readManifest("packages", "agent-sse"),
+      readManifest("packages", "agent-model"),
+      readManifest("packages", "agent-core"),
+      readManifest("packages", "agent-tools"),
+      readManifest("packages", "agent-skills"),
+      readManifest("packages", "agent-observability"),
+    ];
+
+    for (const manifest of manifests) {
+      const allDependencies = {
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+        ...manifest.peerDependencies,
+      };
+      expect(allDependencies).not.toHaveProperty("ai");
+      expect(allDependencies).not.toHaveProperty("@ai-sdk/openai-compatible");
+      expect(allDependencies).not.toHaveProperty("@ai-sdk/react");
+    }
+  });
+
+  it("declares every CraftingTable package imported by the gateway", () => {
+    const source = readSourceFiles(["apps/agent-gateway/src"]);
+    const importedPackages = new Set(
+      [...source.matchAll(/from\s+["'](@craftingtable\/[^"']+)["']/g)].map(
+        (match) => match[1],
+      ),
+    );
+    const manifest = readManifest("apps", "agent-gateway");
+
+    for (const packageName of importedPackages) {
+      expect(manifest.dependencies).toHaveProperty(packageName);
+    }
   });
 
   it("declares package, gateway, and changeset scripts", () => {

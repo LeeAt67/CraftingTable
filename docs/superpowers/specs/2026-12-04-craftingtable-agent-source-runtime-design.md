@@ -1,7 +1,7 @@
 # CraftingTable Agent 源码衍生 Runtime 与 Studio 设计
 
 日期：2026-12-04
-状态：设计确认，待实施计划
+状态：AG-11 设计已实现（2026-12-04）；AG-12 Studio 与 AG-07 Eval 后续独立实施
 关联需求：AG-11、AG-12、AG-07
 
 ## 1. 结论

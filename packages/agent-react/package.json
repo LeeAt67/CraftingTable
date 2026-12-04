@@ -25,9 +25,6 @@
     "@craftingtable/agent-sse": "workspace:*"
   },
   "peerDependencies": {
-    "@ai-sdk/react": "^4.0.195",
-    "ai": "^7.1.0",
-    "react": "^19.0.0",
-    "zod": "^3.25.76"
+    "react": "^19.0.0"
   }
 }

@@ -1,7 +1,4 @@
 export {
-  createAgentChatTransport,
-} from "./transport";
-export {
   createAgentEventTransport,
   type AgentEventStreamResult,
   type AgentEventTransportOptions,
@@ -27,7 +24,6 @@ export {
   type CraftingTableToolPart,
   type CraftingTableToolState,
 } from "./toolParts";
-export { useAgentRun } from "./useAgentRun";
 export {
   useAgent,
   type UseAgentHelpers,
