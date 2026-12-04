@@ -1,0 +1,125 @@
+import { createServer, type Server } from "node:http";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  GoHttpAgentStore,
+  GoHttpAgentStoreError,
+} from "./goHttpAgentStore";
+
+const runningServers: Server[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    runningServers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve, reject) => {
+          server.close((error) => {
+            if (error) {
+              reject(error);
+              return;
+            }
+            resolve();
+          });
+        }),
+    ),
+  );
+});
+
+async function startServer(
+  handler: Parameters<typeof createServer>[1],
+): Promise<string> {
+  const server = createServer(handler);
+  runningServers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("test server has no TCP address");
+  }
+  return `http://127.0.0.1:${address.port}`;
+}
+
+describe("GoHttpAgentStore", () => {
+  it("posts an authenticated run command and unwraps the data envelope", async () => {
+    let recordedToken = "";
+    let requestUrl = "";
+    const baseURL = await startServer(async (request, response) => {
+      recordedToken = String(request.headers["x-craftingtable-internal-token"]);
+      requestUrl = request.url ?? "";
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify({
+          data: {
+            runId: "run-1",
+            sessionId: "session-1",
+            userMessageId: "user-1",
+            assistantMessageId: "assistant-1",
+            assistantPartId: "part-1",
+            reasoningPartId: "reasoning-1",
+            initialModelStepId: "step-1",
+          },
+        }),
+      );
+    });
+    const store = new GoHttpAgentStore({
+      baseURL,
+      token: "test-token",
+    });
+
+    const result = await store.createRun({
+      sessionId: "session-1",
+      clientRequestId: "request-1",
+      userMessage: { id: "user-1", text: "hello" },
+    });
+
+    expect(recordedToken).toBe("test-token");
+    expect(requestUrl).toBe("/internal/agent/run/create");
+    expect(result).toEqual({
+      runId: "run-1",
+      sessionId: "session-1",
+      userMessageId: "user-1",
+      assistantMessageId: "assistant-1",
+      assistantPartId: "part-1",
+      reasoningPartId: "reasoning-1",
+      initialModelStepId: "step-1",
+    });
+  });
+
+  it("preserves the stable Go error without exposing the token", async () => {
+    const baseURL = await startServer((_request, response) => {
+      response.statusCode = 409;
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify({
+          error: {
+            code: "AGENT_REQUEST_ID_CONFLICT",
+            kind: "conflict",
+            message: "request id conflict",
+            retryable: false,
+            requestId: "request-id-1",
+          },
+        }),
+      );
+    });
+    const store = new GoHttpAgentStore({
+      baseURL,
+      token: "secret-token",
+    });
+
+    const error = await store
+      .createRun({
+        sessionId: "session-1",
+        clientRequestId: "request-1",
+        userMessage: { id: "user-1", text: "hello" },
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GoHttpAgentStoreError);
+    expect(error).toMatchObject({
+      code: "AGENT_REQUEST_ID_CONFLICT",
+      kind: "conflict",
+      message: "request id conflict",
+      retryable: false,
+      requestId: "request-id-1",
+    });
+    expect(String(error)).not.toContain("secret-token");
+  });
+});

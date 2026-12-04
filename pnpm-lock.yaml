@@ -127,6 +127,37 @@ importers:
         specifier: ^3.2.0
         version: 3.2.7(@types/node@24.19.2)(jiti@1.21.7)(jsdom@26.1.0(supports-color@8.1.1))(supports-color@8.1.1)(tsx@4.23.15)
 
+  apps/agent-gateway:
+    dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.99
+        version: 3.0.99(zod@3.25.76)
+      '@craftingtable/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      '@craftingtable/agent-protocol':
+        specifier: workspace:*
+        version: link:../../packages/agent-protocol
+      ai:
+        specifier: 7.1.0
+        version: 7.1.0(zod@3.25.76)
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^24.3.0
+        version: 24.19.2
+      tsx:
+        specifier: ^4.20.6
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/node@24.19.2)(jiti@1.21.7)(jsdom@26.1.0(supports-color@8.1.1))(supports-color@8.1.1)(tsx@4.23.15)
+
   packages/agent:
     dependencies:
       '@craftingtable/agent-protocol':
@@ -4481,7 +4512,6 @@ snapshots:
       esbuild: 0.28.2
     optionalDependencies:
       fsevents: 2.3.3
-    optional: true
 
   typescript@5.9.3: {}
 

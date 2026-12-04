@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "concurrently -k \"pnpm dev:api\" \"pnpm dev:web\"",
+    "dev": "concurrently -k \"pnpm dev:api\" \"pnpm dev:gateway\" \"pnpm dev:web\"",
     "dev:gateway": "tsx watch apps/agent-gateway/src/main.ts",
     "dev:web": "vite",
     "dev:api": "go run ./server/cmd/craftingtabled -env-file=.env.local",
@@ -18,7 +18,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit --pretty false",
     "test": "vitest run",
-    "test:gateway": "vitest run apps/agent-gateway/src/**/*.test.ts",
+    "test:gateway": "vitest run apps/agent-gateway/src",
     "test:go": "go test ./server/... ./tests/e2e/integration/...",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

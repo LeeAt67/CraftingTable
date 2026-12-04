@@ -1,0 +1,98 @@
+import { defineBusinessTool } from "@craftingtable/agent";
+import { tool } from "ai";
+import { z } from "zod";
+
+type TodayResponse<T> = {
+  data: T;
+};
+
+type TodayItem = {
+  id: string;
+  kind: "task" | "event";
+  title: string;
+  description?: string;
+  status: "unplanned" | "planned" | "done";
+  startAt?: string;
+  endAt?: string;
+};
+
+export function createTodayTools(goAPIURL: string) {
+  const listToday = async (date: string, timezone: string) => {
+    const url = new URL("/api/v1/today", goAPIURL);
+    url.searchParams.set("date", date);
+    url.searchParams.set("tz", timezone);
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`today request failed with ${response.status}`);
+    }
+    const payload = (await response.json()) as TodayResponse<TodayItem[]>;
+    return payload.data;
+  };
+
+  const search = defineBusinessTool({
+    name: "today_search",
+    version: "1.0.0",
+    skillName: "today",
+    skillVersion: "1.0.0",
+    description: "Search tasks and events for one local calendar day.",
+    inputSchema: z.object({
+      date: z.string().describe("Local calendar date in YYYY-MM-DD format."),
+      timezone: z.string().default("Asia/Shanghai"),
+      query: z.string().optional(),
+    }),
+    execute: async ({ date, timezone, query }) => {
+      const items = await listToday(date, timezone);
+      const needle = query?.trim().toLocaleLowerCase();
+      if (!needle) {
+        return { items };
+      }
+      return {
+        items: items.filter((item) =>
+          `${item.title}\n${item.description ?? ""}`
+            .toLocaleLowerCase()
+            .includes(needle),
+        ),
+      };
+    },
+  });
+
+  const getItem = defineBusinessTool({
+    name: "today_get_item",
+    version: "1.0.0",
+    skillName: "today",
+    skillVersion: "1.0.0",
+    description: "Read one task or event by ID from a local calendar day.",
+    inputSchema: z.object({
+      id: z.string().min(1),
+      date: z.string(),
+      timezone: z.string().default("Asia/Shanghai"),
+    }),
+    execute: async ({ id, date, timezone }) => {
+      const items = await listToday(date, timezone);
+      return { item: items.find((item) => item.id === id) ?? null };
+    },
+  });
+
+  const summary = defineBusinessTool({
+    name: "today_summary",
+    version: "1.0.0",
+    skillName: "today",
+    skillVersion: "1.0.0",
+    description: "Summarize counts and items for one local calendar day.",
+    inputSchema: z.object({
+      date: z.string(),
+      timezone: z.string().default("Asia/Shanghai"),
+    }),
+    execute: async ({ date, timezone }) => {
+      const items = await listToday(date, timezone);
+      return {
+        total: items.length,
+        completed: items.filter((item) => item.status === "done").length,
+        tasks: items.filter((item) => item.kind === "task").length,
+        events: items.filter((item) => item.kind === "event").length,
+      };
+    },
+  });
+
+  return { today_search: search, today_get_item: getItem, today_summary: summary };
+}
