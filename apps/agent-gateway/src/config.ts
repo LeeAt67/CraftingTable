@@ -1,7 +1,10 @@
+import { selectRuntime, type GatewayRuntime } from "./runtime/selectRuntime";
+
 export type GatewayConfig = {
   port: number;
   goAPIURL: string;
   internalToken: string;
+  agentRuntime: GatewayRuntime;
   agentBaseURL?: string;
   agentAPIKey?: string;
   agentModel?: string;
@@ -27,6 +30,7 @@ export function loadGatewayConfig(
     goAPIURL:
       env.CRAFTINGTABLE_GO_API_URL?.trim() || "http://127.0.0.1:3001",
     internalToken,
+    agentRuntime: selectRuntime(env.AGENT_RUNTIME),
     agentBaseURL: env.CRAFTINGTABLE_AGENT_BASE_URL?.trim(),
     agentAPIKey: env["CRAFTINGTABLE_AGENT_API_KEY"]?.trim(),
     agentModel: env.CRAFTINGTABLE_AGENT_MODEL?.trim(),

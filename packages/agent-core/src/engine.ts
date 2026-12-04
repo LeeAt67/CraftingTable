@@ -423,6 +423,8 @@ async function* terminalEvents(options: {
   terminal: AgentTerminalResult;
   store: AgentRunStore;
   runId: string;
+  assistantText: string;
+  reasoningText: string;
   events: AgentEventFactory;
   now: () => Date;
   trace?: TraceSink;
@@ -445,6 +447,8 @@ async function* terminalEvents(options: {
       runId: options.runId,
       status: terminal.status,
       lastSequence: options.events.lastSequence + 1,
+      assistantText: options.assistantText,
+      reasoningText: options.reasoningText,
       ...(terminal.finishReason === undefined
         ? {}
         : { finishReason: terminal.finishReason }),
@@ -562,6 +566,8 @@ async function* executeRun(
       },
       store: options.store,
       runId,
+      assistantText: "",
+      reasoningText: "",
       events,
       now: options.now,
       trace: options.trace,
@@ -590,6 +596,8 @@ async function* executeRun(
       terminal: { status: "cancelled", error: cancelledError() },
       store: options.store,
       runId,
+      assistantText: "",
+      reasoningText: "",
       events,
       now: options.now,
       trace: options.trace,
@@ -601,6 +609,8 @@ async function* executeRun(
   const conversation: import("@craftingtable/agent-model").ModelMessage[] = [];
   const activeSkills: SkillDefinition[] = [];
   let toolCallCount = 0;
+  let assistantText = "";
+  let reasoningText = "";
   let terminal: AgentTerminalResult | undefined;
   let currentStep: StepState | undefined;
   let currentStepFailure: AgentError | undefined;
@@ -701,6 +711,8 @@ async function* executeRun(
           : { toolCalls: modelResult.toolCalls }),
       });
     }
+    assistantText += modelResult.text;
+    reasoningText += modelResult.reasoning;
 
     for (const toolCall of modelResult.toolCalls) {
       if (signal.aborted) {
@@ -1021,6 +1033,8 @@ async function* executeRun(
       await options.store.finishStep({
         ...currentStep,
         status: stepStatus,
+        assistantText: modelResult.text,
+        reasoningText: modelResult.reasoning,
         finishReason,
         ...(currentStepFailure === undefined
           ? {}
@@ -1131,6 +1145,8 @@ async function* executeRun(
     terminal,
     store: options.store,
     runId,
+    assistantText,
+    reasoningText,
     events,
     now: options.now,
     trace: options.trace,

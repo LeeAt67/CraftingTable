@@ -1,6 +1,14 @@
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { MockLanguageModelV4 } from "ai/test";
+import type {
+  AgentCore,
+  AgentRunInput,
+} from "@craftingtable/agent-core";
+import { createAgentCore } from "@craftingtable/agent-core";
+import type { ModelPort } from "@craftingtable/agent-model";
+import type { AgentEvent } from "@craftingtable/agent-protocol";
+import { ToolRegistry } from "@craftingtable/agent-tools";
 import { createGatewayServer } from "./server";
 import { MemoryAgentStore } from "./store/memoryAgentStore";
 
@@ -139,6 +147,106 @@ async function startGateway(model: MockLanguageModelV4, store: MemoryAgentStore)
   return `http://127.0.0.1:${address.port}`;
 }
 
+async function startBuiltinGateway(
+  core: AgentCore,
+  store: MemoryAgentStore,
+) {
+  const server = createGatewayServer({
+    store,
+    runtime: "builtin",
+    model: null,
+    core,
+    tools: {},
+    skills: [],
+    maxSteps: 2,
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address() as AddressInfo;
+  return `http://127.0.0.1:${address.port}`;
+}
+
+async function startBuiltinFactoryGateway(
+  createCore: Parameters<typeof createGatewayServer>[0]["createCore"],
+  store: MemoryAgentStore,
+) {
+  const server = createGatewayServer({
+    store,
+    runtime: "builtin",
+    model: null,
+    createCore,
+    tools: {},
+    skills: [],
+    maxSteps: 2,
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address() as AddressInfo;
+  return `http://127.0.0.1:${address.port}`;
+}
+
+function builtinTextCore(text: string): AgentCore {
+  return {
+    async *run(
+      input: AgentRunInput,
+    ): AsyncIterable<AgentEvent> {
+      const runId = input.runId ?? "run-builtin";
+      const base = {
+        version: 1 as const,
+        sessionId: input.sessionId,
+        runId,
+        timestamp: "2026-12-04T00:00:00.000Z",
+      };
+      yield {
+        ...base,
+        id: "event-1",
+        seq: 1,
+        type: "run-start",
+        data: {},
+      };
+      yield {
+        ...base,
+        id: "event-2",
+        seq: 2,
+        type: "text-start",
+        data: {},
+      };
+      yield {
+        ...base,
+        id: "event-3",
+        seq: 3,
+        type: "text-delta",
+        data: { text },
+      };
+      yield {
+        ...base,
+        id: "event-4",
+        seq: 4,
+        type: "text-end",
+        data: {},
+      };
+      yield {
+        ...base,
+        id: "event-5",
+        seq: 5,
+        type: "run-finish",
+        data: { status: "completed", finishReason: "stop" },
+      };
+    },
+  };
+}
+
+function builtinModel(text: string): ModelPort {
+  return {
+    provider: "test",
+    modelId: "test-model",
+    async *stream() {
+      yield { type: "text-delta", text };
+      yield { type: "finish", finishReason: "stop" };
+    },
+  };
+}
+
 async function postJson(url: string, body: unknown) {
   const response = await fetch(url, {
     method: "POST",
@@ -209,6 +317,91 @@ describe("Agent Gateway", () => {
     expect(detail.response.status).toBe(200);
     expect(detail.body.data.messages.at(-1).status).toBe("complete");
     expect(detail.body.data.messageParts.at(-1).content.text).toBe("你好");
+  });
+
+  it("uses the builtin runtime and streams AgentEvent payloads", async () => {
+    const store = new MemoryAgentStore();
+    const baseURL = await startBuiltinGateway(
+      builtinTextCore("builtin hello"),
+      store,
+    );
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-builtin",
+    });
+
+    const chat = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: created.body.data.session.id,
+        clientRequestId: "chat-request-builtin",
+        messages: [
+          {
+            id: "user-message-builtin",
+            role: "user",
+            parts: [{ type: "text", text: "hello" }],
+          },
+        ],
+      }),
+    });
+
+    expect(chat.status).toBe(200);
+    expect(chat.headers.get("content-type")).toContain("text/event-stream");
+    const runId = chat.headers.get("x-craftingtable-run-id");
+    expect(runId).toBeTruthy();
+    const body = await chat.text();
+    expect(body).toContain("event: text-delta");
+    expect(body).toContain("builtin hello");
+    expect(body).toContain("event: run-finish");
+
+    const detail = await getJson(
+      `${baseURL}/api/agent/session/get?sessionId=${created.body.data.session.id}`,
+    );
+    expect(detail.body.data.messages.at(-1).status).toBe("complete");
+    expect(detail.body.data.messageParts.at(-1).content.text).toBe(
+      "builtin hello",
+    );
+  });
+
+  it("composes the source-derived core through the builtin factory", async () => {
+    const store = new MemoryAgentStore();
+    const baseURL = await startBuiltinFactoryGateway(
+      ({ runStore }) =>
+        createAgentCore({
+          model: builtinModel("factory hello"),
+          tools: new ToolRegistry(),
+          store: runStore,
+        }),
+      store,
+    );
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-factory",
+    });
+    const chat = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: created.body.data.session.id,
+        clientRequestId: "chat-request-factory",
+        messages: [
+          {
+            id: "user-message-factory",
+            role: "user",
+            parts: [{ type: "text", text: "hello" }],
+          },
+        ],
+      }),
+    });
+
+    expect(chat.status).toBe(200);
+    expect(await chat.text()).toContain("factory hello");
+    const detail = await getJson(
+      `${baseURL}/api/agent/session/get?sessionId=${created.body.data.session.id}`,
+    );
+    expect(detail.body.data.messages.at(-1).status).toBe("complete");
+    expect(detail.body.data.messageParts.at(-1).content.text).toBe(
+      "factory hello",
+    );
   });
 
   it("returns 204 when reconnecting to a run that has already ended", async () => {

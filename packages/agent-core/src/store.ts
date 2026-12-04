@@ -30,6 +30,8 @@ export type FinishAgentStepRecord = {
   kind: AgentStep["kind"];
   index: number;
   status: AgentTerminalRunStatus;
+  assistantText?: string;
+  reasoningText?: string;
   finishReason?: string;
   error?: AgentError;
   finishedAt: string;
@@ -69,6 +71,8 @@ export type FinishAgentRunRecord = {
   runId: string;
   status: AgentTerminalRunStatus;
   lastSequence: number;
+  assistantText?: string;
+  reasoningText?: string;
   finishReason?: string;
   error?: AgentError;
   finishedAt: string;

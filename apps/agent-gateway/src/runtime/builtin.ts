@@ -1,0 +1,205 @@
+import type {
+  AgentStore,
+  CreateRunResult,
+} from "@craftingtable/agent";
+import type {
+  AgentCore,
+  AgentRunStore,
+  AgentTerminalRunStatus,
+  FinishAgentRunRecord,
+  FinishAgentStepRecord,
+  FinishAgentToolInvocationRecord,
+  StartAgentStepRecord,
+  StartAgentToolInvocationRecord,
+} from "@craftingtable/agent-core";
+import type { AgentEvent } from "@craftingtable/agent-protocol";
+
+export type BuiltinCoreContext = {
+  run: CreateRunResult;
+  runStore: AgentRunStore;
+  signal: AbortSignal;
+};
+
+export type BuiltinCoreFactory = (context: BuiltinCoreContext) => AgentCore;
+
+export class AgentStoreRunAdapter implements AgentRunStore {
+  readonly #store: AgentStore;
+  readonly #run: CreateRunResult;
+  readonly #stepIds = new Map<string, string>();
+  #assistantText = "";
+  #reasoningText = "";
+  #finished = false;
+  #observedTerminal:
+    | {
+        status: AgentTerminalRunStatus;
+        finishReason?: string;
+        error?: import("@craftingtable/agent-protocol").AgentError;
+      }
+    | undefined;
+
+  constructor(input: { store: AgentStore; run: CreateRunResult }) {
+    this.#store = input.store;
+    this.#run = input.run;
+  }
+
+  get finished(): boolean {
+    return this.#finished;
+  }
+
+  observe(event: AgentEvent): void {
+    if (event.type === "text-delta") {
+      const data = event.data as { text?: unknown };
+      if (typeof data.text === "string") {
+        this.#assistantText += data.text;
+      }
+    } else if (event.type === "reasoning-delta") {
+      const data = event.data as { text?: unknown };
+      if (typeof data.text === "string") {
+        this.#reasoningText += data.text;
+      }
+    } else if (event.type === "run-finish") {
+      const data = event.data as {
+        status?: AgentTerminalRunStatus;
+        finishReason?: string;
+        error?: import("@craftingtable/agent-protocol").AgentError;
+      };
+      if (data.status) {
+        this.#observedTerminal = {
+          status: data.status,
+          ...(data.finishReason === undefined
+            ? {}
+            : { finishReason: data.finishReason }),
+          ...(data.error === undefined ? {} : { error: data.error }),
+        };
+      }
+    }
+  }
+
+  async createRun(): Promise<void> {
+    // The Gateway creates the Run first so the HTTP response can expose its ID.
+  }
+
+  async startStep(input: StartAgentStepRecord): Promise<void> {
+    const record = await this.#store.startModelStep({
+      runId: input.runId,
+      stepNumber: input.index,
+      provider: "craftingtable",
+    });
+    this.#stepIds.set(input.stepId, record.id);
+  }
+
+  async finishStep(input: FinishAgentStepRecord): Promise<void> {
+    const persistedStepId =
+      this.#stepIds.get(input.stepId) ?? this.#run.initialModelStepId;
+    await this.#store.completeModelStep({
+      runId: input.runId,
+      stepId: persistedStepId,
+      stepNumber: input.index,
+      text: input.assistantText ?? this.#assistantText,
+      reasoningText: input.reasoningText ?? this.#reasoningText,
+      ...(input.finishReason === undefined
+        ? {}
+        : { finishReason: input.finishReason }),
+    });
+  }
+
+  async startToolInvocation(
+    input: StartAgentToolInvocationRecord,
+  ): Promise<void> {
+    await this.#store.startToolInvocation({
+      runId: input.runId,
+      stepId:
+        this.#stepIds.get(input.stepId) ?? this.#run.initialModelStepId,
+      providerCallId: input.providerCallId,
+      toolName: input.toolName,
+      toolVersion: input.toolVersion,
+      skillName: input.skillName,
+      skillVersion: input.skillVersion,
+      arguments: input.arguments,
+    });
+  }
+
+  async finishToolInvocation(
+    input: FinishAgentToolInvocationRecord,
+  ): Promise<void> {
+    await this.#store.completeToolInvocation({
+      runId: input.runId,
+      stepId:
+        this.#stepIds.get(input.stepId) ?? this.#run.initialModelStepId,
+      providerCallId: input.providerCallId,
+      toolName: input.toolName,
+      result: input.error
+        ? {
+            type: "error",
+            error: {
+              code: input.error.code,
+              message: input.error.message,
+            },
+          }
+        : { type: "result", output: input.result ?? null },
+      encodedBytes: input.encodedBytes,
+      durationMs: input.durationMs,
+    });
+  }
+
+  async finishRun(input: FinishAgentRunRecord): Promise<void> {
+    if (this.#finished) {
+      return;
+    }
+    this.#assistantText = input.assistantText ?? this.#assistantText;
+    this.#reasoningText = input.reasoningText ?? this.#reasoningText;
+    await this.#store.completeRun({
+      runId: input.runId,
+      status: input.status,
+      assistantText: this.#assistantText,
+      reasoningText: this.#reasoningText,
+      ...(input.error === undefined
+        ? {}
+        : {
+            errorCode: input.error.code,
+            errorMessage: input.error.message,
+          }),
+    });
+    this.#finished = true;
+  }
+
+  async finalizeObserved(signalAborted: boolean): Promise<void> {
+    if (this.#finished) {
+      return;
+    }
+    const terminal =
+      this.#observedTerminal ??
+      (signalAborted
+        ? {
+            status: "cancelled" as const,
+            error: {
+              code: "AGENT_GATEWAY_STREAM_CANCELLED",
+              kind: "runtime" as const,
+              message: "Agent stream was cancelled",
+              retryable: false,
+            },
+          }
+        : {
+            status: "failed" as const,
+            error: {
+              code: "AGENT_GATEWAY_STREAM_FAILED",
+              kind: "runtime" as const,
+              message: "Agent stream ended without a terminal event",
+              retryable: true,
+            },
+          });
+    await this.finishRun({
+      runId: this.#run.runId,
+      status: terminal.status,
+      lastSequence: 0,
+      assistantText: this.#assistantText,
+      reasoningText: this.#reasoningText,
+      ...(terminal.finishReason === undefined
+        ? {}
+        : { finishReason: terminal.finishReason }),
+      ...(terminal.error === undefined ? {} : { error: terminal.error }),
+      finishedAt: new Date().toISOString(),
+    });
+  }
+}
+

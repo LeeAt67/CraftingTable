@@ -6,6 +6,11 @@ import {
   type AgentStore,
   type SkillDefinition,
 } from "@craftingtable/agent";
+import type {
+  AgentCore,
+  AgentRunInput,
+} from "@craftingtable/agent-core";
+import type { ModelMessage } from "@craftingtable/agent-model";
 import {
   createAgentUIStreamResponse,
   type LanguageModel,
@@ -13,10 +18,22 @@ import {
   type UIMessage,
 } from "ai";
 import { RunManager } from "./runs/manager";
+import {
+  AgentStoreRunAdapter,
+  type BuiltinCoreFactory,
+} from "./runtime/builtin";
+import {
+  createAgentEventStream,
+  createSseResponse,
+} from "./runtime/sse";
+import type { GatewayRuntime } from "./runtime/selectRuntime";
 
 type GatewayServerOptions<TOOLS extends ToolSet> = {
   store: AgentStore;
   model: LanguageModel | null;
+  runtime?: GatewayRuntime;
+  core?: AgentCore;
+  createCore?: BuiltinCoreFactory;
   instructions?: string;
   tools: TOOLS;
   skills: readonly SkillDefinition[];
@@ -41,6 +58,7 @@ export function createGatewayServer<TOOLS extends ToolSet>(
 ) {
   const manager = new RunManager();
   const logger = options.logger ?? console;
+  const runtime = options.runtime ?? "ai-sdk";
 
   return createServer(async (request, response) => {
     try {
@@ -97,12 +115,28 @@ export function createGatewayServer<TOOLS extends ToolSet>(
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/agent/chat") {
-        if (!options.model) {
+        if (
+          runtime === "ai-sdk" &&
+          !options.model
+        ) {
           writeError(
             response,
             503,
             "AGENT_NOT_CONFIGURED",
             "Agent 模型服务尚未配置",
+          );
+          return;
+        }
+        if (
+          runtime === "builtin" &&
+          !options.core &&
+          !options.createCore
+        ) {
+          writeError(
+            response,
+            503,
+            "AGENT_NOT_CONFIGURED",
+            "Agent builtin runtime 尚未配置",
           );
           return;
         }
@@ -169,6 +203,96 @@ export function createGatewayServer<TOOLS extends ToolSet>(
           response.writeHead(204);
           response.end();
           return;
+        }
+        if (runtime === "builtin") {
+          const adapter = new AgentStoreRunAdapter({
+            store: options.store,
+            run,
+          });
+          let core: AgentCore;
+          try {
+            core =
+              options.core ??
+              options.createCore!({
+                run,
+                runStore: adapter,
+                signal: managedRun.abortController.signal,
+              });
+          } catch (error) {
+            logger.error("Agent Gateway failed to create builtin runtime", {
+              runId: run.runId,
+              error,
+            });
+            try {
+              await options.store.completeRun({
+                runId: run.runId,
+                status: "failed",
+                assistantText: "",
+                reasoningText: "",
+                errorCode: "AGENT_BUILTIN_RUNTIME_CREATE_FAILED",
+                errorMessage: "Agent builtin runtime failed to start",
+              });
+            } finally {
+              manager.complete(run.runId);
+            }
+            writeError(
+              response,
+              503,
+              "AGENT_NOT_CONFIGURED",
+              "Agent builtin runtime 尚未配置",
+            );
+            return;
+          }
+
+          const agentInput: AgentRunInput = {
+            sessionId: body.sessionId,
+            runId: run.runId,
+            userMessageId: run.userMessageId,
+            assistantMessageId: run.assistantMessageId,
+            userMessage: messagePartsToText(userMessage).assistantText,
+            history: uiMessagesToModelHistory(
+              body.messages,
+              userMessage.id,
+            ),
+            ...(options.instructions === undefined
+              ? {}
+              : { instructions: options.instructions }),
+          };
+          const stream = createAgentEventStream({
+            core,
+            input: agentInput,
+            signal: managedRun.abortController.signal,
+            runId: run.runId,
+            manager,
+            onEvent: (event) => adapter.observe(event),
+            onEnd: async () => {
+              try {
+                await adapter.finalizeObserved(
+                  managedRun.abortController.signal.aborted,
+                );
+              } catch (error) {
+                logger.error(
+                  "Agent Gateway failed to persist builtin Run terminal state",
+                  {
+                    runId: run.runId,
+                    error,
+                  },
+                );
+              }
+            },
+          });
+          await pipeResponse(
+            createSseResponse({
+              manager,
+              runId: run.runId,
+              stream,
+            }),
+            response,
+          );
+          return;
+        }
+        if (!options.model) {
+          throw new Error("AI SDK model is not configured");
         }
         const context: AgentContext = { runId: run.runId };
         const agent = createAgent({
@@ -308,6 +432,29 @@ export function messagePartsToText(message: {
     }
   }
   return { assistantText, reasoningText };
+}
+
+function uiMessagesToModelHistory(
+  messages: readonly UIMessage[],
+  currentUserMessageId: string,
+): ModelMessage[] {
+  const currentIndex = messages.findIndex(
+    (message) => message.id === currentUserMessageId,
+  );
+  const history: ModelMessage[] = [];
+  for (const message of messages.slice(
+    0,
+    currentIndex < 0 ? messages.length : currentIndex,
+  )) {
+    if (message.role !== "user" && message.role !== "assistant") {
+      continue;
+    }
+    const text = messagePartsToText(message).assistantText;
+    if (text.trim()) {
+      history.push({ role: message.role, content: text });
+    }
+  }
+  return history;
 }
 
 function validateChat(body: ChatRequest): string | undefined {
