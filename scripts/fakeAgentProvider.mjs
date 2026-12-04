@@ -20,6 +20,11 @@ function finish(response) {
   if (response.writableEnded || response.destroyed) {
     return;
   }
+  response.write(
+    `data: ${JSON.stringify({
+      choices: [{ delta: {}, finish_reason: "stop" }],
+    })}\n\n`,
+  );
   response.end("data: [DONE]\n\n");
 }
 

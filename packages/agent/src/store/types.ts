@@ -25,6 +25,7 @@ export type CreateRunInput = {
     id: string;
     text: string;
   };
+  retryAssistantMessageId?: string;
 };
 
 export type ModelStepRecord = {

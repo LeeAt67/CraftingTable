@@ -122,4 +122,44 @@ describe("GoHttpAgentStore", () => {
     });
     expect(String(error)).not.toContain("secret-token");
   });
+
+  it("uses the retry command for a regenerated run", async () => {
+    let requestUrl = "";
+    let requestBody: unknown;
+    const baseURL = await startServer(async (request, response) => {
+      requestUrl = request.url ?? "";
+      for await (const chunk of request) {
+        requestBody = JSON.parse(String(chunk));
+      }
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify({
+          data: {
+            runId: "run-2",
+            sessionId: "session-1",
+            userMessageId: "user-1",
+            assistantMessageId: "assistant-1",
+            assistantPartId: "part-2",
+            reasoningPartId: "reasoning-2",
+            initialModelStepId: "step-2",
+          },
+        }),
+      );
+    });
+    const store = new GoHttpAgentStore({ baseURL, token: "test-token" });
+
+    await store.createRun({
+      sessionId: "session-1",
+      clientRequestId: "request-2",
+      userMessage: { id: "user-1", text: "hello" },
+      retryAssistantMessageId: "assistant-1",
+    });
+
+    expect(requestUrl).toBe("/internal/agent/run/retry");
+    expect(requestBody).toEqual({
+      sessionId: "session-1",
+      clientRequestId: "request-2",
+      assistantMessageId: "assistant-1",
+    });
+  });
 });

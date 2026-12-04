@@ -37,10 +37,11 @@ export function createAgentChatTransport(
     api: `${apiBase}/chat`,
     fetch: options.fetch,
     headers: options.headers,
-    prepareSendMessagesRequest: ({ id, messages }) => ({
+    prepareSendMessagesRequest: ({ id, messages, trigger }) => ({
       body: {
         sessionId: id,
         clientRequestId: createRequestIdImpl(),
+        trigger,
         messages,
       },
     }),

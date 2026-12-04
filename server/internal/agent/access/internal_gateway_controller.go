@@ -42,6 +42,7 @@ func (c *InternalGatewayController) Register(router *httpapi.Router) {
 		"GET /internal/agent/session/list":             c.listSessions,
 		"GET /internal/agent/session/get":              c.getSession,
 		"POST /internal/agent/run/create":              c.createRun,
+		"POST /internal/agent/run/retry":               c.createRetryRun,
 		"POST /internal/agent/run/update-parts":        c.updateParts,
 		"POST /internal/agent/run/complete":            c.completeRun,
 		"POST /internal/agent/run/interrupt":           c.interruptRun,
@@ -224,6 +225,45 @@ func (c *InternalGatewayController) createRun(
 			RequestHash:     hash,
 			UserMessageID:   request.UserMessage.ID,
 			UserParts:       parts,
+		},
+	)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	httpapi.OK(w, http.StatusOK, newInternalCreateRunResult(execution))
+}
+
+type internalRetryRunRequest struct {
+	SessionID          string `json:"sessionId"`
+	AssistantMessageID string `json:"assistantMessageId"`
+	ClientRequestID    string `json:"clientRequestId"`
+}
+
+func (c *InternalGatewayController) createRetryRun(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	var request internalRetryRunRequest
+	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
+		!validAgentIdentifier(request.SessionID) ||
+		!validAgentIdentifier(request.AssistantMessageID) ||
+		!validAgentIdentifier(request.ClientRequestID) {
+		failValidation(w, r, "重试运行参数无效")
+		return
+	}
+	hash, err := requestHash(request)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	execution, err := c.repository.CreateAgentRetryRun(
+		r.Context(),
+		core.CreateRetryRunRecord{
+			SessionID:          request.SessionID,
+			AssistantMessageID: request.AssistantMessageID,
+			ClientRequestID:    request.ClientRequestID,
+			RequestHash:        hash,
 		},
 	)
 	if err != nil {

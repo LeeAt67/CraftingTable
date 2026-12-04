@@ -19,10 +19,6 @@ import (
 	_ "time/tzdata"
 
 	"github.com/leeat/craftingtable/server/internal/agent/access"
-	"github.com/leeat/craftingtable/server/internal/agent/core"
-	"github.com/leeat/craftingtable/server/internal/agent/provider"
-	"github.com/leeat/craftingtable/server/internal/agent/skills"
-	agenttools "github.com/leeat/craftingtable/server/internal/agent/tools"
 	"github.com/leeat/craftingtable/server/internal/docs"
 	"github.com/leeat/craftingtable/server/internal/platform/config"
 	"github.com/leeat/craftingtable/server/internal/platform/httpapi"
@@ -80,64 +76,6 @@ func run() error {
 	}
 	defer sqliteStore.Close()
 
-	agentConfig := provider.OpenAICompatibleConfig{
-		BaseURL: firstEnvironment(
-			"CRAFTINGTABLE_AGENT_BASE_URL",
-			"AGENT_API_BASE_URL",
-		),
-		APIKey: firstEnvironment(
-			"CRAFTINGTABLE_AGENT_API_KEY",
-			"AGENT_API_KEY",
-		),
-		Model: firstEnvironment(
-			"CRAFTINGTABLE_AGENT_MODEL",
-			"AGENT_MODEL",
-		),
-		SystemPrompt: os.Getenv("CRAFTINGTABLE_AGENT_SYSTEM_PROMPT"),
-	}
-	var streamProvider core.StreamProvider
-	if agentConfig.Configured() {
-		streamProvider = provider.NewOpenAICompatible(agentConfig)
-	}
-
-	runtimeConfig, err := resolveAgentRuntimeConfig()
-	if err != nil {
-		return err
-	}
-	todayTools, err := agenttools.NewTodayTools(sqliteStore, time.Now)
-	if err != nil {
-		return fmt.Errorf("create agent tools: %w", err)
-	}
-	skillRegistry, err := skills.NewRegistry(
-		[]skills.Definition{{
-			Name:        "today",
-			Title:       "Today",
-			Description: "Read the user's tasks, events, and daily summary.",
-			Version:     "1.0.0",
-			Instructions: "Use the Today tools for task and schedule questions. " +
-				"Only report items returned by tools and respect the requested date.",
-			Tools: []string{
-				"today_search",
-				"today_get_item",
-				"today_summary",
-			},
-		}},
-		todayTools,
-	)
-	if err != nil {
-		return fmt.Errorf("create agent skill registry: %w", err)
-	}
-	agentService := core.NewServiceWithSkills(
-		sqliteStore,
-		streamProvider,
-		skillRegistry,
-		logger,
-		runtimeConfig,
-	)
-	if err := agentService.Recover(context.Background()); err != nil {
-		return fmt.Errorf("recover agent runs: %w", err)
-	}
-
 	router := httpapi.NewRouter(logger)
 	today.NewController(sqliteStore, logger).Register(router)
 	docs.NewController(sqliteStore, logger).Register(router)
@@ -150,22 +88,6 @@ func run() error {
 		internalToken,
 		logger,
 	).Register(router)
-	access.NewSessionController(agentService, logger).Register(router)
-	streamHeartbeat, err := resolveAgentStreamHeartbeat()
-	if err != nil {
-		return err
-	}
-	access.NewRunControllerWithOptions(
-		agentService,
-		logger,
-		access.RunControllerOptions{
-			HeartbeatInterval: streamHeartbeat,
-		},
-	).Register(router)
-	if os.Getenv("CRAFTINGTABLE_TEST_HOOKS") == "1" {
-		access.NewTestController(agentService, logger).Register(router)
-	}
-	access.NewController(streamProvider, logger).Register(router)
 
 	port, err := resolvePort()
 	if err != nil {
@@ -187,10 +109,6 @@ func run() error {
 			"craftingtabled listening",
 			"address", listener.Addr().String(),
 			"database", databasePath,
-			"agent_configured", streamProvider != nil,
-			"agent_tools_enabled", runtimeConfig.ToolsEnabled,
-			"agent_max_model_steps", runtimeConfig.MaxModelSteps,
-			"agent_max_tool_calls", runtimeConfig.MaxToolCalls,
 		)
 		serverErrors <- server.Serve(listener)
 	}()
@@ -281,56 +199,6 @@ func resolvePort() (int, error) {
 	return port, nil
 }
 
-func resolveAgentStreamHeartbeat() (time.Duration, error) {
-	value := strings.TrimSpace(os.Getenv("CRAFTINGTABLE_AGENT_STREAM_HEARTBEAT"))
-	if value == "" {
-		return 15 * time.Second, nil
-	}
-	interval, err := time.ParseDuration(value)
-	if err != nil || interval <= 0 {
-		return 0, fmt.Errorf(
-			"CRAFTINGTABLE_AGENT_STREAM_HEARTBEAT must be a positive duration",
-		)
-	}
-	return interval, nil
-}
-
-func resolveAgentRuntimeConfig() (core.RuntimeConfig, error) {
-	config := core.DefaultRuntimeConfig()
-
-	enabledValue := strings.TrimSpace(
-		os.Getenv("CRAFTINGTABLE_AGENT_TOOLS_ENABLED"),
-	)
-	if enabledValue != "" {
-		enabled, err := strconv.ParseBool(enabledValue)
-		if err != nil {
-			return core.RuntimeConfig{}, fmt.Errorf(
-				"CRAFTINGTABLE_AGENT_TOOLS_ENABLED must be true or false",
-			)
-		}
-		config.ToolsEnabled = enabled
-	}
-
-	maxModelSteps, err := positiveEnvironmentInteger(
-		"CRAFTINGTABLE_AGENT_MAX_MODEL_STEPS",
-		config.MaxModelSteps,
-	)
-	if err != nil {
-		return core.RuntimeConfig{}, err
-	}
-	config.MaxModelSteps = maxModelSteps
-
-	maxToolCalls, err := positiveEnvironmentInteger(
-		"CRAFTINGTABLE_AGENT_MAX_TOOL_CALLS",
-		config.MaxToolCalls,
-	)
-	if err != nil {
-		return core.RuntimeConfig{}, err
-	}
-	config.MaxToolCalls = maxToolCalls
-	return config, nil
-}
-
 func resolveInternalToken(logger *slog.Logger) (string, error) {
 	token := strings.TrimSpace(os.Getenv("CRAFTINGTABLE_INTERNAL_TOKEN"))
 	if token != "" {
@@ -348,18 +216,6 @@ func resolveInternalToken(logger *slog.Logger) (string, error) {
 		"CRAFTINGTABLE_INTERNAL_TOKEN is unset; internal Agent routes are limited to loopback",
 	)
 	return "", nil
-}
-
-func positiveEnvironmentInteger(name string, fallback int) (int, error) {
-	value := strings.TrimSpace(os.Getenv(name))
-	if value == "" {
-		return fallback, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed <= 0 {
-		return 0, fmt.Errorf("%s must be a positive integer", name)
-	}
-	return parsed, nil
 }
 
 func firstEnvironment(names ...string) string {

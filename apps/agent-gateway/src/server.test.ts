@@ -162,6 +162,16 @@ async function getJson(url: string) {
 }
 
 describe("Agent Gateway", () => {
+  it("reports health without invoking the model", async () => {
+    const store = new MemoryAgentStore();
+    const baseURL = await startGateway(textModel("unused"), store);
+
+    const health = await getJson(`${baseURL}/healthz`);
+
+    expect(health.response.status).toBe(200);
+    expect(health.body).toEqual({ data: { status: "ok" } });
+  });
+
   it("streams a completed chat and persists the final assistant text", async () => {
     const store = new MemoryAgentStore();
     const baseURL = await startGateway(textModel("你好"), store);
@@ -360,7 +370,7 @@ describe("Agent Gateway", () => {
         runId,
       }),
     });
-    expect(cancelled.status).toBe(204);
+    expect(cancelled.status).toBe(200);
     while (reader) {
       const { done } = await reader.read();
       if (done) {

@@ -77,6 +77,13 @@ export class GoHttpAgentStore implements AgentStore {
   }
 
   createRun(input: CreateRunInput): Promise<CreateRunResult> {
+    if (input.retryAssistantMessageId) {
+      return this.command<CreateRunResult>("/internal/agent/run/retry", {
+        sessionId: input.sessionId,
+        clientRequestId: input.clientRequestId,
+        assistantMessageId: input.retryAssistantMessageId,
+      });
+    }
     return this.command<CreateRunResult>(
       "/internal/agent/run/create",
       input,

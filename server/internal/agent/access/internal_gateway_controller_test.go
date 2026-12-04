@@ -261,6 +261,87 @@ func TestInternalGatewayRunCreateIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestInternalGatewayRetryReusesUserMessageAndAssistant(t *testing.T) {
+	fixture := newGatewayFixture(t)
+	session := fixture.createSession("session-retry")
+	var created gatewayResponse[gatewayCreateRunResult]
+	if status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId":       session.ID,
+			"clientRequestId": "request-retry-initial",
+			"userMessage": map[string]any{
+				"id":   "user-message-retry",
+				"text": "retry me",
+			},
+		},
+		&created,
+	); status != http.StatusOK {
+		t.Fatalf("create initial run status = %d, want 200", status)
+	}
+	if status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/complete",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId":         created.Data.RunID,
+			"status":        "cancelled",
+			"assistantText": "",
+			"reasoningText": "",
+		},
+		nil,
+	); status != http.StatusNoContent {
+		t.Fatalf("cancel initial run status = %d, want 204", status)
+	}
+
+	if status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/retry",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId":          session.ID,
+			"assistantMessageId": created.Data.AssistantMessageID,
+			"clientRequestId":    "request-retry-next",
+		},
+		nil,
+	); status != http.StatusOK {
+		t.Fatalf("retry run status = %d, want 200", status)
+	}
+	var retried gatewayResponse[gatewayCreateRunResult]
+	if status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/retry",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId":          session.ID,
+			"assistantMessageId": created.Data.AssistantMessageID,
+			"clientRequestId":    "request-retry-next",
+		},
+		&retried,
+	); status != http.StatusOK {
+		t.Fatalf("replay retry run status = %d, want 200", status)
+	}
+	if retried.Data.RunID == created.Data.RunID {
+		t.Fatal("retry reused the terminal Run ID")
+	}
+	if retried.Data.UserMessageID != created.Data.UserMessageID {
+		t.Fatalf(
+			"retry user message = %q, want %q",
+			retried.Data.UserMessageID,
+			created.Data.UserMessageID,
+		)
+	}
+	if retried.Data.AssistantMessageID != created.Data.AssistantMessageID {
+		t.Fatalf(
+			"retry assistant message = %q, want %q",
+			retried.Data.AssistantMessageID,
+			created.Data.AssistantMessageID,
+		)
+	}
+}
+
 func TestInternalGatewayPersistsRunPartsToolAndSession(t *testing.T) {
 	fixture := newGatewayFixture(t)
 	session := fixture.createSession("session-persisted")

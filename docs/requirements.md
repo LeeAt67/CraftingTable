@@ -150,7 +150,7 @@
 | 编号 | 需求 | 优先级 | 状态 | 调研 / 设计文档 |
 | --- | --- | --- | --- | --- |
 | AG-01 | Tool Registry、工具 Schema、ToolCall / ToolResult 契约与工具执行器 | P0 | 已实现 | [通用调研 §5.3、§6 P0](./research/2026-11-06-general-agent-comparison.md)；[深度调研 §1、§5、§10、§13、§16](./research/2026-11-06-ag-01-tool-runtime-deep-dive.md)；[设计](./superpowers/specs/2026-11-06-craftingtable-agent-tool-runtime-design.md)、[计划](./superpowers/plans/2026-11-06-craftingtable-agent-tool-runtime.md) |
-| AG-02 | 模型与工具之间的多 Step 循环 | P0 | 已实现 | [调研 §5.3、§6 P0](./research/2026-11-06-general-agent-comparison.md)；[AG-01 工具运行时设计](./superpowers/specs/2026-11-06-craftingtable-agent-tool-runtime-design.md)；已具备步数、工具次数、失败和取消预算 |
+| AG-02 | 模型与工具之间的多 Step 循环 | P0 | 已实现 | [调研 §5.3、§6 P0](./research/2026-11-06-general-agent-comparison.md)；由 Vercel AI SDK `ToolLoopAgent` 承担，实施见 [Agent SDK 计划](./superpowers/plans/2026-12-04-craftingtable-agent-sdk.md) |
 | AG-03 | 工具审批、权限策略、用户确认与暂停后恢复 | P0 | 提案 | [调研 §5.3、§6 P0](./research/2026-11-06-general-agent-comparison.md) |
 | AG-04 | 文件系统、Shell、Workspace、Docker 与远程沙箱 | P0 | 提案 | [调研 §5.3、§6 P0、§6 P1 Workspace](./research/2026-11-06-general-agent-comparison.md) |
 | AG-05 | Step Checkpoint、跨进程接管与持久化执行引擎 | P1 | 提案 | [调研 §5.3、§6 P1](./research/2026-11-06-general-agent-comparison.md)、[Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) |
@@ -158,7 +158,7 @@
 | AG-07 | Trace 平台、Artifact 清单与正式 Eval | P1 | 提案 | [调研 §5.3、§6 P1](./research/2026-11-06-general-agent-comparison.md) |
 | AG-08 | 服务端多供应商归一化 | P2 | 提案 | [调研 §5.3、§7、§10](./research/2026-11-06-general-agent-comparison.md)；按既定计划后置，前端只消费统一契约 |
 | AG-09 | 上下文工程：摘要、检索、压缩与 Step 级上下文快照 | P1 | 提案 | [调研 §5.2、§6 P1](./research/2026-11-06-general-agent-comparison.md) |
-| AG-10 | 基于 Vercel AI SDK 的 Agent SDK、npm 拆包、Skills 与 Run 级工具白名单 | P0 | 设计 | [Agent SDK 与 npm 拆包设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)；旧 Go 内嵌方案仅保留为演进记录 |
+| AG-10 | 基于 Vercel AI SDK 的 Agent SDK、npm 拆包、Skills 与 Run 级工具白名单 | P0 | 已实现 | [Agent SDK 与 npm 拆包设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)、[实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-sdk.md)；旧 Go 内嵌 Runtime 已退出主路径 |
 
 **编号调整记录（2026-11-06）**：本节原先按调研文档的粗粒度分组编写 AG-01 至 AG-06，与 §5.3 的 8 条待实现清单不是一一对应。现按清单逐条拆分为 AG-01 至 AG-08，并补 AG-09 承接原 AG-04 中「上下文工程」一项，避免拆分时丢失。原编号与新编号的对应关系：
 
@@ -225,6 +225,7 @@
 | [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md) | 调研 | K-01、K-02、K-03 | 调研结论，当前不做知识库 |
 | [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md) | 设计 | AG 系列的现有基线 | 已确认 |
 | [Agent SDK 与 npm 拆包设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md) | 设计 | AG-02、AG-10 | 设计基线已确认 |
+| [Agent SDK 实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-sdk.md) | 计划 | AG-02、AG-10 | 已交付 |
 | [Skills 与 ReAct 工具循环设计](./superpowers/specs/2026-12-04-craftingtable-agent-skills-react-design.md) | 历史设计 | AG-02、AG-10 | 已被 Agent SDK 设计取代 |
 | [Skills 与 ReAct 工具循环计划](./superpowers/plans/2026-12-04-craftingtable-agent-skills-react.md) | 历史计划 | AG-02、AG-10 | 已冻结 |
 | [Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) | 决策记录 | AG-05 | 已确认 |
@@ -237,6 +238,7 @@
 | 日期 | 里程碑 | 涉及需求 | 文档 |
 | --- | --- | --- | --- |
 | 2026-11-05 | 今日服务端契约：日期查询、固定宽度时间、软删与恢复 | A-01、A-02、A-03 | [设计](./superpowers/specs/2026-11-05-craftingtable-today-server-design.md)、[计划](./superpowers/plans/2026-11-05-craftingtable-today-server.md) |
+| 2026-12-04 | Agent 迁移到 Vercel AI SDK，旧 Go 内嵌 Runtime 退出主路径 | AG-02、AG-10 | [设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)、[计划](./superpowers/plans/2026-12-04-craftingtable-agent-sdk.md) |
 
 ## 6. 相关文档
 

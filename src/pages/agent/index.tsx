@@ -141,7 +141,7 @@ export default function AgentPage() {
 
     setDetail(null);
     void effect
-      .loadSession(sessionId, { recoverRun: false })
+      .loadSession(sessionId)
       .then(([loaded]) => {
         if (active && loaded) {
           setDetail(loaded);

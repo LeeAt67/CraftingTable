@@ -27,12 +27,13 @@ type GatewayServerOptions<TOOLS extends ToolSet> = {
 type ChatRequest = {
   sessionId: string;
   clientRequestId: string;
+  trigger?: "submit-message" | "regenerate-message";
   messages: UIMessage[];
 };
 
 type CancelRequest = {
   sessionId: string;
-  runId: string;
+  runId?: string;
 };
 
 export function createGatewayServer<TOOLS extends ToolSet>(
@@ -44,6 +45,10 @@ export function createGatewayServer<TOOLS extends ToolSet>(
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (request.method === "GET" && url.pathname === "/healthz") {
+        writeJson(response, 200, { data: { status: "ok" } });
+        return;
+      }
       if (request.method === "POST" && url.pathname === "/api/agent/session/create") {
         const body = await readJson<{ clientRequestId: string }>(request);
         const result = await options.store.createSession(body);
@@ -121,6 +126,23 @@ export function createGatewayServer<TOOLS extends ToolSet>(
           writeError(response, 400, "VALIDATION_ERROR", "缺少用户消息");
           return;
         }
+        let retryAssistantMessageId: string | undefined;
+        if (body.trigger === "regenerate-message") {
+          retryAssistantMessageId = await findRetryAssistantMessageId(
+            options.store,
+            body.sessionId,
+            userMessage.id,
+          );
+          if (!retryAssistantMessageId) {
+            writeError(
+              response,
+              409,
+              "AGENT_MESSAGE_NOT_RETRYABLE",
+              "当前回复不能重试",
+            );
+            return;
+          }
+        }
         const run = await options.store.createRun({
           sessionId: body.sessionId,
           clientRequestId: body.clientRequestId,
@@ -128,11 +150,26 @@ export function createGatewayServer<TOOLS extends ToolSet>(
             id: userMessage.id,
             text: messagePartsToText(userMessage).assistantText,
           },
+          ...(retryAssistantMessageId
+            ? { retryAssistantMessageId }
+            : {}),
         });
         const managedRun = manager.begin({
           runId: run.runId,
           sessionId: run.sessionId,
         });
+        if (managedRun.cancelledExplicitly) {
+          await options.store.completeRun({
+            runId: run.runId,
+            status: "cancelled",
+            assistantText: "",
+            reasoningText: "",
+          });
+          manager.complete(run.runId);
+          response.writeHead(204);
+          response.end();
+          return;
+        }
         const context: AgentContext = { runId: run.runId };
         const agent = createAgent({
           model: options.model,
@@ -212,14 +249,22 @@ export function createGatewayServer<TOOLS extends ToolSet>(
         const body = await readJson<CancelRequest>(request);
         if (
           typeof body.sessionId !== "string" ||
-          typeof body.runId !== "string" ||
-          !manager.cancel(body.sessionId, body.runId)
+          (body.runId !== undefined && typeof body.runId !== "string")
         ) {
+          writeError(response, 400, "VALIDATION_ERROR", "取消参数无效");
+          return;
+        }
+        const cancelled = manager.cancel({
+          sessionId: body.sessionId,
+          ...(body.runId ? { runId: body.runId } : {}),
+        });
+        if (!cancelled) {
           writeError(response, 404, "AGENT_RUN_NOT_ACTIVE", "运行不存在或已结束");
           return;
         }
-        response.writeHead(204);
-        response.end();
+        writeJson(response, 200, {
+          data: { runId: cancelled.runId, status: "cancelled" },
+        });
         return;
       }
       writeError(response, 404, "NOT_FOUND", "接口不存在");
@@ -278,7 +323,32 @@ function validateChat(body: ChatRequest): string | undefined {
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
     return "消息不能为空";
   }
+  if (
+    body.trigger !== undefined &&
+    body.trigger !== "submit-message" &&
+    body.trigger !== "regenerate-message"
+  ) {
+    return "消息触发方式无效";
+  }
   return undefined;
+}
+
+async function findRetryAssistantMessageId(
+  store: AgentStore,
+  sessionId: string,
+  userMessageId: string,
+) {
+  const detail = await store.getSession({ sessionId });
+  return [...detail.messages]
+    .reverse()
+    .find(
+      (message) =>
+        message.role === "assistant" &&
+        message.userMessageId === userMessageId &&
+        (message.status === "cancelled" ||
+          message.status === "failed" ||
+          message.status === "interrupted"),
+    )?.id;
 }
 
 function lastUserMessage(messages: UIMessage[]): UIMessage | undefined {

@@ -1,0 +1,157 @@
+package access
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/leeat/craftingtable/server/internal/agent/core"
+	"github.com/leeat/craftingtable/server/internal/agent/domain"
+	"github.com/leeat/craftingtable/server/internal/platform/httpapi"
+)
+
+const (
+	agentMaxIdentifier = 200
+	agentMaxPartRunes  = 100_000
+)
+
+func validAgentIdentifier(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	return trimmed != "" && utf8.RuneCountInString(trimmed) <= agentMaxIdentifier
+}
+
+func requestHash(value any) (string, error) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+type sessionDetailResponse struct {
+	Session           domain.Session          `json:"session"`
+	Messages          []domain.Message        `json:"messages"`
+	MessageParts      []messagePartResponse   `json:"messageParts"`
+	ToolInvocations   []domain.ToolInvocation `json:"toolInvocations"`
+	ActiveRun         *domain.ActiveRun       `json:"activeRun"`
+	NextMessageCursor *string                 `json:"nextMessageCursor"`
+}
+
+type messagePartResponse struct {
+	ID        string             `json:"id"`
+	MessageID string             `json:"messageId"`
+	RunID     *string            `json:"runId,omitempty"`
+	Index     int                `json:"index"`
+	Type      domain.PartType    `json:"type"`
+	Status    domain.PartStatus  `json:"status"`
+	Content   messagePartContent `json:"content"`
+	CreatedAt string             `json:"createdAt"`
+	UpdatedAt string             `json:"updatedAt"`
+}
+
+type messagePartContent struct {
+	Type  domain.PartType `json:"type"`
+	Text  string          `json:"text"`
+	Error *domain.Error   `json:"error,omitempty"`
+}
+
+func messagePartResponses(
+	parts []domain.MessagePart,
+) []messagePartResponse {
+	responses := make([]messagePartResponse, 0, len(parts))
+	for _, part := range parts {
+		responses = append(responses, messagePartResponse{
+			ID:        part.ID,
+			MessageID: part.MessageID,
+			RunID:     part.RunID,
+			Index:     part.Index,
+			Type:      part.Type,
+			Status:    part.Status,
+			Content: messagePartContent{
+				Type:  part.Type,
+				Text:  part.Text,
+				Error: part.Error,
+			},
+			CreatedAt: part.CreatedAt,
+			UpdatedAt: part.UpdatedAt,
+		})
+	}
+	return responses
+}
+
+func failValidation(w http.ResponseWriter, r *http.Request, message string) {
+	httpapi.Fail(w, r, http.StatusBadRequest, httpapi.ErrorBody{
+		Code:      "VALIDATION_ERROR",
+		Kind:      "validation",
+		Message:   message,
+		Retryable: false,
+	})
+}
+
+func writeAgentServiceError(
+	w http.ResponseWriter,
+	r *http.Request,
+	err error,
+	logger *slog.Logger,
+) {
+	status := http.StatusInternalServerError
+	body := httpapi.ErrorBody{
+		Code:      "AGENT_PERSISTENCE_FAILED",
+		Kind:      "server",
+		Message:   "Agent 数据保存失败",
+		Retryable: true,
+	}
+	var runState *core.RunStateError
+	if errors.As(err, &runState) {
+		body.Details = map[string]any{
+			"runId":  runState.RunID,
+			"status": runState.Status,
+		}
+	}
+	var requestConflict *core.RequestIDConflictError
+	if errors.As(err, &requestConflict) {
+		body.Details = map[string]any{
+			"clientRequestId": requestConflict.ClientRequestID,
+		}
+	}
+	switch {
+	case errors.Is(err, core.ErrSessionNotFound):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusNotFound, "AGENT_SESSION_NOT_FOUND", "not_found",
+			"会话不存在或已被删除", false
+	case errors.Is(err, core.ErrRunNotFound):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusNotFound, "AGENT_RUN_NOT_FOUND", "not_found",
+			"Agent 运行不存在", false
+	case errors.Is(err, core.ErrSessionBusy):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusConflict, "AGENT_SESSION_BUSY", "conflict",
+			"当前会话仍有回复正在生成", false
+	case errors.Is(err, core.ErrRequestAlreadyProcessed):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusConflict, "AGENT_REQUEST_ALREADY_PROCESSED", "conflict",
+			"该请求已经处理完成", false
+	case errors.Is(err, core.ErrIdempotencyConflict):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusConflict, "AGENT_REQUEST_ID_CONFLICT", "conflict",
+			"相同请求标识对应了不同请求内容", false
+	case errors.Is(err, core.ErrMessageNotRetryable):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusConflict, "AGENT_MESSAGE_NOT_RETRYABLE", "conflict",
+			"当前回复不能重试", false
+	}
+	if logger != nil && status >= http.StatusInternalServerError {
+		logger.Error(
+			"agent persistence request failed",
+			"request_id", httpapi.RequestID(r),
+			"error", err,
+		)
+	}
+	httpapi.Fail(w, r, status, body)
+}

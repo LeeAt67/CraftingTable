@@ -1,80 +1,127 @@
-import type {
-  AgentRunStatus,
-  AgentRetryInput,
-  AgentResumeInput,
-  AgentSendHandlers,
-  AgentSendInput,
-  AgentSendResult,
-  AgentSession,
-  AgentSessionDetail,
-  Result,
+import {
+  embeddedAgentError,
+  type AgentError,
+  type AgentRunStatus,
+  type AgentSession,
+  type AgentSessionDetail,
+  type Result,
 } from "@/models/agentContracts";
+import {
+  cancelAgentRun,
+  createAgentSession,
+  getAgentSession,
+  listAgentSessions,
+  type AgentFetch,
+} from "@/models/agentTransport";
 import { createFakeAgentModel } from "@/models/fakeAgentModel";
-import { createApiAgentModel } from "@/models/apiAgentModel";
 
-export type AgentModel = {
+export type AgentSessionClient = {
   listSessions: () => Promise<Result<AgentSession[]>>;
   getSession: (sessionId: string) => Promise<Result<AgentSessionDetail>>;
   createSession: (input: {
     clientRequestId: string;
   }) => Promise<Result<{ session: AgentSession }>>;
-  sendMessage: (
-    input: AgentSendInput,
-    handlers: AgentSendHandlers,
-  ) => Promise<Result<AgentSendResult>>;
-  retryMessage: (
-    input: AgentRetryInput,
-    handlers: AgentSendHandlers,
-  ) => Promise<Result<AgentSendResult>>;
-  resumeRun: (
-    input: AgentResumeInput,
-    handlers: AgentSendHandlers,
-  ) => Promise<Result<AgentSendResult>>;
   cancelRun: (input: {
     sessionId: string;
-    runId: string;
+    runId?: string;
   }) => Promise<Result<{ runId: string; status: AgentRunStatus }>>;
 };
 
-const notConfiguredError = {
-  code: "AGENT_NOT_CONFIGURED",
-  kind: "server",
-  message: "Agent 服务尚未配置",
-  retryable: false,
-} as const;
-
-const notConfiguredAgentModel: AgentModel = {
-  listSessions: async () => [[], null],
-  getSession: async () => [null, notConfiguredError],
-  createSession: async () => [null, notConfiguredError],
-  sendMessage: async () => [null, notConfiguredError],
-  retryMessage: async () => [null, notConfiguredError],
-  resumeRun: async () => [null, notConfiguredError],
-  cancelRun: async () => [null, notConfiguredError],
+type ApiAgentSessionClientOptions = {
+  gatewayBaseUrl?: string;
+  fetchImpl?: AgentFetch;
 };
 
-function fakeModelOptions() {
-  const value = import.meta.env.VITE_AGENT_CHUNK_DELAY_MS;
-  if (!value) {
-    return undefined;
-  }
-  const chunkDelayMs = Number(value);
-  return Number.isFinite(chunkDelayMs) && chunkDelayMs >= 0
-    ? { chunkDelayMs }
-    : undefined;
+function modelError(
+  cause: unknown,
+  code: AgentError["code"],
+  message: string,
+): AgentError {
+  return (
+    embeddedAgentError(cause) ?? {
+      code,
+      kind: "network",
+      message,
+      retryable: true,
+      cause,
+    }
+  );
 }
 
-export const agentModel: AgentModel =
-  import.meta.env.VITE_AGENT_SOURCE === "api"
-    ? createApiAgentModel({
-        baseUrl: import.meta.env.VITE_API_BASE ?? "/api/v1",
-      })
-    : import.meta.env.MODE === "test" ||
-        import.meta.env.MODE === "e2e" ||
-        import.meta.env.VITE_AGENT_SOURCE === "fake"
-      ? createFakeAgentModel(fakeModelOptions())
-      : import.meta.env.MODE === "development"
-        ? createApiAgentModel({
-            baseUrl: import.meta.env.VITE_API_BASE ?? "/api/v1",
-          })
-      : notConfiguredAgentModel;
+export function createApiAgentSessionClient(
+  options: ApiAgentSessionClientOptions = {},
+): AgentSessionClient {
+  const gatewayBaseUrl = options.gatewayBaseUrl ?? "/api/agent";
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  return {
+    async listSessions() {
+      try {
+        return [await listAgentSessions(gatewayBaseUrl, fetchImpl), null];
+      } catch (cause) {
+        return [null, modelError(cause, "NETWORK_ERROR", "加载会话失败")];
+      }
+    },
+
+    async getSession(sessionId) {
+      try {
+        return [
+          await getAgentSession(gatewayBaseUrl, sessionId, fetchImpl),
+          null,
+        ];
+      } catch (cause) {
+        return [
+          null,
+          modelError(cause, "NETWORK_ERROR", "加载会话详情失败"),
+        ];
+      }
+    },
+
+    async createSession(input) {
+      try {
+        return [
+          await createAgentSession(
+            gatewayBaseUrl,
+            input.clientRequestId,
+            fetchImpl,
+          ),
+          null,
+        ];
+      } catch (cause) {
+        return [null, modelError(cause, "NETWORK_ERROR", "创建会话失败")];
+      }
+    },
+
+    async cancelRun(input) {
+      try {
+        return [
+          await cancelAgentRun({
+            gatewayBaseUrl,
+            sessionId: input.sessionId,
+            runId: input.runId,
+            fetchImpl,
+          }),
+          null,
+        ];
+      } catch (cause) {
+        return [null, modelError(cause, "NETWORK_ERROR", "停止 Agent 运行失败")];
+      }
+    },
+  };
+}
+
+function fakeModelOptions() {
+  if (
+    import.meta.env.MODE === "test" ||
+    import.meta.env.VITE_AGENT_SOURCE === "fake"
+  ) {
+    return createFakeAgentModel();
+  }
+  return null;
+}
+
+export const agentModel: AgentSessionClient =
+  fakeModelOptions() ??
+  createApiAgentSessionClient({
+    gatewayBaseUrl: import.meta.env.VITE_AGENT_GATEWAY_BASE ?? "/api/agent",
+  });

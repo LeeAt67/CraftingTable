@@ -52,6 +52,8 @@ export function AgentRunProvider({
     initialMessages,
   });
   const resumed = useRef(false);
+  const syncedRunId = useRef<string | null>(null);
+  const stopping = useRef(false);
 
   useEffect(() => {
     if (!resumeOnMount || resumed.current) {
@@ -97,6 +99,10 @@ export function AgentRunProvider({
         state.setLiveRun(null);
       }
       state.setSendPhase("idle");
+      if (runId && syncedRunId.current !== runId && !stopping.current) {
+        syncedRunId.current = runId;
+        void effect.loadSession(sessionId);
+      }
     } else if (run.status === "error") {
       if (state.liveRun?.sessionId === sessionId) {
         state.setLiveRun(null);
@@ -107,7 +113,7 @@ export function AgentRunProvider({
       state.setError(sdkError(run.error));
       state.setSendPhase("error");
     }
-  }, [initialMessages.length, run, sessionId]);
+  }, [effect, initialMessages.length, run, sessionId]);
 
   const sendMessage = useCallback(
     (rawText: string) => {
@@ -124,9 +130,16 @@ export function AgentRunProvider({
   );
 
   const stop = useCallback(() => {
-    run.stop();
-    void effect.cancelRun();
-  }, [effect, run]);
+    if (stopping.current) {
+      return;
+    }
+    stopping.current = true;
+    void (async () => {
+      await Promise.allSettled([run.stop(), effect.cancelRun(sessionId)]);
+      await effect.loadSession(sessionId);
+      stopping.current = false;
+    })();
+  }, [effect, run, sessionId]);
 
   const retry = useCallback(() => {
     const state = useAgentStore.getState();

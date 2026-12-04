@@ -10,9 +10,18 @@ export type GatewayRun = {
   cancelledExplicitly: boolean;
 };
 
+export type CancelRunResult = {
+  runId: string;
+  pending: boolean;
+};
+
 export class RunManager {
   private readonly runs = new Map<string, GatewayRun>();
   private readonly runningBySession = new Map<string, string>();
+  private readonly pendingCancellations = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
 
   begin(input: { runId: string; sessionId: string }): GatewayRun {
     const activeRunID = this.runningBySession.get(input.sessionId);
@@ -27,6 +36,13 @@ export class RunManager {
       reasoningText: "",
       cancelledExplicitly: false,
     };
+    const pendingCancellation = this.pendingCancellations.get(input.sessionId);
+    if (pendingCancellation) {
+      clearTimeout(pendingCancellation);
+      this.pendingCancellations.delete(input.sessionId);
+      run.cancelledExplicitly = true;
+      run.abortController.abort();
+    }
     this.runs.set(run.runId, run);
     this.runningBySession.set(run.sessionId, run.runId);
     return run;
@@ -41,14 +57,29 @@ export class RunManager {
     return runId ? this.runs.get(runId) : undefined;
   }
 
-  cancel(sessionId: string, runId: string): boolean {
-    const run = this.runs.get(runId);
-    if (!run || run.sessionId !== sessionId) {
-      return false;
+  cancel(input: { sessionId: string; runId?: string }): CancelRunResult | null {
+    const run = input.runId
+      ? this.runs.get(input.runId)
+      : this.activeForSession(input.sessionId);
+    if (input.runId && (!run || run.sessionId !== input.sessionId)) {
+      return null;
+    }
+    if (!run) {
+      const previous = this.pendingCancellations.get(input.sessionId);
+      if (previous) {
+        clearTimeout(previous);
+      }
+      this.pendingCancellations.set(
+        input.sessionId,
+        setTimeout(() => {
+          this.pendingCancellations.delete(input.sessionId);
+        }, 30_000),
+      );
+      return { runId: input.runId ?? "", pending: true };
     }
     run.cancelledExplicitly = true;
     run.abortController.abort();
-    return true;
+    return { runId: run.runId, pending: false };
   }
 
   complete(runId: string): void {

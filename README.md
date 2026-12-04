@@ -1,6 +1,6 @@
 # CraftingTable
 
-CraftingTable 是一个单用户个人事务工作台。当前仓库使用 React、TypeScript、Vite、ShadcnUI、Zustand 和 Go 模块化单体后端；运行数据保存在本地 SQLite。
+CraftingTable 是一个单用户个人事务工作台。当前仓库使用 React、TypeScript、Vite、ShadcnUI、Zustand、私有 Agent Gateway 和 Go 模块化单体后端；运行数据保存在本地 SQLite。
 
 `leeat` 是当前唯一用户的标识，不作为项目名、产品名或领域模型前缀。
 
@@ -18,13 +18,13 @@ CraftingTable 是一个单用户个人事务工作台。当前仓库使用 React
 
 删除采用软删除：`POST /api/v1/item/delete` 写入 `deleted_at` 墓碑，重复删除返回首次墓碑时间戳，从未存在返回 `NOT_FOUND`。已删除条目不会再出现在列表，也不能被 `update`、`complete`、`uncomplete` 修改；`POST /api/v1/item/restore` 清除墓碑并保留原 `id`、分类与完成状态。墓碑为后续跨端增量同步预留。
 
-Agent 的 Session、Message、Part、Run 和生命周期事件保存在本地 SQLite，模型 Key 只存在于 Go 服务端。浏览器通过 `/api/v1/agent/session/*`、`/agent/message/*` 和带游标的 `/agent/run/stream` 使用 Go 服务；刷新页面后可以恢复历史，并继续订阅仍在 Go 进程内执行的 Run。前端由 `agentTransport.ts`、`eventsource-parser`、`agentStreamProtocol.ts` 和 `apiAgentModel.ts` 组成三层 pipe-through。
+Agent 的唯一运行链路是 `React -> Agent Gateway -> Vercel AI SDK -> Go Store Adapter`。模型 API Key 只由 Agent Gateway 读取，Go 服务不调用模型；Session、Message、Part、Run 和生命周期事件仍以 SQLite 为事实源，Gateway 通过内部 API 持久化，不直接访问数据库。
 
-每次 Agent Run 最长执行 120 秒，Provider 连续 30 秒没有可观察输出时判定超时；SSE 每 15 秒发送一次注释心跳。Run 终态使用独立于 HTTP 请求的有限时长 context 和有限重试写入，失败时回退为 `interrupted`。SQLite 迁移由 `schema_migrations` 账本记录文件名与 SHA-256，已应用迁移的内容发生变化时拒绝启动。
+浏览器只访问 `/api/agent/*`。刷新页面时先通过 Session Detail 恢复历史，再通过 Gateway 的活动 Run Journal 重放或等待最终历史；客户端断线不会终止 Run。Gateway 重启时会把无法继续的进行中 Run 标记为 `interrupted`。
 
 创建会话、发送消息和重试都使用持久化 `clientRequestId`。相同请求标识和相同摘要再次提交时，运行中的 Run 返回 `AGENT_SESSION_BUSY`，已终态的 Run 返回 `AGENT_REQUEST_ALREADY_PROCESSED`；相同标识对应不同内容时返回 `AGENT_REQUEST_ID_CONFLICT`。幂等重放不会重新启动或终结原 Run。
 
-自动化测试默认不调用真实模型。Vitest 使用可控 Fake Model，默认 Playwright 使用持久化 Go API 和 loopback OpenAI-compatible Fake Provider，Go 集成测试同样使用 loopback Fake Provider，以保证结果可重复。Reasoning 的真实链路验收通过 `pnpm test:e2e:real` 显式运行；服务端从本地 `.env.local` 读取模型配置，该测试不属于默认测试集。
+自动化测试默认不调用真实模型。Vitest 使用可控 Fake Model；默认 Playwright 同时启动 Go API、Agent Gateway、Web 和 loopback OpenAI-compatible Fake Provider，覆盖新的默认链路。真实模型验收通过 `pnpm test:e2e:real` 显式运行，配置只进入 Gateway。
 
 相关文档：
 
@@ -41,6 +41,8 @@ Agent 的 Session、Message、Part、Run 和生命周期事件保存在本地 SQ
 - [Agent Reasoning 展示设计](docs/superpowers/specs/2026-11-05-craftingtable-agent-reasoning-display-design.md)
 - [Agent Reasoning 交接文档](docs/handoffs/2026-11-05-craftingtable-agent-reasoning-handoff.md)
 - [Agent 架构图](docs/architecture/README.md)
+- [Agent SDK 与 npm 拆包设计](docs/superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)
+- [Agent SDK 实施计划](docs/superpowers/plans/2026-12-04-craftingtable-agent-sdk.md)
 - [非 Agent 工作台需求调研](docs/research/2026-11-05-non-agent-workbench-requirement-research.md)
 - [今日服务端设计（非 Agent）](docs/superpowers/specs/2026-11-05-craftingtable-today-server-design.md)
 - [早期个人工作台设计（已取代）](docs/superpowers/specs/2026-11-04-leeat-personal-workbench-design.md)
@@ -53,12 +55,12 @@ Agent 的 Session、Message、Part、Run 和生命周期事件保存在本地 SQ
 - 平台顺序：Desktop -> Web -> 手机。
 - 前端：React、TypeScript、Vite、ShadcnUI、Zustand、MVC。
 - 后端：Go 1.26 模块化单体，标准库 `net/http`，Desktop 使用 SQLite，Web 存储和横向扩展方案在进入 Web 实施前通过架构决策记录确定。
-- Agent：单 Agent 起步，预留工具、Skills、MCP、多 Agent 和评测扩展点。
+- Agent：Vercel AI SDK 提供模型、Tool Calling、多 Step 循环和 UI Message Stream；CraftingTable SDK 提供 Skill、工具治理、审计、持久化端口和 React 适配。
 - 架构采用策略：目标架构完整采用，系统能力渐进落地；规范不因 MVP 缩水，也不提前复制外部项目的全部技术栈和进程拓扑。
 - 前端 Model 边界返回 `Result<T>`，Zustand 是业务状态唯一事实源。
-- 开源项目采用原则：Vercel AI SDK、内部参考项目和 `aisdk-go` 只作为设计与测试参考，不进入生产依赖。吸收后的实现必须用 CraftingTable 自己的类型、错误模型、Adapter 和测试重新表达，不直接移植其对话层、业务层或完整 Agent 架构。
-- 只有职责单一且不拥有业务语义的通用工具包可以直接依赖，例如 `eventsource-parser` 用于 SSE 清理、`lodash` 用于通用数据操作。项目自己维护 HTTP Transport、协议子集映射和领域消息 Adapter。
-- Agent 前端由 `agentTransport.ts`、`agentStreamProtocol.ts` 和 `apiAgentModel.ts` 分层处理流；`eventsource-parser` 只负责 SSE 分帧，不承担消息状态或领域语义。
+- Vercel AI SDK 是 Agent 运行原语的生产依赖；内部参考资料只用于设计与测试，不复制其 Tool Loop 或 UI Stream。
+- 三个可发布包按职责拆分：`@craftingtable/agent-protocol`、`@craftingtable/agent`、`@craftingtable/agent-react`；Gateway 保持私有。
+- React 页面通过 `@craftingtable/agent-react` 接入 AI SDK UI Message Stream，业务状态仍由 Zustand 管理。
 - 开发流程遵循 SDD：先更新设计与实施计划，再写失败测试和最小实现；未完成文档评审的变更不进入生产代码。
 - 产品行为、API、契约和桌面验收测试统一位于 `tests/e2e`。
 - Web 身份、多端同步、多实例租约、可恢复流和 Redis 职责必须在对应架构决策门完成后才能进入生产实现。
@@ -138,9 +140,14 @@ Agent 能力评测将作为独立项目推进，项目名暂定为 `craftingtabl
 ## 开发命令
 
 ```text
-Copy-Item .env.example .env.local
-# 在 .env.local 中填写模型配置
-pnpm dev
+1. pnpm install
+2. Copy-Item .env.example .env.local
+3. 在 .env.local 中填写 Gateway 的模型配置和内部令牌
+4. pnpm dev
+5. Go API: http://127.0.0.1:3001
+6. Agent Gateway: http://127.0.0.1:3002
+7. Web: http://127.0.0.1:5173
+
 pnpm typecheck
 pnpm test
 pnpm test:go
@@ -151,4 +158,4 @@ pnpm build
 
 `.env.local` 已被 Git 忽略，`.env.example` 只保留非敏感默认值。开发模式通过 `go run ./server/cmd/craftingtabled -env-file=.env.local` 启动后端；需要无网络调试时，可在本地环境显式设置 `VITE_AGENT_SOURCE=fake`。
 
-Agent 会话、消息、片段和 Run 保存在本地 SQLite。浏览器刷新和短暂断线恢复已支持；如果 Go 进程重启，正在运行的 Agent Run 会变为 `interrupted`，不会伪造或重放已经丢失的 token。Electron IPC、身份系统、多实例租约和生产级跨进程恢复仍属于后续实施阶段。
+Agent 会话、消息、片段和 Run 保存在本地 SQLite。浏览器刷新和短暂断线恢复已支持；如果 Gateway 重启，无法继续的 Agent Run 会变为 `interrupted`，不会伪造或重放已经丢失的 token。Electron IPC、身份系统、多实例租约和生产级跨进程恢复仍属于后续实施阶段。
