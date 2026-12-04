@@ -41,7 +41,7 @@
 - Produces package names `@craftingtable/agent-sse`, `@craftingtable/agent-model`, `@craftingtable/agent-core`, `@craftingtable/agent-tools`, `@craftingtable/agent-skills`, and `@craftingtable/agent-observability`.
 - Produces path aliases for every package in TypeScript and Vitest.
 
-- [ ] **Step 1: Write failing boundary assertions**
+- [x] **Step 1: Write failing boundary assertions**
 
 ```ts
 const packageNames = [
@@ -61,13 +61,13 @@ it("declares every source-derived runtime package", () => {
 });
 ```
 
-- [ ] **Step 2: Run the boundary test and verify it fails**
+- [x] **Step 2: Run the boundary test and verify it fails**
 
 Run: `& 'D:\nodejs\pnpm.cmd' check:boundaries`
 
 Expected: FAIL because the new package manifests do not exist.
 
-- [ ] **Step 3: Create provenance and package scaffolding**
+- [x] **Step 3: Create provenance and package scaffolding**
 
 `third_party/vercel-ai/UPSTREAM.md` must record:
 
@@ -80,7 +80,7 @@ local use: source study, selective code adaptation, and behavior comparison
 
 Each manifest uses ESM, `version: 0.1.0`, `sideEffects: false`, and the standard `dist/index.js` / `dist/index.d.ts` export.
 
-- [ ] **Step 4: Add aliases and verify**
+- [x] **Step 4: Add aliases and verify**
 
 Run:
 
@@ -91,7 +91,7 @@ Run:
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```text
 git add third_party THIRD_PARTY_NOTICES.md packages tests/unit/sdk/package-boundaries.test.ts vitest.config.ts tsconfig.json pnpm-lock.yaml
@@ -112,7 +112,7 @@ git commit -m "chore(agent): scaffold source-derived runtime packages"
 - Produces `AgentEventSchema`, `AgentEvent`, `AgentRunSchema`, `AgentStepSchema`, `AgentErrorSchema`, and `parseAgentEvent(input): AgentEvent`.
 - `AgentEvent` fields are `version`, `id`, `seq`, `type`, `sessionId`, `runId`, `traceId?`, `stepId?`, `timestamp`, and `data`.
 
-- [ ] **Step 1: Write failing event tests**
+- [x] **Step 1: Write failing event tests**
 
 ```ts
 it("round-trips a text delta event", () => {
@@ -143,21 +143,21 @@ it("rejects a negative sequence", () => {
 });
 ```
 
-- [ ] **Step 2: Run the protocol test and verify it fails**
+- [x] **Step 2: Run the protocol test and verify it fails**
 
 Run: `& 'D:\nodejs\pnpm.cmd' vitest run packages/agent-protocol/src/events.test.ts`
 
-- [ ] **Step 3: Implement discriminated event data schemas**
+- [x] **Step 3: Implement discriminated event data schemas**
 
 Implement the event types from the design spec. Unknown event types parse through a compatibility envelope but are never treated as known events.
 
-- [ ] **Step 4: Run protocol tests**
+- [x] **Step 4: Run protocol tests**
 
 Run: `& 'D:\nodejs\pnpm.cmd' vitest run packages/agent-protocol/src`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```text
 git add packages/agent-protocol
@@ -182,7 +182,7 @@ git commit -m "feat(agent-protocol): add runtime event and record schemas"
 - Produces `encodeSseMessage(message): Uint8Array`.
 - `SseMessage` matches `EventSourceMessage`.
 
-- [ ] **Step 1: Write a failing parser integration test**
+- [x] **Step 1: Write a failing parser integration test**
 
 ```ts
 it("parses split events with the standard parser", async () => {
@@ -204,11 +204,11 @@ it("parses split events with the standard parser", async () => {
 });
 ```
 
-- [ ] **Step 2: Run the test and verify it fails**
+- [x] **Step 2: Run the test and verify it fails**
 
 Run: `& 'D:\nodejs\pnpm.cmd' vitest run packages/agent-sse/src/sse.test.ts`
 
-- [ ] **Step 3: Implement the package**
+- [x] **Step 3: Implement the package**
 
 Use:
 
@@ -223,11 +223,11 @@ response.body
 
 Map HTTP, timeout, abort, and parse failures to `SseError`.
 
-- [ ] **Step 4: Add reconnect and abort tests**
+- [x] **Step 4: Add reconnect and abort tests**
 
 Cover `Last-Event-ID`, `AbortSignal`, non-2xx status, and exhausted reconnect attempts.
 
-- [ ] **Step 5: Run focused tests and commit**
+- [x] **Step 5: Run focused tests and commit**
 
 ```text
 & 'D:\nodejs\pnpm.cmd' vitest run packages/agent-sse/src
@@ -253,7 +253,7 @@ git commit -m "feat(agent-sse): add event source transport"
 - Produces `createOpenAICompatibleModel(config): ModelPort`.
 - Produces `collectModelStream(events): Promise<ModelResult>`.
 
-- [ ] **Step 1: Write failing text and tool-call tests**
+- [x] **Step 1: Write failing text and tool-call tests**
 
 ```ts
 it("normalizes text and a fragmented tool call", async () => {
@@ -281,19 +281,19 @@ it("normalizes text and a fragmented tool call", async () => {
 });
 ```
 
-- [ ] **Step 2: Run the model test and verify it fails**
+- [x] **Step 2: Run the model test and verify it fails**
 
 Run: `& 'D:\nodejs\pnpm.cmd' vitest run packages/agent-model/src/openaiCompatible.test.ts`
 
-- [ ] **Step 3: Implement request mapping and stream normalization**
+- [x] **Step 3: Implement request mapping and stream normalization**
 
 Use `agent-sse` for response parsing. Aggregate Tool Call arguments by `index` before emitting `tool-call`.
 
-- [ ] **Step 4: Add error mapping tests**
+- [x] **Step 4: Add error mapping tests**
 
 Cover `401`, `429`, `500`, invalid JSON, interrupted stream, and abort.
 
-- [ ] **Step 5: Run tests and commit**
+- [x] **Step 5: Run tests and commit**
 
 ```text
 & 'D:\nodejs\pnpm.cmd' vitest run packages/agent-model/src
@@ -321,7 +321,7 @@ git commit -m "feat(agent-model): add openai-compatible model adapter"
 - Produces `defineSkill`, `SkillRegistry`, and `loadSkill`.
 - Tool errors use stable `TOOL_*` codes; Skill errors use stable `SKILL_*` codes.
 
-- [ ] **Step 1: Write failing tool validation and skill activation tests**
+- [x] **Step 1: Write failing tool validation and skill activation tests**
 
 ```ts
 it("rejects a skill that references an unknown tool", () => {
@@ -337,15 +337,15 @@ it("rejects a skill that references an unknown tool", () => {
 });
 ```
 
-- [ ] **Step 2: Run tests and verify they fail**
+- [x] **Step 2: Run tests and verify they fail**
 
 Run: `& 'D:\nodejs\pnpm.cmd' vitest run packages/agent-tools/src packages/agent-skills/src`
 
-- [ ] **Step 3: Implement registries and execution pipeline**
+- [x] **Step 3: Implement registries and execution pipeline**
 
 Validate with Zod, enforce Skill whitelist and permissions, apply timeout, truncate results, and return stable errors.
 
-- [ ] **Step 4: Run focused tests and commit**
+- [x] **Step 4: Run focused tests and commit**
 
 ```text
 & 'D:\nodejs\pnpm.cmd' vitest run packages/agent-tools/src packages/agent-skills/src
@@ -367,7 +367,7 @@ git commit -m "feat(agent): add tool and skill registries"
 - Produces `InMemoryTraceSink`.
 - Produces `redactTraceValue(value, maxBytes)`.
 
-- [ ] **Step 1: Write failing redaction and sink tests**
+- [x] **Step 1: Write failing redaction and sink tests**
 
 ```ts
 it("redacts authorization and truncates large values", () => {
@@ -380,15 +380,15 @@ it("redacts authorization and truncates large values", () => {
 });
 ```
 
-- [ ] **Step 2: Run the test and verify it fails**
+- [x] **Step 2: Run the test and verify it fails**
 
 Run: `& 'D:\nodejs\pnpm.cmd' vitest run packages/agent-observability/src`
 
-- [ ] **Step 3: Implement typed trace events and in-memory sink**
+- [x] **Step 3: Implement typed trace events and in-memory sink**
 
 Keep telemetry best-effort and independent from persistence.
 
-- [ ] **Step 4: Run tests and commit**
+- [x] **Step 4: Run tests and commit**
 
 ```text
 & 'D:\nodejs\pnpm.cmd' vitest run packages/agent-observability/src
@@ -413,7 +413,7 @@ git commit -m "feat(agent-observability): add trace contracts"
 - Produces `createAgentCore(options): { run(input, options): AsyncIterable<AgentEvent> }`.
 - Consumes `ModelPort`, `ToolRegistry`, `SkillRegistry`, `TraceSink`, and `AgentRunStore`.
 
-- [ ] **Step 1: Write failing single-step and tool-loop tests**
+- [x] **Step 1: Write failing single-step and tool-loop tests**
 
 ```ts
 it("runs a tool and asks the model for a final answer", async () => {
@@ -434,19 +434,19 @@ it("runs a tool and asks the model for a final answer", async () => {
 });
 ```
 
-- [ ] **Step 2: Run the test and verify it fails**
+- [x] **Step 2: Run the test and verify it fails**
 
 Run: `& 'D:\nodejs\pnpm.cmd' vitest run packages/agent-core/src/core.test.ts`
 
-- [ ] **Step 3: Implement the loop and persistence ports**
+- [x] **Step 3: Implement the loop and persistence ports**
 
 Implement model streaming, event sequencing, Skill load interception, sequential tool calls, budgets, cancellation, and terminal-state persistence.
 
-- [ ] **Step 4: Add failure, cancel, and budget tests**
+- [x] **Step 4: Add failure, cancel, and budget tests**
 
 Cover model retry before first output, no retry after output, tool timeout, unknown tool, permission denial, max steps, and persistence failure.
 
-- [ ] **Step 5: Run tests and commit**
+- [x] **Step 5: Run tests and commit**
 
 ```text
 & 'D:\nodejs\pnpm.cmd' vitest run packages/agent-core/src
@@ -471,7 +471,7 @@ git commit -m "feat(agent-core): add source-derived react runtime"
 - Builtin runtime consumes the existing Gateway HTTP contract and Store adapter.
 - Builtin stream uses `AgentEvent` over SSE and keeps `runId`, `seq`, tool state, and terminal result.
 
-- [ ] **Step 1: Write failing runtime selection and builtin chat tests**
+- [x] **Step 1: Write failing runtime selection and builtin chat tests**
 
 ```ts
 it("uses builtin runtime when configured", async () => {
@@ -486,15 +486,15 @@ it("uses builtin runtime when configured", async () => {
 });
 ```
 
-- [ ] **Step 2: Run gateway tests and verify they fail**
+- [x] **Step 2: Run gateway tests and verify they fail**
 
 Run: `& 'D:\nodejs\pnpm.cmd' test:gateway`
 
-- [ ] **Step 3: Implement runtime selection and builtin SSE**
+- [x] **Step 3: Implement runtime selection and builtin SSE**
 
 Keep AI SDK path behind `AGENT_RUNTIME=ai-sdk`; make `builtin` the default only after all focused tests and the package suite pass.
 
-- [ ] **Step 4: Run gateway tests and commit**
+- [x] **Step 4: Run gateway tests and commit**
 
 ```text
 & 'D:\nodejs\pnpm.cmd' test:gateway
@@ -518,7 +518,7 @@ git commit -m "feat(gateway): add builtin agent runtime"
 - Produces `useAgent({ apiBase, sessionId })`.
 - Reducer consumes `AgentEvent` and merges with history tool invocations by provider call ID.
 
-- [ ] **Step 1: Write failing reducer and transport tests**
+- [x] **Step 1: Write failing reducer and transport tests**
 
 ```ts
 it("merges a live tool event with the history invocation", () => {
@@ -536,15 +536,15 @@ it("merges a live tool event with the history invocation", () => {
 });
 ```
 
-- [ ] **Step 2: Run focused tests and verify they fail**
+- [x] **Step 2: Run focused tests and verify they fail**
 
 Run: `& 'D:\nodejs\pnpm.cmd' vitest run packages/agent-react/src/agentEventReducer.test.ts packages/agent-react/src/agentEventTransport.test.ts`
 
-- [ ] **Step 3: Implement `useAgent` over AgentEvent SSE**
+- [x] **Step 3: Implement `useAgent` over AgentEvent SSE**
 
 Use `agent-sse` and protocol parsing. Preserve `clientRequestId`, cancel, retry, and reconnect behavior.
 
-- [ ] **Step 4: Run focused tests and commit**
+- [x] **Step 4: Run focused tests and commit**
 
 ```text
 & 'D:\nodejs\pnpm.cmd' vitest run packages/agent-react/src
@@ -566,7 +566,7 @@ git commit -m "feat(agent-react): add builtin event transport"
 - Produces a runtime that no longer imports `ai`, `@ai-sdk/react`, or `@ai-sdk/openai-compatible`.
 - Keeps a migration note documenting the removed path.
 
-- [ ] **Step 1: Add an import-boundary test**
+- [x] **Step 1: Add an import-boundary test**
 
 ```ts
 it("keeps the builtin runtime independent from vercel runtime packages", () => {
@@ -575,7 +575,7 @@ it("keeps the builtin runtime independent from vercel runtime packages", () => {
 });
 ```
 
-- [ ] **Step 2: Run all focused and integration gates**
+- [x] **Step 2: Run all focused and integration gates**
 
 Run:
 
@@ -587,15 +587,15 @@ Run:
 & 'D:\nodejs\pnpm.cmd' test:e2e
 ```
 
-- [ ] **Step 3: Remove unused AI SDK runtime dependencies**
+- [x] **Step 3: Remove unused AI SDK runtime dependencies**
 
 Use pnpm to remove dependencies, then regenerate the lockfile. Do not hand-edit `pnpm-lock.yaml`.
 
-- [ ] **Step 4: Update requirement status and documentation**
+- [x] **Step 4: Update requirement status and documentation**
 
 Mark AG-02 and AG-10 with migration notes; mark AG-11 implemented only after all gates pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```text
 git add package.json pnpm-lock.yaml README.md docs/requirements.md tests
