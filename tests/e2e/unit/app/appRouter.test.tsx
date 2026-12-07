@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { isValidElement, Suspense } from "react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { AgentRouteFallback } from "@/components/agent/agentRouteFallback";
 import { routes } from "@/router";
 
 describe("AppRouter", () => {
@@ -27,16 +29,50 @@ describe("AppRouter", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("opens the Agent workspace with its persistent session sidebar", () => {
-    const router = createMemoryRouter(routes, { initialEntries: ["/agent"] });
+  it("opens the Agent workspace with its persistent session sidebar", async () => {
+    const router = createMemoryRouter(routes, { initialEntries: ["/"] });
     render(<RouterProvider router={router} />);
 
-    expect(screen.getByRole("heading", { name: "Agent" })).toBeInTheDocument();
+    await act(async () => {
+      await router.navigate("/agent");
+    });
+
+    expect(
+      await screen.findByRole(
+        "heading",
+        { name: "Agent" },
+        { timeout: 5_000 },
+      ),
+    ).toBeVisible();
     expect(
       screen.getByRole("region", { name: "Agent 会话" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("banner")).not.toHaveTextContent("Agent");
     expect(screen.queryByRole("link", { name: "Agent" })).not.toBeInTheDocument();
+  });
+
+  it("wraps both Agent routes in a suspense boundary", () => {
+    const agentRoute = routes
+      .flatMap((route) => route.children ?? [])
+      .find((route) => route.path === "/agent");
+    const agentChildren = agentRoute?.children ?? [];
+
+    expect(agentChildren).toHaveLength(2);
+    for (const route of agentChildren) {
+      const element = route.element;
+      expect(isValidElement(element)).toBe(true);
+      if (isValidElement(element)) {
+        expect(element.type).toBe(Suspense);
+      }
+    }
+  });
+
+  it("announces the themed Agent loading fallback", () => {
+    render(<AgentRouteFallback />);
+
+    expect(
+      screen.getByRole("status", { name: "正在加载 Agent" }),
+    ).toBeVisible();
   });
 
   it("opens the documents workspace with the directory in the page", () => {
