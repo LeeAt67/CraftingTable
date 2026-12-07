@@ -42,6 +42,18 @@ describe("AgentReasoningPanel", () => {
     expect(screen.getByText("先分析")).toBeVisible();
   });
 
+  it("renders markdown in expanded reasoning content", () => {
+    render(
+      <AgentReasoningPanel
+        part={reasoningPart("**推理重点**")}
+        textStarted={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reasoning" }));
+    expect(screen.getByText("推理重点").tagName).toBe("STRONG");
+  });
+
   it("collapses automatically when the answer starts", () => {
     const { rerender } = render(
       <AgentReasoningPanel part={reasoningPart("")} textStarted={false} />,

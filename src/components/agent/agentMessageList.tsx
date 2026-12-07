@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { AgentCatStatusMark } from "@/components/icons";
+import { AgentMarkdown } from "@/components/agent/agentMarkdown";
 import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
 import { cn } from "@/components/utils";
@@ -69,12 +70,24 @@ function MessageBody({
               {part.content.error.message}
             </span>
           </div>
-        ) : part.type === "reasoning" ? null : (
+        ) : part.type === "reasoning" ? null : message.role === "assistant" ? (
+          <div key={part.id} className="min-w-0">
+            <AgentMarkdown
+              text={part.content.text}
+              status={part.status}
+              variant="answer"
+              ariaLabel="Agent 回复正文"
+            />
+            {part.status === "streaming" && (
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-brand align-middle"
+              />
+            )}
+          </div>
+        ) : (
           <p
             key={part.id}
-            aria-label={
-              message.role === "assistant" ? "Agent 回复正文" : undefined
-            }
             className="whitespace-pre-wrap break-words text-sm leading-6"
           >
             {part.content.text}

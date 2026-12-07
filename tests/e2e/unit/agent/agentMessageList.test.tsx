@@ -158,6 +158,60 @@ describe("AgentMessageList", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it("renders assistant markdown but keeps user text literal", () => {
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "user-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "user",
+          status: "complete",
+          createdAt: "2026-11-05T00:00:00Z",
+          updatedAt: "2026-11-05T00:00:00Z",
+        },
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 2,
+          role: "assistant",
+          status: "complete",
+          createdAt: "2026-11-05T00:00:01Z",
+          updatedAt: "2026-11-05T00:00:01Z",
+        },
+      ],
+      [
+        {
+          id: "user-part",
+          messageId: "user-1",
+          index: 0,
+          type: "text",
+          status: "complete",
+          content: { type: "text", text: "**用户原文**" },
+          createdAt: "2026-11-05T00:00:00Z",
+          updatedAt: "2026-11-05T00:00:00Z",
+        },
+        {
+          id: "assistant-part",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "text",
+          status: "complete",
+          content: { type: "text", text: "**Agent 重点**" },
+          createdAt: "2026-11-05T00:00:01Z",
+          updatedAt: "2026-11-05T00:00:01Z",
+        },
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    expect(screen.getByText("**用户原文**")).toBeVisible();
+    expect(screen.getByText("Agent 重点").tagName).toBe("STRONG");
+  });
+
   it("renders a retryable agent error inside the failed assistant message", () => {
     const onRetry = vi.fn();
     const failed = failedAssistantWithError(true);
