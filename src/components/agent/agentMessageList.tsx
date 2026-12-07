@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { AgentCatStatusMark } from "@/components/icons";
 import { AgentMarkdown } from "@/components/agent/agentMarkdown";
@@ -104,6 +104,65 @@ function MessageBody({
   );
 }
 
+const AgentMessageItem = memo(function AgentMessageItem({
+  message,
+  parts,
+  canRetry,
+  onRetry,
+}: {
+  message: AgentMessage;
+  parts: AgentMessagePart[];
+  canRetry: boolean;
+  onRetry?: () => void;
+}) {
+  const isUser = message.role === "user";
+
+  return (
+    <article
+      aria-label={isUser ? "你的消息" : "Agent 消息"}
+      className="flex min-w-0 flex-col gap-1.5"
+    >
+      {!isUser && (
+        <p className="flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium text-textSecondary">
+          <span
+            role="img"
+            aria-label="助手"
+            title="助手"
+            className="inline-flex text-brand"
+          >
+            <AgentCatStatusMark
+              streaming={message.status === "streaming"}
+              className="h-7 w-auto"
+            />
+          </span>
+        </p>
+      )}
+      <div
+        className={cn(
+          "min-w-0",
+          isUser
+            ? "ml-auto max-w-[92%] rounded-2xl rounded-br-md bg-brandSoft px-3.5 py-2.5 text-textPrimary min-[768px]:max-w-[600px]"
+            : "max-w-full px-3.5 py-1 text-textPrimary min-[768px]:pr-10",
+          message.status === "failed" && "text-destructive",
+        )}
+      >
+        <MessageBody message={message} parts={parts} />
+        {canRetry && (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            onClick={onRetry}
+            className="mt-2 h-auto p-0 text-xs"
+          >
+            重试
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+});
+
 function runAnnouncement(
   messages: AgentMessage[],
   partsByMessageId: Record<string, AgentMessagePart[]>,
@@ -181,67 +240,28 @@ export function AgentMessageList({
       </p>
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-4 py-5 min-[768px]:px-5 min-[768px]:py-6">
         {messages.map((message) => {
-          const isUser = message.role === "user";
           const messageParts = partsByMessageId[message.id] ?? [];
           const hasNonRetryableError = messageParts.some(
             (part) =>
               part.type === "error" && !part.content.error.retryable,
           );
-          const canRetry =
+          const canRetry = Boolean(
             onRetry &&
-            message.id === messages.at(-1)?.id &&
-            message.role === "assistant" &&
-            (message.status === "failed" ||
-              message.status === "cancelled" ||
-              message.status === "interrupted") &&
-            !hasNonRetryableError;
+              message.id === messages.at(-1)?.id &&
+              message.role === "assistant" &&
+              (message.status === "failed" ||
+                message.status === "cancelled" ||
+                message.status === "interrupted") &&
+              !hasNonRetryableError,
+          );
           return (
-            <article
+            <AgentMessageItem
               key={message.id}
-              aria-label={isUser ? "你的消息" : "Agent 消息"}
-              className="flex min-w-0 flex-col gap-1.5"
-            >
-              {!isUser && (
-                <p className="flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium text-textSecondary">
-                  <span
-                    role="img"
-                    aria-label="助手"
-                    title="助手"
-                    className="inline-flex text-brand"
-                  >
-                    <AgentCatStatusMark
-                      streaming={message.status === "streaming"}
-                      className="h-7 w-auto"
-                    />
-                  </span>
-                </p>
-              )}
-              <div
-                className={cn(
-                  "min-w-0",
-                  isUser
-                    ? "ml-auto max-w-[92%] rounded-2xl rounded-br-md bg-brandSoft px-3.5 py-2.5 text-textPrimary min-[768px]:max-w-[600px]"
-                    : "max-w-full px-3.5 py-1 text-textPrimary min-[768px]:pr-10",
-                  message.status === "failed" && "text-destructive",
-                )}
-              >
-                <MessageBody
-                  message={message}
-                  parts={messageParts}
-                />
-                {canRetry && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    onClick={onRetry}
-                    className="mt-2 h-auto p-0 text-xs"
-                  >
-                    重试
-                  </Button>
-                )}
-              </div>
-            </article>
+              message={message}
+              parts={messageParts}
+              canRetry={canRetry}
+              onRetry={onRetry}
+            />
           );
         })}
         <div ref={endRef} />
