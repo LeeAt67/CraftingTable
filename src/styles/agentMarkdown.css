@@ -1,0 +1,210 @@
+.agent-markdown {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--textPrimary);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.agent-markdown > :first-child {
+  margin-top: 0;
+}
+
+.agent-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.agent-markdown p,
+.agent-markdown ul,
+.agent-markdown ol,
+.agent-markdown blockquote,
+.agent-markdown pre,
+.agent-markdown table {
+  margin: 0.65em 0;
+}
+
+.agent-markdown h1,
+.agent-markdown h2,
+.agent-markdown h3,
+.agent-markdown h4,
+.agent-markdown h5,
+.agent-markdown h6 {
+  margin: 1em 0 0.45em;
+  color: var(--textPrimary);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.agent-markdown h1 {
+  font-size: 1.35em;
+}
+
+.agent-markdown h2 {
+  font-size: 1.2em;
+}
+
+.agent-markdown h3,
+.agent-markdown h4,
+.agent-markdown h5,
+.agent-markdown h6 {
+  font-size: 1.05em;
+}
+
+.agent-markdown strong {
+  color: var(--textPrimary);
+  font-weight: 650;
+}
+
+.agent-markdown a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.agent-markdown a:hover {
+  color: var(--brandHover);
+}
+
+.agent-markdown ul,
+.agent-markdown ol {
+  padding-left: 1.4em;
+}
+
+.agent-markdown ul {
+  list-style: disc;
+}
+
+.agent-markdown ol {
+  list-style: decimal;
+}
+
+.agent-markdown li + li {
+  margin-top: 0.25em;
+}
+
+.agent-markdown li > p {
+  margin: 0;
+}
+
+.agent-markdown li > input[type="checkbox"] {
+  margin-right: 0.45em;
+  accent-color: var(--brand);
+}
+
+.agent-markdown blockquote {
+  border-left: 3px solid var(--borderStrong);
+  color: var(--textBody);
+  padding-left: 0.85em;
+}
+
+.agent-markdown hr {
+  margin: 1.1em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.agent-markdown code {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surfaceSubtle);
+  padding: 0.08em 0.35em;
+  font-family:
+    "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 0.88em;
+}
+
+.agent-markdown pre {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surfaceSubtle);
+  padding: 0.75rem 0.85rem;
+  line-height: 1.55;
+}
+
+.agent-markdown pre code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 0.82em;
+  white-space: pre;
+}
+
+.agent-markdown-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-spacing: 0;
+}
+
+.agent-markdown-table-scroll:focus-visible {
+  border-radius: 4px;
+}
+
+.agent-markdown table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+
+.agent-markdown th,
+.agent-markdown td {
+  border: 1px solid var(--border);
+  padding: 0.45em 0.65em;
+  text-align: left;
+  vertical-align: top;
+}
+
+.agent-markdown th {
+  background: var(--surfaceSubtle);
+  color: var(--textPrimary);
+  font-weight: 600;
+}
+
+.agent-markdown .katex-display {
+  max-width: 100%;
+  margin: 0.8em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.2em 0;
+}
+
+.agent-markdown .katex {
+  font-size: 1.05em;
+}
+
+.agent-markdown-blocked-image {
+  display: inline;
+  color: var(--textSecondary);
+  font-style: italic;
+}
+
+.agent-markdown-fallback {
+  max-width: 100%;
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.agent-markdown--reasoning {
+  color: var(--textSecondary);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.agent-markdown--reasoning h1,
+.agent-markdown--reasoning h2,
+.agent-markdown--reasoning h3,
+.agent-markdown--reasoning h4,
+.agent-markdown--reasoning h5,
+.agent-markdown--reasoning h6,
+.agent-markdown--reasoning strong {
+  color: var(--textBody);
+}
