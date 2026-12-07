@@ -19,7 +19,6 @@ vi.mock("@/components/agent/agentMarkdown", () => ({
 beforeEach(() => {
   resetAgentStore();
   renderCounts.clear();
-  Element.prototype.scrollIntoView = vi.fn();
 });
 
 it("does not rerender completed markdown when a live part changes", () => {

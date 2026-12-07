@@ -117,6 +117,18 @@ const server = createServer((request, response) => {
       return;
     }
 
+    if (prompt.includes("流式跟随测试")) {
+      writeChunk(response, "## 流式跟随\n\n首段已显示。\n\n");
+      setTimeout(() => {
+        writeChunk(
+          response,
+          `${"逐帧增长的段落内容。".repeat(800)}\n\n**流式跟随尾部标记**`,
+        );
+        setTimeout(() => finish(response), 1_500);
+      }, 120);
+      return;
+    }
+
     if (prompt.includes("慢速恢复测试")) {
       writeChunk(response, "第一段");
       setTimeout(() => {

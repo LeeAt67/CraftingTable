@@ -57,6 +57,17 @@ test("restores streamed markdown and formulas after a reload", async ({
   ).toBeVisible();
 });
 
+test("keeps long streamed markdown pinned to the bottom", async ({ page }) => {
+  const messages = await sendMarkdownPrompt(page, "流式跟随测试");
+
+  await expect(messages.getByText("流式跟随尾部标记")).toBeVisible();
+
+  const distanceFromBottom = await messages.evaluate(
+    (node) => node.scrollHeight - node.scrollTop - node.clientHeight,
+  );
+  expect(distanceFromBottom).toBeLessThanOrEqual(8);
+});
+
 test("keeps long markdown inside its own scrollers at 390px", async ({
   page,
 }, testInfo) => {

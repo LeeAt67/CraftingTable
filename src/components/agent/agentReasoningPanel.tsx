@@ -16,7 +16,9 @@ export function AgentReasoningPanel({
     part.content.text.length > 0 ? "closed" : "auto",
   );
   const contentRef = useRef<HTMLDivElement>(null);
+  const markdownRef = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
+  const hasContent = part.content.text.length > 0;
   const expanded =
     expansion === "open" || (expansion === "auto" && !textStarted);
 
@@ -35,7 +37,29 @@ export function AgentReasoningPanel({
     node.scrollTop = node.scrollHeight;
   }, [expanded, part.content.text]);
 
-  if (part.content.text.length === 0) {
+  useEffect(() => {
+    const content = contentRef.current;
+    const markdown = markdownRef.current;
+    if (
+      !content ||
+      !markdown ||
+      !hasContent ||
+      !expanded ||
+      typeof ResizeObserver === "undefined"
+    ) {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (followTail.current) {
+        content.scrollTop = content.scrollHeight;
+      }
+    });
+    observer.observe(markdown);
+    return () => observer.disconnect();
+  }, [expanded, hasContent]);
+
+  if (!hasContent) {
     return null;
   }
 
@@ -71,11 +95,13 @@ export function AgentReasoningPanel({
           }}
           className="max-h-[40vh] overflow-y-auto overscroll-contain border-l border-border pl-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
         >
-          <AgentMarkdown
-            text={part.content.text}
-            status={part.status}
-            variant="reasoning"
-          />
+          <div ref={markdownRef}>
+            <AgentMarkdown
+              text={part.content.text}
+              status={part.status}
+              variant="reasoning"
+            />
+          </div>
         </div>
       )}
     </div>

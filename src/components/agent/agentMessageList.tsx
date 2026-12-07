@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { AgentCatStatusMark } from "@/components/icons";
 import { AgentMarkdown } from "@/components/agent/agentMarkdown";
@@ -213,15 +213,37 @@ export function AgentMessageList({
   );
   const partsByMessageId = useAgentStore((state) => state.partsByMessageId);
   const listRef = useRef<HTMLDivElement>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
+
+  const scrollToEnd = useCallback(() => {
+    const list = listRef.current;
+    if (list) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, []);
 
   useEffect(() => {
     if (!followTail.current) {
       return;
     }
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, partsByMessageId]);
+    scrollToEnd();
+  }, [messages, partsByMessageId, scrollToEnd]);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content || typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (followTail.current) {
+        scrollToEnd();
+      }
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [scrollToEnd]);
 
   return (
     <div
@@ -238,7 +260,10 @@ export function AgentMessageList({
       <p role="status" aria-atomic="true" className="sr-only">
         {runAnnouncement(messages, partsByMessageId)}
       </p>
-      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-4 py-5 min-[768px]:px-5 min-[768px]:py-6">
+      <div
+        ref={contentRef}
+        className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-4 py-5 min-[768px]:px-5 min-[768px]:py-6"
+      >
         {messages.map((message) => {
           const messageParts = partsByMessageId[message.id] ?? [];
           const hasNonRetryableError = messageParts.some(
@@ -264,7 +289,6 @@ export function AgentMessageList({
             />
           );
         })}
-        <div ref={endRef} />
       </div>
     </div>
   );

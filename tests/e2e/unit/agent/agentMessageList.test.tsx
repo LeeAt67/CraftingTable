@@ -53,7 +53,6 @@ function failedAssistantWithError(retryable: boolean) {
 describe("AgentMessageList", () => {
   beforeEach(() => {
     resetAgentStore();
-    Element.prototype.scrollIntoView = vi.fn();
   });
 
   it("announces coarse stream state instead of every message update", () => {
@@ -329,22 +328,21 @@ describe("AgentMessageList", () => {
     });
 
     fireEvent.scroll(log);
-    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    log.scrollTop = 0;
     act(() => {
       useAgentStore
         .getState()
         .setSessionMessages("session-1", [message], [textPart("第一段更新")]);
     });
-    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    expect(log.scrollTop).toBe(0);
 
     log.scrollTop = 500;
     fireEvent.scroll(log);
-    vi.mocked(Element.prototype.scrollIntoView).mockClear();
     act(() => {
       useAgentStore
         .getState()
         .setSessionMessages("session-1", [message], [textPart("第一段再次更新")]);
     });
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(log.scrollTop).toBe(1_000);
   });
 });

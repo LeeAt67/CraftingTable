@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import type { AgentReasoningPart } from "@/models/agentContracts";
 
@@ -21,6 +21,10 @@ function reasoningPart(
 }
 
 describe("AgentReasoningPanel", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("renders nothing before reasoning content arrives", () => {
     render(<AgentReasoningPanel part={reasoningPart("")} textStarted={false} />);
 
@@ -149,5 +153,48 @@ describe("AgentReasoningPanel", () => {
       />,
     );
     expect(content.scrollTop).toBe(1_000);
+  });
+
+  it("follows deferred markdown growth only while near the bottom", () => {
+    let observerCallback: ResizeObserverCallback | undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observerCallback = callback;
+        }
+
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { container, rerender } = render(
+      <AgentReasoningPanel
+        part={reasoningPart("")}
+        textStarted={false}
+      />,
+    );
+    rerender(
+      <AgentReasoningPanel
+        part={reasoningPart("第一段")}
+        textStarted={false}
+      />,
+    );
+    const content = container.querySelector(
+      "#reasoning-panel-reasoning-1",
+    ) as HTMLDivElement;
+    Object.defineProperties(content, {
+      scrollHeight: { configurable: true, value: 2_000 },
+      clientHeight: { configurable: true, value: 500 },
+      scrollTop: { configurable: true, writable: true, value: 1_500 },
+    });
+
+    act(() => observerCallback?.([] as ResizeObserverEntry[], {} as ResizeObserver));
+    expect(content.scrollTop).toBe(2_000);
+
+    content.scrollTop = 0;
+    fireEvent.scroll(content);
+    act(() => observerCallback?.([] as ResizeObserverEntry[], {} as ResizeObserver));
+    expect(content.scrollTop).toBe(0);
   });
 });
