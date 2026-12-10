@@ -6,26 +6,39 @@ export const askQuestionOptionSchema = z.object({
   description: z.string().trim().max(300).optional(),
 });
 
+const questionFields = {
+  question: z.string().trim().min(1).max(500),
+  allowCustom: z.boolean().default(true),
+  placeholder: z.string().trim().max(200).optional(),
+};
+
 export const askQuestionInputSchema = z
-  .object({
-    question: z.string().trim().min(1).max(500),
-    type: z.enum(["single_select", "multi_select", "text"]),
-    options: z.array(askQuestionOptionSchema).min(2).max(10).optional(),
-    allowCustom: z.boolean().default(true),
-    placeholder: z.string().trim().max(200).optional(),
-    minSelections: z.number().int().min(1).optional(),
-    maxSelections: z.number().int().min(1).optional(),
-  })
+  .discriminatedUnion("type", [
+    z.object({
+      ...questionFields,
+      type: z.literal("text"),
+    }),
+    z.object({
+      ...questionFields,
+      type: z.literal("single_select"),
+      options: z.array(askQuestionOptionSchema).min(2).max(10),
+      minSelections: z.number().int().min(1).optional(),
+      maxSelections: z.number().int().min(1).optional(),
+    }),
+    z.object({
+      ...questionFields,
+      type: z.literal("multi_select"),
+      options: z.array(askQuestionOptionSchema).min(2).max(10),
+      minSelections: z.number().int().min(1).optional(),
+      maxSelections: z.number().int().min(1).optional(),
+    }),
+  ])
   .superRefine((value, context) => {
-    if (value.type !== "text" && !value.options) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["options"],
-        message: "select questions require options",
-      });
+    if (value.type === "text") {
+      return;
     }
-    const ids = value.options?.map((option) => option.id) ?? [];
-    const labels = value.options?.map((option) => option.label) ?? [];
+    const ids = value.options.map((option) => option.id);
+    const labels = value.options.map((option) => option.label);
     if (new Set(ids).size !== ids.length) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -41,7 +54,7 @@ export const askQuestionInputSchema = z
       });
     }
     if (value.type === "multi_select") {
-      const optionCount = value.options?.length ?? 0;
+      const optionCount = value.options.length;
       const min = value.minSelections ?? 1;
       const max = value.maxSelections ?? optionCount;
       if (min > max || max > optionCount) {
@@ -56,15 +69,15 @@ export const askQuestionInputSchema = z
 
 export const answerQuestionRequestSchema = z
   .object({
-    sessionId: z.string().trim().min(1).max(200),
-    runId: z.string().trim().min(1).max(200),
-    invocationId: z.string().trim().min(1).max(200),
-    clientRequestId: z.string().trim().min(1).max(200),
+    sessionId: z.string().min(1),
+    runId: z.string().min(1),
+    invocationId: z.string().min(1),
+    clientRequestId: z.string().min(1),
     action: z.enum(["answer", "skip"]),
     answer: z
       .object({
         selectedOptionIds: z.array(z.string()).max(10),
-        text: z.string().max(4_000).optional(),
+        text: z.string().trim().max(4_000).optional(),
       })
       .optional(),
   })
