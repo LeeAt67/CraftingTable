@@ -36,6 +36,7 @@ CraftingTable 的缺陷索引。**维护规范见 [AGENTS.md](./AGENTS.md)**，�
 | 编号 | 标题 | 级别 | 状态 | 发现日期 |
 | --- | --- | --- | --- | --- |
 | [BUG-001](./agent/BUG-001-completed-request-replays-core.md) | 已完成请求重放时再次执行 Agent Core | P1 | 已关闭 | 2026-12-04 |
+| [BUG-002](./agent/BUG-002-ask-question-model-schema-empty.md) | `ask_question` 模型工具参数 Schema 为空 | P1 | 已关闭 | 2026-12-10 |
 
 其它模块尚无登记。出现第一条 issue 时，在 [AGENTS.md](./AGENTS.md) §1 的模块表登记一行，再创建同名目录。
 
