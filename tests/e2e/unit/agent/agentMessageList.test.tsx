@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentMessageList } from "@/components/agent/agentMessageList";
 import {
@@ -221,6 +222,82 @@ describe("AgentMessageList", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Agent 正在思考");
     expect(screen.getByRole("button", { name: "Reasoning" })).toBeVisible();
+  });
+
+  it("routes ask_question parts to the question card and forwards the target ids", async () => {
+    const user = userEvent.setup();
+    const onAnswerQuestion = vi.fn();
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "streaming",
+          activeRunId: "run-1",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      [
+        {
+          id: "question-1",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "tool",
+          status: "streaming",
+          content: {
+            type: "tool",
+            invocationId: "tool-1",
+            providerCallId: "provider-call-1",
+            toolName: "ask_question",
+            toolVersion: "1.0.0",
+            arguments: {
+              type: "single_select",
+              question: "什么时候发布？",
+              allowCustom: false,
+              options: [
+                { id: "now", label: "立即" },
+                { id: "later", label: "稍后" },
+              ],
+            },
+            result: null,
+            truncated: false,
+          },
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+    );
+
+    render(
+      <AgentMessageList
+        sessionId="session-1"
+        onAnswerQuestion={onAnswerQuestion}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Agent 正在等待你的回答",
+    );
+    expect(screen.getByText("需要你的回答")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /ask_question/ }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "立即" }));
+    await user.click(screen.getByRole("button", { name: "提交回答" }));
+
+    expect(onAnswerQuestion).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-1",
+      action: "answer",
+      answer: { selectedOptionIds: ["now"] },
+    });
   });
 
   it("only follows streamed updates while the user is near the bottom", () => {

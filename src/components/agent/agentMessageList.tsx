@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
+import { AgentQuestionCard } from "@/components/agent/agentQuestionCard";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
 import { cn } from "@/components/utils";
 import { Button } from "@/components/ui/button";
@@ -15,9 +16,13 @@ import type {
 function MessageBody({
   message,
   parts,
+  sessionId,
+  onAnswerQuestion,
 }: {
   message: AgentMessage;
   parts: AgentMessagePart[];
+  sessionId: string;
+  onAnswerQuestion?: (input: AnswerQuestionActionInput) => void;
 }) {
   const visibleParts = parts.filter(
     (part) =>
@@ -53,7 +58,25 @@ function MessageBody({
       ))}
       {visibleParts.map((part) => (
         part.type === "tool" ? (
-          <AgentToolPart key={part.id} part={part} />
+          part.content.toolName === "ask_question" ? (
+            <AgentQuestionCard
+              key={part.id}
+              part={part}
+              onAnswer={
+                onAnswerQuestion && part.runId && part.content.invocationId
+                  ? (answer) =>
+                      onAnswerQuestion({
+                        sessionId,
+                        runId: part.runId!,
+                        invocationId: part.content.invocationId,
+                        ...answer,
+                      })
+                  : undefined
+              }
+            />
+          ) : (
+            <AgentToolPart key={part.id} part={part} />
+          )
         ) : part.type === "error" ? (
           <div
             key={part.id}
@@ -100,7 +123,21 @@ function runAnnouncement(
       message.role === "assistant" && message.status === "streaming",
   );
   if (streaming) {
-    const visibleParts = partsByMessageId[streaming.id] ?? [];
+    const visibleParts = (partsByMessageId[streaming.id] ?? []).filter(
+      (part) =>
+        !streaming.activeRunId ||
+        !part.runId ||
+        part.runId === streaming.activeRunId,
+    );
+    const isWaitingForQuestion = visibleParts.some(
+      (part) =>
+        part.type === "tool" &&
+        part.status === "streaming" &&
+        part.content.toolName === "ask_question",
+    );
+    if (isWaitingForQuestion) {
+      return "Agent 正在等待你的回答";
+    }
     const hasTool = visibleParts.some((part) => part.type === "tool");
     if (hasTool) {
       return "Agent 正在使用工具";
@@ -132,6 +169,7 @@ function runAnnouncement(
 export function AgentMessageList({
   sessionId,
   onRetry,
+  onAnswerQuestion,
 }: {
   sessionId: string;
   onRetry?: () => void;
@@ -226,6 +264,8 @@ export function AgentMessageList({
                 <MessageBody
                   message={message}
                   parts={messageParts}
+                  sessionId={sessionId}
+                  onAnswerQuestion={onAnswerQuestion}
                 />
                 {canRetry && (
                   <Button
