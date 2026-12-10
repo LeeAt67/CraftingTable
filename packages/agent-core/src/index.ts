@@ -1,3 +1,4 @@
+export * from "./builtins/ask-question";
 export * from "./builtins/skill-load";
 export * from "./context";
 export * from "./engine";

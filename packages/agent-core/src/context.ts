@@ -4,6 +4,7 @@ import type {
 } from "@craftingtable/agent-model";
 import type { SkillDefinition } from "@craftingtable/agent-skills";
 import type { ToolDefinition } from "@craftingtable/agent-tools";
+import { ASK_QUESTION_TOOL_NAME } from "./builtins/ask-question";
 import {
   SKILL_LOAD_DESCRIPTION,
   SKILL_LOAD_INPUT_SCHEMA,
@@ -112,13 +113,27 @@ export function exposedToolNames(options: {
   if (!options.hasSkills) {
     return options.toolNames;
   }
+  const askQuestionAvailable = options.toolNames.includes(
+    ASK_QUESTION_TOOL_NAME,
+  );
   if (options.activeSkills.length === 0) {
-    return [SKILL_LOAD_TOOL_NAME];
+    return Object.freeze(
+      [
+        SKILL_LOAD_TOOL_NAME,
+        ...(askQuestionAvailable ? [ASK_QUESTION_TOOL_NAME] : []),
+      ].sort(),
+    );
   }
+  const allowed = options.activeSkills.flatMap(
+    (skill) => skill.allowedTools,
+  );
   return Object.freeze(
-    [...new Set(options.activeSkills.flatMap((skill) => skill.allowedTools))].sort(
-      (left, right) => left.localeCompare(right),
-    ),
+    [
+      ...new Set([
+        ...(askQuestionAvailable ? [ASK_QUESTION_TOOL_NAME] : []),
+        ...allowed,
+      ]),
+    ].sort((left, right) => left.localeCompare(right)),
   );
 }
 

@@ -6,6 +6,7 @@ import type {
   AgentRunInput,
 } from "@craftingtable/agent-core";
 import type { ModelMessage } from "@craftingtable/agent-model";
+import { QuestionBroker } from "./questions/broker";
 import { RunManager } from "./runs/manager";
 import {
   AgentStoreRunAdapter,
@@ -44,6 +45,7 @@ type CancelRequest = {
 
 export function createGatewayServer(options: GatewayServerOptions) {
   const manager = new RunManager();
+  const questionBroker = new QuestionBroker();
   const logger = options.logger ?? console;
 
   return createServer(async (request, response) => {
@@ -226,6 +228,7 @@ export function createGatewayServer(options: GatewayServerOptions) {
               run,
               runStore: adapter,
               signal: managedRun.abortController.signal,
+              questionBroker,
             });
         } catch (error) {
           logger.error("Agent Gateway failed to create builtin runtime", {

@@ -1,4 +1,5 @@
 import { createAgentCore } from "@craftingtable/agent-core";
+import { ToolRegistry } from "@craftingtable/agent-tools";
 import { createGatewayServer } from "./server";
 import { loadGatewayConfig } from "./config";
 import { createGatewayModelPort } from "./provider";
@@ -7,6 +8,7 @@ import {
   createTodayRuntimeSkills,
   createTodayRuntimeTools,
 } from "./tools/today";
+import { createAskQuestionTool } from "./tools/askQuestion";
 
 async function main() {
   const config = loadGatewayConfig();
@@ -16,8 +18,7 @@ async function main() {
   });
   await store.recoverInterrupted();
   const modelPort = createGatewayModelPort(config);
-  const runtimeTools = createTodayRuntimeTools(config.goAPIURL);
-  const runtimeSkills = createTodayRuntimeSkills(runtimeTools);
+  const baseTools = createTodayRuntimeTools(config.goAPIURL);
   const instructions =
     config.agentSystemPrompt ||
     "You are CraftingTable Agent. Use tools when the user asks about their tasks, events, or schedule. Never invent data.";
@@ -26,15 +27,20 @@ async function main() {
     instructions,
     ...(modelPort
       ? {
-          createCore: ({ runStore }) =>
-            createAgentCore({
+          createCore: ({ runStore, questionBroker }) => {
+            const tools = new ToolRegistry([
+              ...baseTools.list(),
+              createAskQuestionTool(questionBroker),
+            ]);
+            return createAgentCore({
               model: modelPort,
-              tools: runtimeTools,
-              skills: runtimeSkills,
+              tools,
+              skills: createTodayRuntimeSkills(tools),
               store: runStore,
               instructions,
               policies: { maxSteps: config.maxSteps },
-            }),
+            });
+          },
         }
       : {}),
   });

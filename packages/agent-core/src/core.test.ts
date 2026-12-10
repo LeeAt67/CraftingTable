@@ -17,6 +17,7 @@ import {
 } from "@craftingtable/agent-tools";
 import {
   createAgentCore,
+  exposedToolNames,
   type AgentRunStore,
   type AgentRunStoreCall,
 } from "./index";
@@ -124,6 +125,24 @@ function eventData(events: AgentEvent[], type: AgentEvent["type"]) {
 }
 
 describe("agent core", () => {
+  it("keeps ask_question available before and after Skill activation", () => {
+    expect(
+      exposedToolNames({
+        toolNames: ["today_search", "ask_question"],
+        hasSkills: true,
+        activeSkills: [],
+      }),
+    ).toEqual(["ask_question", "skill_load"]);
+
+    expect(
+      exposedToolNames({
+        toolNames: ["today_search", "ask_question"],
+        hasSkills: true,
+        activeSkills: [{ allowedTools: ["today_search"] } as never],
+      }),
+    ).toEqual(["ask_question", "today_search"]);
+  });
+
   it("runs a tool and asks the model for a final answer", async () => {
     const model = createModel([
       [
