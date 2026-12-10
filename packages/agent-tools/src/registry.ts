@@ -28,13 +28,17 @@ export function defineTool<
       `Tool ${options.name} requires a version and description`,
     );
   }
+  const timeoutMs =
+    options.timeoutMs === undefined
+      ? DEFAULT_TOOL_TIMEOUT_MS
+      : options.timeoutMs;
+  const maxResultBytes =
+    options.maxResultBytes ?? DEFAULT_TOOL_MAX_RESULT_BYTES;
   if (
-    !Number.isFinite(options.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS) ||
-    (options.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS) <= 0 ||
-    !Number.isFinite(
-      options.maxResultBytes ?? DEFAULT_TOOL_MAX_RESULT_BYTES,
-    ) ||
-    (options.maxResultBytes ?? DEFAULT_TOOL_MAX_RESULT_BYTES) <= 0
+    (timeoutMs !== null &&
+      (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) ||
+    !Number.isFinite(maxResultBytes) ||
+    maxResultBytes <= 0
   ) {
     throw new ToolRegistryError(
       "TOOL_INVALID_DEFINITION",
@@ -53,9 +57,8 @@ export function defineTool<
   return Object.freeze({
     ...options,
     permissions: Object.freeze(permissions),
-    timeoutMs: options.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
-    maxResultBytes:
-      options.maxResultBytes ?? DEFAULT_TOOL_MAX_RESULT_BYTES,
+    timeoutMs,
+    maxResultBytes,
   });
 }
 
@@ -97,8 +100,8 @@ export class ToolRegistry {
       !tool.description.trim() ||
       typeof tool.execute !== "function" ||
       typeof tool.inputSchema?.safeParse !== "function" ||
-      !Number.isFinite(tool.timeoutMs) ||
-      tool.timeoutMs <= 0 ||
+      (tool.timeoutMs !== null &&
+        (!Number.isFinite(tool.timeoutMs) || tool.timeoutMs <= 0)) ||
       !Number.isFinite(tool.maxResultBytes) ||
       tool.maxResultBytes <= 0 ||
       !Array.isArray(tool.permissions) ||

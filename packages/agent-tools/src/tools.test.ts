@@ -165,6 +165,44 @@ describe("agent tools", () => {
     expect(result.error?.code).toBe("TOOL_TIMEOUT");
   });
 
+  it("does not time out a tool whose timeout is null", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const registry = new ToolRegistry().register(
+      defineTool({
+        name: "wait_forever",
+        version: "1.0.0",
+        description: "Wait until answered.",
+        inputSchema: z.object({}),
+        timeoutMs: null,
+        sideEffect: false,
+        idempotent: false,
+        execute: (_input, _context, signal) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => reject(signal.reason),
+              { once: true },
+            );
+          }),
+      }),
+    );
+    const execution = executeTool({
+      registry,
+      toolName: "wait_forever",
+      input: {},
+      context: { runId: "run-1" },
+      signal: controller.signal,
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    controller.abort(new DOMException("stopped", "AbortError"));
+    await expect(execution).resolves.toMatchObject({
+      error: { code: "TOOL_CANCELLED" },
+    });
+    vi.useRealTimers();
+  });
+
   it("returns TOOL_CANCELLED without invoking the handler", async () => {
     const handler = vi.fn(async () => ({ ok: true }));
     const registry = new ToolRegistry().register(

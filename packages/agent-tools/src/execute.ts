@@ -136,12 +136,14 @@ async function executeWithControls<
   const failure = new Promise<never>((_resolve, reject) => {
     rejectFailure = reject;
     signal.addEventListener("abort", onAbort, { once: true });
-    timeout = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-      signal.removeEventListener("abort", onAbort);
-      rejectFailure(new ToolTimeoutError());
-    }, tool.timeoutMs);
+    if (tool.timeoutMs !== null) {
+      timeout = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        signal.removeEventListener("abort", onAbort);
+        rejectFailure(new ToolTimeoutError());
+      }, tool.timeoutMs);
+    }
   });
   try {
     const execution = Promise.resolve(

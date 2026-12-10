@@ -188,6 +188,54 @@ describe("agent core", () => {
     });
   });
 
+  it("injects the persisted invocation identity into ToolContext", async () => {
+    let seen: Record<string, unknown> | undefined;
+    const tool = defineTool({
+      name: "inspect_context",
+      version: "1.0.0",
+      description: "Inspect context.",
+      inputSchema: z.object({}),
+      sideEffect: false,
+      idempotent: true,
+      execute: (_input, context) => {
+        seen = context;
+        return { ok: true };
+      },
+    });
+    const model = createModel([
+      [
+        {
+          type: "tool-call",
+          providerCallId: "provider-call-1",
+          toolName: "inspect_context",
+          arguments: {},
+        },
+      ],
+      [
+        { type: "text-delta", text: "done" },
+        { type: "finish", finishReason: "stop" },
+      ],
+    ]);
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry().register(tool),
+      store: new RecordingStore(),
+    });
+
+    await collect(
+      core.run({
+        sessionId: "session-1",
+        runId: "run-1",
+        userMessage: "inspect",
+      }),
+    );
+
+    expect(seen).toMatchObject({
+      invocationId: expect.any(String),
+      providerCallId: "provider-call-1",
+    });
+  });
+
   it("persists run, step, and tool lifecycle in order", async () => {
     const executionOrder: string[] = [];
     const store = new RecordingStore();

@@ -7,6 +7,8 @@ export type ToolContext = {
   runId: string;
   sessionId?: string;
   stepId?: string;
+  invocationId?: string;
+  providerCallId?: string;
   permissions?: readonly string[];
 } & Record<string, unknown>;
 
@@ -24,7 +26,7 @@ export type ToolDefinition<
     signal: AbortSignal,
   ): PromiseLike<unknown> | unknown;
   permissions: readonly string[];
-  timeoutMs: number;
+  timeoutMs: number | null;
   maxResultBytes: number;
   sideEffect: boolean;
   idempotent: boolean;
@@ -44,7 +46,7 @@ export type DefineToolOptions<
     signal: AbortSignal,
   ): PromiseLike<unknown> | unknown;
   permissions?: readonly string[];
-  timeoutMs?: number;
+  timeoutMs?: number | null;
   maxResultBytes?: number;
   sideEffect: boolean;
   idempotent: boolean;

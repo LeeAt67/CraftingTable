@@ -915,6 +915,8 @@ async function* executeRun(
           runId,
           sessionId: input.sessionId,
           stepId,
+          invocationId,
+          providerCallId: toolCall.providerCallId,
           permissions: callOptions.permissions ?? [],
         },
         signal,
