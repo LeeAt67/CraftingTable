@@ -2,13 +2,15 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 修复中 |
+| 状态 | 已修复待验证 |
 | 严重级别 | P0 |
 | 模块 | `agent` |
 | 发现日期 | 2026-12-10 |
 | 发现方式 | Task 10A ask-question E2E 确定性复现 |
 | 影响版本 | `22aa003` |
 | 当前分支 | `feat/ask-question-tool` |
+| 修复提交 | `c04517043cba9954562a36d194ba8154e62fd1ba` |
+| 修复日期 | 2026-12-10 |
 
 ## S — 背景（Situation）
 
@@ -93,6 +95,25 @@ git diff --check
 ```
 
 回归用例：`completes a tool invocation with the persisted tool step id`。
+
+## 修复记录
+
+`GoHttpAgentStore` 新增以 `runId + providerCallId` 为键的 `toolStepIds`
+映射。`startToolInvocation` 保留 `tool-call/create` 响应中的工具 Step ID；
+`completeToolInvocation` 优先使用该 ID，并在请求落定后（成功或抛错）
+通过 `finally` 删除条目；无映射时回退到入参 Step ID，create 请求仍把
+父模型 Step ID 作为 `parentStepId` 发送。
+
+验证结果：
+
+- `pnpm exec vitest run apps/agent-gateway/src/store/goHttpAgentStore.test.ts`：
+  1 个文件、5 个测试通过。
+- `pnpm typecheck`：通过。
+- `pnpm test:e2e --grep "question"`：14 passed（desktop 7 + mobile 7）。
+- `git diff --check`：通过，无输出。
+
+RED 证据：修复前同一用例失败，complete 请求体断言收到
+`"stepId": "model-step-1"` 而非 `"stepId": "tool-step-persisted"`。
 
 ## 关联
 
