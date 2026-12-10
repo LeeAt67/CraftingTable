@@ -30,7 +30,7 @@ export function toolInvocationToPart(
   invocation: AgentToolInvocation,
 ): AgentToolPart {
   return {
-    id: invocation.stepId,
+    id: invocation.id,
     messageId: invocation.assistantMessageId,
     runId: invocation.runId,
     index: 0,
@@ -38,6 +38,7 @@ export function toolInvocationToPart(
     status: toolInvocationPartStatus(invocation.status),
     content: {
       type: "tool",
+      invocationId: invocation.id,
       providerCallId: invocation.providerCallId,
       toolName: invocation.toolName,
       toolVersion: invocation.toolVersion,
@@ -66,6 +67,7 @@ export function startToolPart(
     status: "streaming",
     content: {
       type: "tool",
+      invocationId: existing?.content.invocationId ?? update.id,
       providerCallId: update.toolCallId,
       toolName: update.toolName,
       toolVersion: update.toolVersion,

@@ -13,6 +13,7 @@ const part: AgentToolPartModel = {
   status: "complete",
   content: {
     type: "tool",
+    invocationId: "invocation-tool-1",
     providerCallId: "call-1",
     toolName: "today_search",
     toolVersion: "1.0.0",

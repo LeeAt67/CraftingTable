@@ -6,6 +6,7 @@ import {
   type AgentSession,
   type AgentSessionDetail,
 } from "@/models/agentContracts";
+import type { AnswerAgentQuestionRequest } from "@/models/agentQuestion";
 
 export type AgentFetch = (
   input: RequestInfo | URL,
@@ -115,6 +116,18 @@ export async function cancelAgentRun(input: {
       sessionId: input.sessionId,
       ...(input.runId ? { runId: input.runId } : {}),
     },
+    input.fetchImpl,
+  );
+}
+
+export async function answerAgentQuestion(input: {
+  gatewayBaseUrl: string;
+  request: AnswerAgentQuestionRequest;
+  fetchImpl: AgentFetch;
+}) {
+  return postJSON<{ invocationId: string; status: "accepted" }>(
+    `${input.gatewayBaseUrl}/question/answer`,
+    input.request,
     input.fetchImpl,
   );
 }

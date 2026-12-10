@@ -100,6 +100,7 @@ function toolMessagePartToUiPart(part: AgentToolPart): CraftingTableToolPart {
   return {
     type: `tool-${part.content.toolName}`,
     toolCallId: part.content.providerCallId,
+    invocationId: part.content.invocationId,
     toolName: part.content.toolName,
     toolVersion: part.content.toolVersion,
     state,
@@ -307,6 +308,10 @@ function projectToolPart(
     status,
     content: {
       type: "tool",
+      invocationId:
+        typeof part.invocationId === "string"
+          ? part.invocationId
+          : part.toolCallId,
       providerCallId: part.toolCallId,
       toolName: part.toolName,
       toolVersion:

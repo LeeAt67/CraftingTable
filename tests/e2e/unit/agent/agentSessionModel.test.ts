@@ -28,6 +28,11 @@ function gatewayFetch() {
         data: { runId: "run-1", status: "cancelled" },
       });
     }
+    if (url.endsWith("/question/answer")) {
+      return Response.json({
+        data: { invocationId: "tool-1", status: "accepted" },
+      });
+    }
     return Response.json(
       {
         error: {
@@ -95,5 +100,71 @@ describe("API Agent session model", () => {
         body: JSON.stringify({ sessionId: "session-1" }),
       }),
     );
+  });
+
+  it("posts answers through the gateway", async () => {
+    const fetchImpl = gatewayFetch();
+    const model = createApiAgentSessionClient({
+      gatewayBaseUrl: "http://gateway.test/api/agent",
+      fetchImpl,
+    });
+
+    await model.answerQuestion({
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-1",
+      clientRequestId: "answer-1",
+      action: "answer",
+      answer: { selectedOptionIds: ["now"] },
+    });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://gateway.test/api/agent/question/answer",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          sessionId: "session-1",
+          runId: "run-1",
+          invocationId: "tool-1",
+          clientRequestId: "answer-1",
+          action: "answer",
+          answer: { selectedOptionIds: ["now"] },
+        }),
+      }),
+    );
+  });
+
+  it("preserves stable question errors from the gateway", async () => {
+    const fetchImpl = vi.fn<AgentFetch>(async () =>
+      Response.json(
+        {
+          error: {
+            code: "AGENT_QUESTION_ALREADY_ANSWERED",
+            kind: "conflict",
+            message: "问题已回答",
+            retryable: false,
+          },
+        },
+        { status: 409 },
+      ),
+    );
+    const model = createApiAgentSessionClient({
+      gatewayBaseUrl: "http://gateway.test/api/agent",
+      fetchImpl,
+    });
+
+    const [data, error] = await model.answerQuestion({
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-1",
+      clientRequestId: "answer-2",
+      action: "skip",
+    });
+
+    expect(data).toBeNull();
+    expect(error).toMatchObject({
+      code: "AGENT_QUESTION_ALREADY_ANSWERED",
+      kind: "conflict",
+    });
   });
 });

@@ -58,6 +58,7 @@ describe("AgentStore", () => {
       status: "streaming",
       content: {
         type: "tool",
+        invocationId: "invocation-tool-1",
         providerCallId: "call-1",
         toolName: "today_search",
         toolVersion: "1.0.0",
@@ -77,6 +78,7 @@ describe("AgentStore", () => {
       status: "complete",
       content: {
         type: "tool",
+        invocationId: "invocation-tool-1",
         providerCallId: "call-1",
         toolName: "today_search",
         toolVersion: "1.0.0",
@@ -100,9 +102,54 @@ describe("AgentStore", () => {
       type: "tool",
       status: "complete",
       content: {
+        invocationId: "invocation-tool-1",
         toolName: "today_search",
         result: { encodedBytes: 7 },
       },
+    });
+  });
+
+  it("restores a tool invocation under its stable invocation id", () => {
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "message-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "complete",
+          activeRunId: "run-1",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      [],
+      [
+        {
+          id: "tool-invocation-1",
+          runId: "run-1",
+          stepId: "step-1",
+          assistantMessageId: "message-1",
+          providerCallId: "provider-call-1",
+          toolName: "today_search",
+          toolVersion: "1.0.0",
+          arguments: { date: "2026-12-10" },
+          result: null,
+          status: "running",
+          isError: false,
+          truncated: false,
+          encodedBytes: 0,
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+    );
+
+    expect(useAgentStore.getState().partsByMessageId["message-1"][0]).toMatchObject({
+      id: "tool-invocation-1",
+      type: "tool",
+      content: { invocationId: "tool-invocation-1" },
     });
   });
 });

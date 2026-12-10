@@ -7,12 +7,14 @@ import {
   type Result,
 } from "@/models/agentContracts";
 import {
+  answerAgentQuestion,
   cancelAgentRun,
   createAgentSession,
   getAgentSession,
   listAgentSessions,
   type AgentFetch,
 } from "@/models/agentTransport";
+import type { AnswerAgentQuestionRequest } from "@/models/agentQuestion";
 import { createFakeAgentModel } from "@/models/fakeAgentModel";
 
 export type AgentSessionClient = {
@@ -25,6 +27,9 @@ export type AgentSessionClient = {
     sessionId: string;
     runId?: string;
   }) => Promise<Result<{ runId: string; status: AgentRunStatus }>>;
+  answerQuestion: (
+    input: AnswerAgentQuestionRequest,
+  ) => Promise<Result<{ invocationId: string; status: "accepted" }>>;
 };
 
 type ApiAgentSessionClientOptions = {
@@ -105,6 +110,24 @@ export function createApiAgentSessionClient(
         ];
       } catch (cause) {
         return [null, modelError(cause, "NETWORK_ERROR", "停止 Agent 运行失败")];
+      }
+    },
+
+    async answerQuestion(input) {
+      try {
+        return [
+          await answerAgentQuestion({
+            gatewayBaseUrl,
+            request: input,
+            fetchImpl,
+          }),
+          null,
+        ];
+      } catch (cause) {
+        return [
+          null,
+          modelError(cause, "NETWORK_ERROR", "提交问题答案失败"),
+        ];
       }
     },
   };

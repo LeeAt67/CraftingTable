@@ -137,4 +137,125 @@ describe("agentSdkAdapter", () => {
     expect(screen.getByText("已完成")).toBeVisible();
     expect(screen.getByText("找到 2 项任务")).toBeVisible();
   });
+
+  it("retains the stable invocation id through refresh projection", () => {
+    const detail = {
+      session: {
+        id: "session-1",
+        title: "问题恢复",
+        createdAt: "2026-12-10T00:00:00.000Z",
+        updatedAt: "2026-12-10T00:00:00.000Z",
+      },
+      messages: [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "streaming",
+          activeRunId: "run-1",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      messageParts: [],
+      toolInvocations: [
+        {
+          id: "tool-invocation-1",
+          runId: "run-1",
+          stepId: "step-1",
+          assistantMessageId: "assistant-1",
+          providerCallId: "provider-call-1",
+          toolName: "ask_question",
+          toolVersion: "1.0.0",
+          arguments: {
+            type: "single_select",
+            question: "什么时候发布？",
+            allowCustom: true,
+            options: [
+              { id: "now", label: "立即" },
+              { id: "later", label: "稍后" },
+            ],
+          },
+          result: null,
+          status: "running",
+          isError: false,
+          truncated: false,
+          encodedBytes: 0,
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      activeRun: null,
+      nextMessageCursor: null,
+    } satisfies AgentSessionDetail;
+
+    const uiMessages = agentSessionDetailToUiMessages(detail);
+    expect(uiMessages[0].parts[0]).toMatchObject({
+      invocationId: "tool-invocation-1",
+    });
+
+    const projected = projectAgentUiMessages("session-1", uiMessages);
+    expect(projected.parts[0]).toMatchObject({
+      type: "tool",
+      content: { invocationId: "tool-invocation-1" },
+    });
+  });
+
+  it("retains the invocation id from persisted tool parts", () => {
+    const detail = {
+      session: {
+        id: "session-1",
+        title: "工具恢复",
+        createdAt: "2026-12-10T00:00:00.000Z",
+        updatedAt: "2026-12-10T00:00:00.000Z",
+      },
+      messages: [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "complete",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      messageParts: [
+        {
+          id: "tool-part-1",
+          messageId: "assistant-1",
+          index: 0,
+          type: "tool",
+          status: "complete",
+          content: {
+            type: "tool",
+            invocationId: "persisted-invocation-1",
+            providerCallId: "provider-call-1",
+            toolName: "today_search",
+            toolVersion: "1.0.0",
+            arguments: { query: "今天" },
+            result: null,
+            truncated: false,
+          },
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      toolInvocations: [],
+      activeRun: null,
+      nextMessageCursor: null,
+    } satisfies AgentSessionDetail;
+
+    const uiMessages = agentSessionDetailToUiMessages(detail);
+    expect(uiMessages[0].parts[0]).toMatchObject({
+      invocationId: "persisted-invocation-1",
+    });
+
+    const projected = projectAgentUiMessages("session-1", uiMessages);
+    expect(projected.parts[0]).toMatchObject({
+      type: "tool",
+      content: { invocationId: "persisted-invocation-1" },
+    });
+  });
 });

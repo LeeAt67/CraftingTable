@@ -86,5 +86,12 @@ export function createFakeAgentModel(): AgentSessionClient {
     async cancelRun() {
       return failure("AGENT_RUN_NOT_FOUND", "运行不存在或已结束");
     },
+
+    async answerQuestion(input) {
+      return [
+        { invocationId: input.invocationId, status: "accepted" as const },
+        null,
+      ];
+    },
   };
 }

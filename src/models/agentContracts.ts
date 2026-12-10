@@ -10,6 +10,7 @@ export const agentErrorCodes = [
   "AGENT_REQUEST_ALREADY_PROCESSED",
   "AGENT_REQUEST_ID_CONFLICT",
   "AGENT_RUN_NOT_FOUND",
+  "AGENT_RUN_NOT_ACTIVE",
   "AGENT_RUN_START_FAILED",
   "AGENT_RUN_INTERRUPTED",
   "AGENT_STREAM_CURSOR_EXPIRED",
@@ -20,6 +21,9 @@ export const agentErrorCodes = [
   "AGENT_PROVIDER_TIMEOUT",
   "AGENT_STEP_LIMIT_EXCEEDED",
   "AGENT_INTERNAL_FAILED",
+  "AGENT_QUESTION_NOT_FOUND",
+  "AGENT_QUESTION_ALREADY_ANSWERED",
+  "AGENT_QUESTION_INVALID_ANSWER",
   "PROTOCOL_INVALID_METADATA",
   "PROTOCOL_UNEXPECTED_EOF",
   "INTERNAL_ERROR",
@@ -175,6 +179,7 @@ export type AgentToolResult = {
 
 export type AgentToolPartContent = {
   type: "tool";
+  invocationId: string;
   providerCallId: string;
   toolName: string;
   toolVersion: string;
