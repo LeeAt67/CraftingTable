@@ -162,7 +162,7 @@
 | AG-11 | 参考 Vercel 开源源码构建 CraftingTable 自包含 Agent Runtime，按 protocol / SSE / model / core / tools / skills / observability / react 拆包 | P0 | 已实现 | [源码衍生 Runtime 与 Studio 设计 §1-§12、§15-§16](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md)、[实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md) |
 | AG-12 | 提供 Agent Studio，统一管理 Skill 版本并查看 Session、Run、Step、Tool 与 Trace 时间线 | P1 | 提案 | [源码衍生 Runtime 与 Studio 设计 §13](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md) |
 | AG-13 | Coordinator 职责拆分与可测试执行边界 | P1 | 提案 | [参考项目 Coordinator 借鉴调研 §5 至 §8](./research/2026-11-07-reference-project-coordinator-decomposition.md#5-建议的目标边界)；只记录拆分方向和验收标准，当前不改执行逻辑 |
-| AG-14 | 增加阻塞式 `ask_question` 工具，支持单选、多选、文本、自定义答案、跳过、刷新恢复与停止 | P1 | 待实现 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md)、[实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) |
+| AG-14 | 增加阻塞式 `ask_question` 工具，支持单选、多选、文本、自定义答案、跳过、刷新恢复与停止 | P1 | 已实现 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md)、[实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -236,7 +236,7 @@
 | [源码衍生 Runtime 与 Studio 设计](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md) | 设计 | AG-11、AG-12、AG-07 | AG-11 已实现；AG-12 Studio 与 AG-07 Eval 后续独立实施 |
 | [源码衍生 Runtime 实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md) | 计划 | AG-11 | 已交付 |
 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md) | 设计 | AG-14 | 已确认 |
-| [Ask Question 实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) | 计划 | AG-14 | 待执行 |
+| [Ask Question 实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) | 计划 | AG-14 | 已交付 |
 | [Skills 与 ReAct 工具循环设计](./superpowers/specs/2026-12-04-craftingtable-agent-skills-react-design.md) | 历史设计 | AG-02、AG-10 | 已被 Agent SDK 设计取代 |
 | [Skills 与 ReAct 工具循环计划](./superpowers/plans/2026-12-04-craftingtable-agent-skills-react.md) | 历史计划 | AG-02、AG-10 | 已冻结 |
 | [Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) | 决策记录 | AG-05 | 已确认 |
