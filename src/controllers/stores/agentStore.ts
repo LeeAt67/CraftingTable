@@ -10,6 +10,12 @@ import { toolInvocationToPart } from "@/models/agentToolParts";
 
 export type AgentSendPhase = "idle" | "submitting" | "streaming" | "error";
 
+export type QuestionSubmissionState = {
+  phase: "submitting" | "accepted" | "error";
+  clientRequestId: string;
+  error?: AgentError;
+};
+
 type AgentState = {
   sessions: AgentSession[];
   activeSessionId: string | null;
@@ -17,6 +23,10 @@ type AgentState = {
   partsByMessageId: Record<string, AgentMessagePart[]>;
   sendPhase: AgentSendPhase;
   liveRun: { sessionId: string; runId: string } | null;
+  questionSubmissionsByInvocationId: Record<
+    string,
+    QuestionSubmissionState
+  >;
   error: AgentError | null;
 };
 
@@ -40,6 +50,10 @@ type AgentActions = {
   upsertMessagePart: (messageId: string, part: AgentMessagePart) => void;
   setSendPhase: (phase: AgentSendPhase) => void;
   setLiveRun: (run: AgentState["liveRun"]) => void;
+  setQuestionSubmission: (
+    invocationId: string,
+    submission?: QuestionSubmissionState,
+  ) => void;
   setError: (error: AgentError | null) => void;
 };
 
@@ -50,6 +64,7 @@ export const initialAgentState: AgentState = {
   partsByMessageId: {},
   sendPhase: "idle",
   liveRun: null,
+  questionSubmissionsByInvocationId: {},
   error: null,
 };
 
@@ -163,6 +178,16 @@ export const useAgentStore = create<AgentState & AgentActions>()((set) => ({
     }),
   setSendPhase: (sendPhase) => set({ sendPhase }),
   setLiveRun: (liveRun) => set({ liveRun }),
+  setQuestionSubmission: (invocationId, submission) =>
+    set((state) => {
+      const next = { ...state.questionSubmissionsByInvocationId };
+      if (submission) {
+        next[invocationId] = submission;
+      } else {
+        delete next[invocationId];
+      }
+      return { questionSubmissionsByInvocationId: next };
+    }),
   setError: (error) => set({ error }),
 }));
 

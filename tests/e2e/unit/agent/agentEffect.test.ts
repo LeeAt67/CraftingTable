@@ -195,6 +195,73 @@ describe("AgentEffect", () => {
     expect(useAgentStore.getState().error).toEqual(failure);
   });
 
+  it("submits and records an accepted answer", async () => {
+    const model: AgentSessionClient = {
+      ...createFakeAgentModel(),
+      answerQuestion: vi.fn(),
+    };
+    vi.mocked(model.answerQuestion).mockResolvedValue([
+      { invocationId: "tool-1", status: "accepted" },
+      null,
+    ]);
+    const effect = createAgentEffect(model);
+
+    await effect.answerQuestion({
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-1",
+      action: "answer",
+      answer: { selectedOptionIds: ["now"] },
+    });
+
+    expect(model.answerQuestion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invocationId: "tool-1",
+        clientRequestId: expect.any(String),
+      }),
+    );
+    expect(
+      useAgentStore.getState().questionSubmissionsByInvocationId["tool-1"],
+    ).toMatchObject({ phase: "accepted" });
+  });
+
+  it("keeps the same request id when retrying after a network error", async () => {
+    const model: AgentSessionClient = {
+      ...createFakeAgentModel(),
+      answerQuestion: vi.fn(),
+    };
+    vi.mocked(model.answerQuestion)
+      .mockResolvedValueOnce([
+        null,
+        {
+          code: "NETWORK_ERROR",
+          kind: "network",
+          message: "offline",
+          retryable: true,
+        },
+      ])
+      .mockResolvedValueOnce([
+        { invocationId: "tool-1", status: "accepted" },
+        null,
+      ]);
+    const effect = createAgentEffect(model);
+    const input = {
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-1",
+      action: "answer" as const,
+      answer: { selectedOptionIds: ["now"] },
+    };
+
+    await effect.answerQuestion(input);
+    await effect.answerQuestion(input);
+
+    const calls = vi.mocked(model.answerQuestion).mock.calls;
+    expect(calls[0]?.[0].clientRequestId).toBe(
+      calls[1]?.[0].clientRequestId,
+    );
+  });
+
   it("reuses one session effect for components using the same model", async () => {
     const model = createFakeAgentModel();
     const listSessions = vi.spyOn(model, "listSessions");

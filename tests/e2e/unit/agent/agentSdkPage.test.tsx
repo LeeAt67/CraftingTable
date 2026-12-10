@@ -11,6 +11,7 @@ import {
   resetAgentStore,
   useAgentStore,
 } from "@/controllers/stores/agentStore";
+import { AgentMessageList } from "@/components/agent/agentMessageList";
 import AgentPage from "@/pages/agent";
 import { routes } from "@/router";
 import type { CraftingTableUIMessage } from "@craftingtable/agent-react";
@@ -21,8 +22,20 @@ const effect = vi.hoisted(() => ({
   createSession: vi.fn(),
   sendMessage: vi.fn(),
   retryLastMessage: vi.fn(),
+  answerQuestion: vi.fn(),
   cancelRun: vi.fn(async () => [{ runId: "run-1", status: "cancelled" }, null] as const),
 }));
+
+vi.mock("@/components/agent/agentMessageList", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/components/agent/agentMessageList")
+    >();
+  return {
+    ...actual,
+    AgentMessageList: vi.fn(actual.AgentMessageList),
+  };
+});
 
 const sdk = vi.hoisted(() => {
   let messages: CraftingTableUIMessage[] = [];
@@ -232,6 +245,40 @@ describe("Agent SDK page", () => {
     expect(
       screen.queryByRole("button", { name: "发送" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("wires question answers through the run provider to the message list", async () => {
+    useAgentStore.getState().setSessionMessages("session-1", [
+      {
+        id: "user-1",
+        sessionId: "session-1",
+        seq: 1,
+        role: "user",
+        status: "complete",
+        createdAt: "2026-11-05T00:00:00.000Z",
+        updatedAt: "2026-11-05T00:00:00.000Z",
+      },
+    ]);
+
+    await renderAgentPage();
+
+    const onAnswerQuestion = await waitFor(() => {
+      const handler =
+        vi.mocked(AgentMessageList).mock.calls.at(-1)?.[0].onAnswerQuestion;
+      expect(handler).toEqual(expect.any(Function));
+      return handler;
+    });
+    const input = {
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-1",
+      action: "answer" as const,
+      answer: { selectedOptionIds: ["now"] },
+    };
+
+    act(() => onAnswerQuestion?.(input));
+
+    expect(effect.answerQuestion).toHaveBeenCalledWith(input);
   });
 
   it("clears the blocking run when the SDK stream fails", async () => {

@@ -4,6 +4,7 @@ import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
 import { cn } from "@/components/utils";
 import { Button } from "@/components/ui/button";
+import type { AnswerQuestionActionInput } from "@/controllers/effects/useAgentEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
 import type {
   AgentMessage,
@@ -134,6 +135,7 @@ export function AgentMessageList({
 }: {
   sessionId: string;
   onRetry?: () => void;
+  onAnswerQuestion?: (input: AnswerQuestionActionInput) => void;
 }) {
   const messages = useAgentStore(
     (state) => state.messagesBySessionId[sessionId] ?? [],

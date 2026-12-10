@@ -8,6 +8,12 @@ import type {
 } from "@/models/agentContracts";
 import { agentModel as defaultAgentModel } from "@/models/agentModel";
 import type { AgentSessionClient } from "@/models/agentModel";
+import type { AnswerAgentQuestionRequest } from "@/models/agentQuestion";
+
+export type AnswerQuestionActionInput = Omit<
+  AnswerAgentQuestionRequest,
+  "clientRequestId"
+>;
 
 type Notifier = {
   success: (message: string) => void;
@@ -175,11 +181,41 @@ export function createAgentEffect(
     }
   };
 
+  const answerQuestion = async (input: AnswerQuestionActionInput) => {
+    const store = useAgentStore.getState();
+    const current =
+      store.questionSubmissionsByInvocationId[input.invocationId];
+    const clientRequestId = current?.clientRequestId ?? createId();
+    store.setQuestionSubmission(input.invocationId, {
+      phase: "submitting",
+      clientRequestId,
+    });
+    const result = await model.answerQuestion({
+      ...input,
+      clientRequestId,
+    });
+    const [, error] = result;
+    if (error) {
+      store.setQuestionSubmission(input.invocationId, {
+        phase: "error",
+        clientRequestId,
+        error,
+      });
+      return result;
+    }
+    store.setQuestionSubmission(input.invocationId, {
+      phase: "accepted",
+      clientRequestId,
+    });
+    return result;
+  };
+
   return {
     loadSessions,
     createSession,
     loadSession,
     cancelRun,
+    answerQuestion,
   };
 }
 

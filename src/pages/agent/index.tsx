@@ -8,7 +8,10 @@ import {
   AgentRunProvider,
   useAgentRunActions,
 } from "@/controllers/AgentRunProvider";
-import { useAgentEffect } from "@/controllers/effects/useAgentEffect";
+import {
+  useAgentEffect,
+  type AnswerQuestionActionInput,
+} from "@/controllers/effects/useAgentEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
 import type { AgentSessionDetail } from "@/models/agentContracts";
 import { agentSessionDetailToUiMessages } from "@/models/agentSdkAdapter";
@@ -17,6 +20,7 @@ type RunActions = {
   sendMessage: (text: string) => void;
   stop: () => void;
   retry: () => void;
+  answerQuestion: (input: AnswerQuestionActionInput) => void;
 };
 
 function AgentPageView({
@@ -89,6 +93,7 @@ function AgentPageView({
           <AgentMessageList
             sessionId={activeSessionId}
             onRetry={retry}
+            onAnswerQuestion={actions?.answerQuestion}
           />
         )}
       </div>

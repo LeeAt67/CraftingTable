@@ -11,7 +11,10 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { useAgentEffect } from "@/controllers/effects/useAgentEffect";
+import {
+  useAgentEffect,
+  type AnswerQuestionActionInput,
+} from "@/controllers/effects/useAgentEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
 import type { AgentError } from "@/models/agentContracts";
 import { projectAgentUiMessages } from "@/models/agentSdkAdapter";
@@ -20,6 +23,7 @@ type AgentRunContextValue = {
   sendMessage: (text: string) => void;
   stop: () => void;
   retry: () => void;
+  answerQuestion: (input: AnswerQuestionActionInput) => void;
 };
 
 const AgentRunContext = createContext<AgentRunContextValue | null>(null);
@@ -148,9 +152,16 @@ export function AgentRunProvider({
     void run.regenerate();
   }, [run]);
 
+  const answerQuestion = useCallback(
+    (input: AnswerQuestionActionInput) => {
+      void effect.answerQuestion(input);
+    },
+    [effect],
+  );
+
   const value = useMemo(
-    () => ({ sendMessage, stop, retry }),
-    [retry, sendMessage, stop],
+    () => ({ sendMessage, stop, retry, answerQuestion }),
+    [answerQuestion, retry, sendMessage, stop],
   );
 
   return (
