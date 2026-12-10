@@ -207,4 +207,87 @@ describe("GoHttpAgentStore", () => {
       arguments: { query: "today" },
     });
   });
+
+  it("completes a tool invocation with the persisted tool step id", async () => {
+    const createBodies: unknown[] = [];
+    const completeBodies: unknown[] = [];
+    const baseURL = await startServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) {
+        chunks.push(Buffer.from(chunk));
+      }
+      const body: unknown = JSON.parse(
+        Buffer.concat(chunks).toString("utf8"),
+      );
+      if (request.url === "/internal/agent/tool-call/create") {
+        createBodies.push(body);
+        response.setHeader("content-type", "application/json");
+        response.end(
+          JSON.stringify({ data: { stepId: "tool-step-persisted" } }),
+        );
+        return;
+      }
+      if (request.url === "/internal/agent/tool-call/complete") {
+        completeBodies.push(body);
+        response.statusCode = 204;
+        response.end();
+        return;
+      }
+      response.statusCode = 404;
+      response.end();
+    });
+    const store = new GoHttpAgentStore({ baseURL, token: "test-token" });
+    const completion = {
+      runId: "run-1",
+      stepId: "model-step-1",
+      providerCallId: "provider-call-1",
+      toolName: "today_search",
+      result: { type: "result" as const, output: { matches: 1 } },
+      encodedBytes: 14,
+    };
+
+    await store.startToolInvocation({
+      invocationId: "tool-fixed",
+      runId: "run-1",
+      stepId: "model-step-1",
+      providerCallId: "provider-call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      skillName: "today",
+      skillVersion: "1.0.0",
+      arguments: { query: "today" },
+    });
+    await store.completeToolInvocation(completion);
+
+    expect(createBodies).toEqual([
+      {
+        invocationId: "tool-fixed",
+        runId: "run-1",
+        parentStepId: "model-step-1",
+        providerCallId: "provider-call-1",
+        toolName: "today_search",
+        toolVersion: "1.0.0",
+        skillName: "today",
+        skillVersion: "1.0.0",
+        arguments: { query: "today" },
+      },
+    ]);
+    expect(completeBodies).toEqual([
+      {
+        runId: "run-1",
+        stepId: "tool-step-persisted",
+        providerCallId: "provider-call-1",
+        toolName: "today_search",
+        result: { type: "result", output: { matches: 1 } },
+        encodedBytes: 14,
+      },
+    ]);
+
+    // The retained mapping is consumed, so a later completion falls back to
+    // the step id supplied by the caller.
+    await store.completeToolInvocation(completion);
+
+    expect(completeBodies).toHaveLength(2);
+    expect(completeBodies[1]).toMatchObject({ stepId: "model-step-1" });
+  });
 });

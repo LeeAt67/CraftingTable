@@ -52,6 +52,7 @@ export class GoHttpAgentStore implements AgentStore {
   private readonly baseURL: string;
   private readonly token: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly toolStepIds = new Map<string, string>();
 
   constructor(options: GoHttpAgentStoreOptions) {
     this.baseURL = options.baseURL.replace(/\/+$/, "");
@@ -106,19 +107,31 @@ export class GoHttpAgentStore implements AgentStore {
 
   async startToolInvocation(input: StartToolInvocationInput): Promise<void> {
     const { stepId, ...request } = input;
-    await this.command(
+    const created = await this.command<{ stepId?: string }>(
       "/internal/agent/tool-call/create",
       { ...request, parentStepId: stepId },
     );
+    if (created?.stepId) {
+      this.toolStepIds.set(
+        toolInvocationKey(input.runId, input.providerCallId),
+        created.stepId,
+      );
+    }
   }
 
-  completeToolInvocation(
+  async completeToolInvocation(
     input: CompleteToolInvocationInput,
   ): Promise<void> {
-    return this.command<void>(
-      "/internal/agent/tool-call/complete",
-      input,
-    );
+    const key = toolInvocationKey(input.runId, input.providerCallId);
+    const stepId = this.toolStepIds.get(key) ?? input.stepId;
+    try {
+      await this.command<void>(
+        "/internal/agent/tool-call/complete",
+        { ...input, stepId },
+      );
+    } finally {
+      this.toolStepIds.delete(key);
+    }
   }
 
   updateAssistantParts(input: UpdateAssistantPartsInput): Promise<void> {
@@ -189,4 +202,8 @@ export class GoHttpAgentStore implements AgentStore {
     }
     return payload.data as T;
   }
+}
+
+function toolInvocationKey(runId: string, providerCallId: string): string {
+  return `${runId}:${providerCallId}`;
 }
