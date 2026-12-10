@@ -260,6 +260,48 @@ describe("AgentQuestionCard", () => {
     expect(screen.getByRole("button", { name: "跳过" })).toBeDisabled();
   });
 
+  it("keeps controls and actions locked while the answer is accepted", () => {
+    act(() => {
+      useAgentStore.getState().setQuestionSubmission("tool-1", {
+        phase: "accepted",
+        clientRequestId: "request-1",
+      });
+    });
+    const { rerender } = render(
+      <AgentQuestionCard
+        part={questionPart()}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("回答已提交，正在等待 Agent…")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "立即" })).toBeDisabled();
+    expect(screen.getByLabelText("其他补充")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "提交回答" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "跳过" })).toBeDisabled();
+
+    rerender(
+      <AgentQuestionCard
+        part={questionPart({
+          type: "multi_select",
+          question: "选择发布渠道",
+          allowCustom: true,
+          options: [
+            { id: "web", label: "站内" },
+            { id: "mail", label: "邮件" },
+          ],
+        })}
+        onAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("checkbox", { name: "站内" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "邮件" })).toBeDisabled();
+    expect(screen.getByLabelText("其他补充")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "提交回答" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "跳过" })).toBeDisabled();
+  });
+
   it("keeps an API error inline and allows retry", async () => {
     const user = userEvent.setup();
     const onAnswer = vi.fn();
@@ -333,6 +375,20 @@ describe("AgentQuestionCard", () => {
     );
     expect(screen.getByText("问题状态已失效，无法继续回答。")).toBeVisible();
     expect(screen.getByRole("radio", { name: "立即" })).toBeDisabled();
+  });
+
+  it("renders stale state when the invocation id property is absent", () => {
+    const part = questionPart();
+    const content = { ...part.content } as Record<string, unknown>;
+    delete content.invocationId;
+    const malformedPart = { ...part, content } as unknown as AgentToolPart;
+
+    render(<AgentQuestionCard part={malformedPart} onAnswer={vi.fn()} />);
+
+    expect(screen.getByText("问题状态已失效，无法继续回答。")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "立即" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "提交回答" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "跳过" })).toBeDisabled();
   });
 
   it("renders model strings as literal text", () => {

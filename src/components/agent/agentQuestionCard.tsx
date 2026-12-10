@@ -148,9 +148,12 @@ export function AgentQuestionCard({
 }) {
   const question = askQuestionInput(part.content.arguments);
   const result = askQuestionResult(part.content.result);
+  const invocationId = part.content.invocationId?.trim();
   const submission = useAgentStore(
     (state) =>
-      state.questionSubmissionsByInvocationId[part.content.invocationId],
+      invocationId
+        ? state.questionSubmissionsByInvocationId[invocationId]
+        : undefined,
   );
   const controlId = useId();
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
@@ -178,9 +181,7 @@ export function AgentQuestionCard({
 
   const currentQuestion = question;
   const hasTarget = Boolean(
-    onAnswer &&
-      part.runId?.trim().length &&
-      part.content.invocationId.trim().length,
+    onAnswer && part.runId?.trim().length && invocationId,
   );
   const isSubmitting = submission?.phase === "submitting";
   const isAccepted = submission?.phase === "accepted";
