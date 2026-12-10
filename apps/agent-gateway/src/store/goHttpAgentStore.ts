@@ -105,9 +105,10 @@ export class GoHttpAgentStore implements AgentStore {
   }
 
   async startToolInvocation(input: StartToolInvocationInput): Promise<void> {
+    const { stepId, ...request } = input;
     await this.command(
       "/internal/agent/tool-call/create",
-      input,
+      { ...request, parentStepId: stepId },
     );
   }
 

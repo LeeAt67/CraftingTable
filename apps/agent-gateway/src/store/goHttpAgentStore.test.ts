@@ -198,7 +198,7 @@ describe("GoHttpAgentStore", () => {
     expect(requestBody).toEqual({
       invocationId: "tool-fixed",
       runId: "run-1",
-      stepId: "step-1",
+      parentStepId: "step-1",
       providerCallId: "provider-call-1",
       toolName: "today_search",
       toolVersion: "1.0.0",
