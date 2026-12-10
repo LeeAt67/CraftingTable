@@ -22,12 +22,14 @@ function adapterWithStore() {
   }));
   const completeModelStep = vi.fn(async () => undefined);
   const startToolInvocation = vi.fn(async () => undefined);
+  const completeToolInvocation = vi.fn(async () => undefined);
   const adapter = new AgentStoreRunAdapter({
     run,
     store: {
       startModelStep,
       completeModelStep,
       startToolInvocation,
+      completeToolInvocation,
     } as unknown as AgentStore,
   });
   return {
@@ -35,6 +37,7 @@ function adapterWithStore() {
     startModelStep,
     completeModelStep,
     startToolInvocation,
+    completeToolInvocation,
   };
 }
 
@@ -107,6 +110,43 @@ describe("AgentStoreRunAdapter", () => {
       expect.objectContaining({
         invocationId: "tool-fixed",
         providerCallId: "provider-fixed",
+      }),
+    );
+  });
+
+  it("forwards the terminal tool status to the store", async () => {
+    const { adapter, completeToolInvocation } = adapterWithStore();
+
+    await adapter.finishToolInvocation({
+      invocationId: "tool-fixed",
+      runId: run.runId,
+      stepId: "runtime-step-0",
+      providerCallId: "provider-fixed",
+      toolName: "ask_question",
+      status: "cancelled",
+      error: {
+        code: "TOOL_CANCELLED",
+        kind: "tool",
+        message: "Tool ask_question was cancelled",
+        retryable: false,
+      },
+      isError: true,
+      truncated: false,
+      encodedBytes: 0,
+      durationMs: 4,
+      finishedAt: "2026-12-10T00:00:01.000Z",
+    });
+
+    expect(completeToolInvocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "cancelled",
+        result: {
+          type: "error",
+          error: {
+            code: "TOOL_CANCELLED",
+            message: "Tool ask_question was cancelled",
+          },
+        },
       }),
     );
   });

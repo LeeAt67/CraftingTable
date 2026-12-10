@@ -60,6 +60,104 @@ describe("reduceAgentEvent", () => {
     });
   });
 
+  it("projects a cancelled tool error as a denied tool part", () => {
+    const historyState = createAgentState([
+      {
+        id: "assistant-history",
+        role: "assistant",
+        metadata: {
+          runId: "run-1",
+          agentStatus: "streaming",
+        },
+        parts: [
+          {
+            type: "tool-ask_question",
+            toolCallId: "provider-call-question",
+            invocationId: "tool-question",
+            toolName: "ask_question",
+            toolVersion: "1.0.0",
+            state: "input-available",
+            input: { type: "text", question: "keep going?" },
+          },
+        ],
+      },
+    ]);
+
+    const state = reduceAgentEvent(historyState, {
+      ...baseEvent,
+      id: "event-tool-cancelled",
+      seq: 2,
+      type: "tool-error",
+      data: {
+        invocationId: "tool-question",
+        error: {
+          code: "TOOL_CANCELLED",
+          kind: "tool",
+          message: "Tool ask_question was cancelled",
+          retryable: false,
+        },
+        truncated: false,
+        encodedBytes: 0,
+      },
+    });
+
+    expect(state.toolsById["tool-question"]).toMatchObject({
+      status: "cancelled",
+    });
+    expect(state.messages[0].parts[0]).toMatchObject({
+      state: "output-denied",
+    });
+  });
+
+  it("keeps ordinary tool errors as failed", () => {
+    const historyState = createAgentState([
+      {
+        id: "assistant-history",
+        role: "assistant",
+        metadata: {
+          runId: "run-1",
+          agentStatus: "streaming",
+        },
+        parts: [
+          {
+            type: "tool-today_search",
+            toolCallId: "provider-call-search",
+            invocationId: "tool-search",
+            toolName: "today_search",
+            toolVersion: "1.0.0",
+            state: "input-available",
+            input: {},
+          },
+        ],
+      },
+    ]);
+
+    const state = reduceAgentEvent(historyState, {
+      ...baseEvent,
+      id: "event-tool-failed",
+      seq: 2,
+      type: "tool-error",
+      data: {
+        invocationId: "tool-search",
+        error: {
+          code: "TOOL_EXECUTION_FAILED",
+          kind: "tool",
+          message: "Tool today_search failed",
+          retryable: false,
+        },
+        truncated: false,
+        encodedBytes: 0,
+      },
+    });
+
+    expect(state.toolsById["tool-search"]).toMatchObject({
+      status: "failed",
+    });
+    expect(state.messages[0].parts[0]).toMatchObject({
+      state: "output-error",
+    });
+  });
+
   it("aggregates text deltas and completes the active assistant message", () => {
     const start: AgentEvent = {
       ...baseEvent,

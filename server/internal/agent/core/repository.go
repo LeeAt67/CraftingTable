@@ -113,6 +113,7 @@ type BeginAgentToolCallRecord struct {
 type CompleteAgentToolCallRecord struct {
 	RunID        string
 	StepID       string
+	Status       string
 	Result       ToolResult
 	EncodedBytes int
 }

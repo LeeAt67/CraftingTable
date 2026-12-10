@@ -39,8 +39,9 @@ function toolPartStatusFromState(
     case "output-available":
       return "complete";
     case "output-error":
-    case "output-denied":
       return "failed";
+    case "output-denied":
+      return "cancelled";
     case "unknown":
       return "interrupted";
     default:

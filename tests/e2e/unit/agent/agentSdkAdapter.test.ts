@@ -258,4 +258,71 @@ describe("agentSdkAdapter", () => {
       content: { invocationId: "persisted-invocation-1" },
     });
   });
+
+  it("projects a cancelled question invocation as cancelled", () => {
+    const detail = {
+      session: {
+        id: "session-1",
+        title: "问题取消",
+        createdAt: "2026-12-10T00:00:00.000Z",
+        updatedAt: "2026-12-10T00:00:01.000Z",
+      },
+      messages: [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "cancelled",
+          activeRunId: "run-1",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      messageParts: [],
+      toolInvocations: [
+        {
+          id: "tool-cancelled-1",
+          runId: "run-1",
+          stepId: "step-tool-1",
+          assistantMessageId: "assistant-1",
+          providerCallId: "provider-call-cancelled",
+          toolName: "ask_question",
+          toolVersion: "1.0.0",
+          arguments: {
+            type: "text",
+            question: "还要继续吗？",
+          },
+          result: {
+            content: [],
+            isError: true,
+            error: {
+              code: "TOOL_CANCELLED",
+              kind: "tool",
+              message: "Tool ask_question was cancelled",
+              retryable: false,
+            },
+            truncated: false,
+            encodedBytes: 0,
+          },
+          status: "cancelled",
+          isError: true,
+          truncated: false,
+          encodedBytes: 0,
+          errorCode: "TOOL_CANCELLED",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:01.000Z",
+        },
+      ],
+      activeRun: null,
+      nextMessageCursor: null,
+    } satisfies AgentSessionDetail;
+
+    const uiMessages = agentSessionDetailToUiMessages(detail);
+    const projected = projectAgentUiMessages("session-1", uiMessages);
+    expect(projected.parts[0]).toMatchObject({
+      type: "tool",
+      status: "cancelled",
+    });
+  });
 });

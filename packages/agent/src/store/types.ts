@@ -70,6 +70,7 @@ export type CompleteToolInvocationInput = {
   stepId: string;
   providerCallId: string;
   toolName: string;
+  status?: Exclude<ToolInvocationRecord["status"], "running">;
   result: AgentToolResult;
   encodedBytes: number;
   durationMs?: number;

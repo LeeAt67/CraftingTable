@@ -61,6 +61,7 @@ type gatewaySessionDetail struct {
 		ID           string `json:"id"`
 		SkillName    string `json:"skillName"`
 		SkillVersion string `json:"skillVersion"`
+		Status       string `json:"status"`
 	} `json:"toolInvocations"`
 }
 
@@ -530,5 +531,155 @@ func TestInternalGatewayPersistsRunPartsToolAndSession(t *testing.T) {
 	if invocation.SkillName != "today" || invocation.SkillVersion != "1.0.0" {
 		t.Fatalf("tool skill audit = %q/%q, want today/1.0.0",
 			invocation.SkillName, invocation.SkillVersion)
+	}
+}
+
+func TestInternalGatewayPersistsRequestedToolStatus(t *testing.T) {
+	fixture := newGatewayFixture(t)
+	session := fixture.createSession("session-tool-status")
+
+	var created gatewayResponse[gatewayCreateRunResult]
+	status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId":       session.ID,
+			"clientRequestId": "request-tool-status",
+			"userMessage": map[string]any{
+				"id":   "user-message-tool-status",
+				"text": "ask a question",
+			},
+		},
+		&created,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("create run status = %d, want 200", status)
+	}
+	result := created.Data
+
+	createTool := func(t *testing.T, providerCallID string) string {
+		t.Helper()
+		var createdTool gatewayResponse[struct {
+			StepID string `json:"stepId"`
+		}]
+		status := fixture.request(
+			http.MethodPost,
+			"/internal/agent/tool-call/create",
+			internalGatewayTestToken,
+			map[string]any{
+				"invocationId":   "tool-" + providerCallID,
+				"runId":          result.RunID,
+				"parentStepId":   result.InitialModelStepID,
+				"providerCallId": providerCallID,
+				"toolName":       "ask_question",
+				"toolVersion":    "1.0.0",
+				"skillName":      "agent",
+				"skillVersion":   "1.0.0",
+				"arguments":      map[string]any{"question": "继续吗？"},
+			},
+			&createdTool,
+		)
+		if status != http.StatusOK {
+			t.Fatalf("create tool status = %d, want 200", status)
+		}
+		return createdTool.Data.StepID
+	}
+
+	completeTool := func(
+		t *testing.T,
+		request map[string]any,
+	) int {
+		t.Helper()
+		return fixture.request(
+			http.MethodPost,
+			"/internal/agent/tool-call/complete",
+			internalGatewayTestToken,
+			request,
+			nil,
+		)
+	}
+
+	cancelledStep := createTool(t, "provider-call-cancelled")
+	status = completeTool(t, map[string]any{
+		"runId":        result.RunID,
+		"stepId":       cancelledStep,
+		"status":       "cancelled",
+		"encodedBytes": 15,
+		"result": map[string]any{
+			"type": "error",
+			"error": map[string]any{
+				"code":    "TOOL_CANCELLED",
+				"message": "cancelled",
+			},
+		},
+	})
+	if status != http.StatusNoContent {
+		t.Fatalf("complete cancelled tool status = %d, want 204", status)
+	}
+
+	fallbackStep := createTool(t, "provider-call-fallback")
+	status = completeTool(t, map[string]any{
+		"runId":        result.RunID,
+		"stepId":       fallbackStep,
+		"encodedBytes": 18,
+		"result": map[string]any{
+			"type": "error",
+			"error": map[string]any{
+				"code":    "TOOL_EXECUTION_FAILED",
+				"message": "failed",
+			},
+		},
+	})
+	if status != http.StatusNoContent {
+		t.Fatalf("complete fallback tool status = %d, want 204", status)
+	}
+
+	invalidStep := createTool(t, "provider-call-invalid")
+	var rejected gatewayErrorResponse
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/tool-call/complete",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId":        result.RunID,
+			"stepId":       invalidStep,
+			"status":       "running",
+			"encodedBytes": 2,
+			"result": map[string]any{
+				"type":   "result",
+				"output": map[string]any{},
+			},
+		},
+		&rejected,
+	)
+	if status != http.StatusBadRequest ||
+		rejected.Error.Code != "VALIDATION_ERROR" {
+		t.Fatalf("invalid tool status = %d code=%q",
+			status, rejected.Error.Code)
+	}
+
+	var detail gatewayResponse[gatewaySessionDetail]
+	status = fixture.request(
+		http.MethodGet,
+		"/internal/agent/session/get?sessionId="+session.ID,
+		internalGatewayTestToken,
+		nil,
+		&detail,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("get session status = %d, want 200", status)
+	}
+	statuses := map[string]string{}
+	for _, invocation := range detail.Data.ToolInvocations {
+		statuses[invocation.ID] = invocation.Status
+	}
+	if statuses["tool-provider-call-cancelled"] != "cancelled" {
+		t.Fatalf("cancelled invocation status = %q",
+			statuses["tool-provider-call-cancelled"])
+	}
+	if statuses["tool-provider-call-fallback"] != "failed" {
+		t.Fatalf("fallback invocation status = %q",
+			statuses["tool-provider-call-fallback"])
 	}
 }

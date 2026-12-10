@@ -302,6 +302,157 @@ func TestCompleteAgentToolCallPersistsResultAndTerminalStepAtomically(t *testing
 	}
 }
 
+func TestCompleteAgentToolCallPersistsRequestedTerminalStatus(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "complete-tool-status.sqlite")
+	db, err := testkit.OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	execution := createPersistenceTestRun(t, db, "complete-tool-status")
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+
+	stepStatus := func(stepID string) string {
+		var status string
+		if err := raw.QueryRowContext(
+			ctx,
+			`SELECT status FROM agent_steps WHERE id = ?`,
+			stepID,
+		).Scan(&status); err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+
+	cancelledStep, err := db.CreateAgentToolCall(ctx, testkit.BeginAgentToolCallRecord{
+		RunID:          execution.Run.ID,
+		ParentStepID:   execution.ModelStepID,
+		ProviderCallID: "provider-call-status-cancelled",
+		ToolName:       "ask_question",
+		ToolVersion:    "1.0.0",
+		Arguments:      json.RawMessage(`{"question":"keep going?"}`),
+		ArgumentsHash:  "hash-status-cancelled",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelledResult := testkit.ToolResult{
+		IsError: true,
+		Error: &testkit.ToolError{
+			Code:    "TOOL_CANCELLED",
+			Kind:    "tool",
+			Message: "cancelled",
+		},
+	}
+	if err := db.CompleteAgentToolCall(
+		ctx,
+		testkit.CompleteAgentToolCallRecord{
+			RunID:  execution.Run.ID,
+			StepID: cancelledStep.ID,
+			Status: "cancelled",
+			Result: cancelledResult,
+		},
+	); err != nil {
+		t.Fatalf("CompleteAgentToolCall(cancelled) error = %v", err)
+	}
+	if stored := stepStatus(cancelledStep.ID); stored != "cancelled" {
+		t.Fatalf("cancelled tool step status = %q, want cancelled", stored)
+	}
+
+	fallbackStep, err := db.CreateAgentToolCall(ctx, testkit.BeginAgentToolCallRecord{
+		RunID:          execution.Run.ID,
+		ParentStepID:   execution.ModelStepID,
+		ProviderCallID: "provider-call-status-fallback",
+		ToolName:       "today_search",
+		ToolVersion:    "1.0.0",
+		Arguments:      json.RawMessage(`{}`),
+		ArgumentsHash:  "hash-status-fallback",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteAgentToolCall(
+		ctx,
+		testkit.CompleteAgentToolCallRecord{
+			RunID:  execution.Run.ID,
+			StepID: fallbackStep.ID,
+			Result: testkit.ToolResult{
+				IsError: true,
+				Error: &testkit.ToolError{
+					Code:    "TOOL_EXECUTION_FAILED",
+					Kind:    "tool",
+					Message: "failed",
+				},
+			},
+		},
+	); err != nil {
+		t.Fatalf("CompleteAgentToolCall(fallback) error = %v", err)
+	}
+	if stored := stepStatus(fallbackStep.ID); stored != "failed" {
+		t.Fatalf("fallback tool step status = %q, want failed", stored)
+	}
+
+	completedStep, err := db.CreateAgentToolCall(ctx, testkit.BeginAgentToolCallRecord{
+		RunID:          execution.Run.ID,
+		ParentStepID:   execution.ModelStepID,
+		ProviderCallID: "provider-call-status-completed",
+		ToolName:       "today_search",
+		ToolVersion:    "1.0.0",
+		Arguments:      json.RawMessage(`{}`),
+		ArgumentsHash:  "hash-status-completed",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteAgentToolCall(
+		ctx,
+		testkit.CompleteAgentToolCallRecord{
+			RunID:  execution.Run.ID,
+			StepID: completedStep.ID,
+			Status: "completed",
+			Result: testkit.ToolResult{},
+		},
+	); err != nil {
+		t.Fatalf("CompleteAgentToolCall(completed) error = %v", err)
+	}
+	if stored := stepStatus(completedStep.ID); stored != "completed" {
+		t.Fatalf("completed tool step status = %q, want completed", stored)
+	}
+
+	invalidStep, err := db.CreateAgentToolCall(ctx, testkit.BeginAgentToolCallRecord{
+		RunID:          execution.Run.ID,
+		ParentStepID:   execution.ModelStepID,
+		ProviderCallID: "provider-call-status-invalid",
+		ToolName:       "today_search",
+		ToolVersion:    "1.0.0",
+		Arguments:      json.RawMessage(`{}`),
+		ArgumentsHash:  "hash-status-invalid",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteAgentToolCall(
+		ctx,
+		testkit.CompleteAgentToolCallRecord{
+			RunID:  execution.Run.ID,
+			StepID: invalidStep.ID,
+			Status: "running",
+			Result: testkit.ToolResult{},
+		},
+	); err == nil {
+		t.Fatal("non-terminal tool status was accepted")
+	}
+	if stored := stepStatus(invalidStep.ID); stored != "running" {
+		t.Fatalf("invalid tool step status = %q, want running", stored)
+	}
+}
+
 func TestFinalizeAndRecoveryCloseAllRunningToolSteps(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "close-tool-steps.sqlite")

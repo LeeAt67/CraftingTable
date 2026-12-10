@@ -158,7 +158,7 @@ test("stops the run while a question is waiting", async ({ page }) => {
   await expect(
     page
       .getByRole("region", { name: "问题不可用" })
-      .getByText(/问题(执行失败|已中断|已取消)，无法继续回答。/),
+      .getByText("问题已取消，无法继续回答。", { exact: true }),
   ).toBeVisible();
   await expect(list.getByText("· 生成中")).toHaveCount(0);
   await expect(list.getByRole("button", { name: "提交回答" })).toHaveCount(0);

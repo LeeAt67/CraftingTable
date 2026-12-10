@@ -198,14 +198,16 @@ func (s *SQLiteStore) CompleteAgentToolCall(
 	if err != nil {
 		return fmt.Errorf("encode tool result: %w", err)
 	}
+	if !validToolTerminalStatus(input.Status) {
+		return fmt.Errorf("invalid tool terminal status %q", input.Status)
+	}
 	encodedBytes := input.EncodedBytes
 	if encodedBytes <= 0 {
 		encodedBytes = len(resultJSON)
 	}
-	status := "completed"
+	status := toolTerminalStatus(input.Status, input.Result.IsError)
 	errorCode := ""
 	if input.Result.IsError {
-		status = "failed"
 		if input.Result.Error != nil {
 			errorCode = input.Result.Error.Code
 		}
@@ -258,6 +260,27 @@ func (s *SQLiteStore) CompleteAgentToolCall(
 		}
 		return nil
 	})
+}
+
+// validToolTerminalStatus allows an omitted status for older callers.
+func validToolTerminalStatus(requested string) bool {
+	switch requested {
+	case "", "completed", "failed", "cancelled", "interrupted":
+		return true
+	}
+	return false
+}
+
+// toolTerminalStatus prefers the requested terminal status and falls back to
+// the result-derived status used by callers that omit it.
+func toolTerminalStatus(requested string, isError bool) string {
+	if requested != "" {
+		return requested
+	}
+	if isError {
+		return "failed"
+	}
+	return "completed"
 }
 
 func listToolInvocations(

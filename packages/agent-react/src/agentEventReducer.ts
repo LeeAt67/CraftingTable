@@ -317,6 +317,20 @@ function finishRun(
   return state;
 }
 
+function toolTerminalStatus(
+  data: Record<string, unknown>,
+  isError: boolean,
+): AgentToolInvocationView["status"] {
+  if (!isError) {
+    return "completed";
+  }
+  const error = data.error;
+  return error && typeof error === "object" &&
+    (error as { code?: unknown }).code === "TOOL_CANCELLED"
+    ? "cancelled"
+    : "failed";
+}
+
 function applyToolResult(
   state: MutableState,
   event: AgentEvent,
@@ -347,7 +361,7 @@ function applyToolResult(
   }
   invocation = {
     ...invocation,
-    status: isError ? "failed" : "completed",
+    status: toolTerminalStatus(data, isError),
     ...(isError
       ? { error: data.error as AgentError }
       : { result: data.result }),
@@ -360,6 +374,7 @@ function applyToolResult(
   const located = findToolPart(state, invocation.providerCallId);
   const message = located?.message ?? activeAssistant(state, event);
   const currentPart = located?.part;
+  const cancelled = invocation.status === "cancelled";
   const part: CraftingTableToolUIPart = {
     ...(currentPart ?? {
       type: `tool-${invocation.toolName}` as const,
@@ -368,7 +383,11 @@ function applyToolResult(
     invocationId,
     toolName: invocation.toolName,
     toolVersion: invocation.toolVersion,
-    state: isError ? "output-error" : "output-available",
+    state: cancelled
+      ? "output-denied"
+      : isError
+        ? "output-error"
+        : "output-available",
     input: currentPart?.input ?? invocation.arguments,
     ...(isError
       ? { errorText: invocation.error?.message }

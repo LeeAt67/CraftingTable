@@ -290,4 +290,40 @@ describe("GoHttpAgentStore", () => {
     expect(completeBodies).toHaveLength(2);
     expect(completeBodies[1]).toMatchObject({ stepId: "model-step-1" });
   });
+
+  it("sends the terminal tool status in the completion body", async () => {
+    const completeBodies: unknown[] = [];
+    const baseURL = await startServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) {
+        chunks.push(Buffer.from(chunk));
+      }
+      if (request.url === "/internal/agent/tool-call/complete") {
+        completeBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        response.statusCode = 204;
+        response.end();
+        return;
+      }
+      response.statusCode = 404;
+      response.end();
+    });
+    const store = new GoHttpAgentStore({ baseURL, token: "test-token" });
+
+    await store.completeToolInvocation({
+      runId: "run-1",
+      stepId: "tool-step-1",
+      providerCallId: "provider-call-1",
+      toolName: "ask_question",
+      status: "cancelled",
+      result: {
+        type: "error",
+        error: { code: "TOOL_CANCELLED", message: "cancelled" },
+      },
+      encodedBytes: 9,
+    });
+
+    expect(completeBodies).toEqual([
+      expect.objectContaining({ status: "cancelled" }),
+    ]);
+  });
 });

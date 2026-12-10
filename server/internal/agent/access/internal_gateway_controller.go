@@ -640,6 +640,7 @@ type internalAgentToolResult struct {
 type internalCompleteToolCallRequest struct {
 	RunID        string                  `json:"runId"`
 	StepID       string                  `json:"stepId"`
+	Status       string                  `json:"status"`
 	Result       internalAgentToolResult `json:"result"`
 	EncodedBytes int                     `json:"encodedBytes"`
 }
@@ -651,7 +652,8 @@ func (c *InternalGatewayController) completeToolCall(
 	var request internalCompleteToolCallRequest
 	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
 		!validAgentIdentifier(request.RunID) ||
-		!validAgentIdentifier(request.StepID) {
+		!validAgentIdentifier(request.StepID) ||
+		!validTerminalToolStatus(request.Status) {
 		failValidation(w, r, "工具结果参数无效")
 		return
 	}
@@ -688,6 +690,7 @@ func (c *InternalGatewayController) completeToolCall(
 		core.CompleteAgentToolCallRecord{
 			RunID:        request.RunID,
 			StepID:       request.StepID,
+			Status:       request.Status,
 			Result:       result,
 			EncodedBytes: request.EncodedBytes,
 		},

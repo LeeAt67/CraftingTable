@@ -135,6 +135,7 @@ export class AgentStoreRunAdapter implements AgentRunStore {
         this.#stepIds.get(input.stepId) ?? this.#run.initialModelStepId,
       providerCallId: input.providerCallId,
       toolName: input.toolName,
+      status: input.status,
       result: input.error
         ? {
             type: "error",
