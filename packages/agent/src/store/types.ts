@@ -54,6 +54,7 @@ export type CompleteModelStepInput = {
 };
 
 export type StartToolInvocationInput = {
+  invocationId: string;
   runId: string;
   stepId: string;
   providerCallId: string;

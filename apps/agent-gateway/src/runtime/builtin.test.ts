@@ -21,14 +21,21 @@ function adapterWithStore() {
     stepNumber: 1,
   }));
   const completeModelStep = vi.fn(async () => undefined);
+  const startToolInvocation = vi.fn(async () => undefined);
   const adapter = new AgentStoreRunAdapter({
     run,
     store: {
       startModelStep,
       completeModelStep,
+      startToolInvocation,
     } as unknown as AgentStore,
   });
-  return { adapter, startModelStep, completeModelStep };
+  return {
+    adapter,
+    startModelStep,
+    completeModelStep,
+    startToolInvocation,
+  };
 }
 
 describe("AgentStoreRunAdapter", () => {
@@ -79,5 +86,28 @@ describe("AgentStoreRunAdapter", () => {
       stepNumber: 1,
       provider: "craftingtable",
     });
+  });
+
+  it("persists the Core tool invocation ID unchanged", async () => {
+    const { adapter, startToolInvocation } = adapterWithStore();
+
+    await adapter.startToolInvocation({
+      invocationId: "tool-fixed",
+      runId: run.runId,
+      stepId: "runtime-step-0",
+      providerCallId: "provider-fixed",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      skillName: "today",
+      skillVersion: "1.0.0",
+      arguments: { query: "today" },
+    });
+
+    expect(startToolInvocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invocationId: "tool-fixed",
+        providerCallId: "provider-fixed",
+      }),
+    );
   });
 });

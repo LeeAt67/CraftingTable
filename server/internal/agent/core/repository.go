@@ -98,6 +98,7 @@ type CompleteAgentModelStepRecord struct {
 }
 
 type BeginAgentToolCallRecord struct {
+	InvocationID   string
 	RunID          string
 	ParentStepID   string
 	ProviderCallID string

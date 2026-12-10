@@ -576,6 +576,7 @@ func (c *InternalGatewayController) completeModelStep(
 }
 
 type internalCreateToolCallRequest struct {
+	InvocationID   string          `json:"invocationId"`
 	RunID          string          `json:"runId"`
 	ParentStepID   string          `json:"parentStepId"`
 	ProviderCallID string          `json:"providerCallId"`
@@ -592,6 +593,7 @@ func (c *InternalGatewayController) createToolCall(
 ) {
 	var request internalCreateToolCallRequest
 	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
+		!validAgentIdentifier(request.InvocationID) ||
 		!validAgentIdentifier(request.RunID) ||
 		!validAgentIdentifier(request.ParentStepID) ||
 		!validAgentIdentifier(request.ProviderCallID) ||
@@ -605,6 +607,7 @@ func (c *InternalGatewayController) createToolCall(
 	step, err := c.repository.CreateAgentToolCall(
 		r.Context(),
 		core.BeginAgentToolCallRecord{
+			InvocationID:   request.InvocationID,
 			RunID:          request.RunID,
 			ParentStepID:   request.ParentStepID,
 			ProviderCallID: request.ProviderCallID,

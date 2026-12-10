@@ -128,6 +128,7 @@ func TestCreateAgentToolCallPersistsStepAndInvocationAtomically(t *testing.T) {
 		t.Fatal("RunExecution.ModelStepID is empty")
 	}
 	input := testkit.BeginAgentToolCallRecord{
+		InvocationID:   "tool-invocation-fixed",
 		RunID:          execution.Run.ID,
 		ParentStepID:   execution.ModelStepID,
 		ProviderCallID: "provider-call-1",
@@ -152,6 +153,7 @@ func TestCreateAgentToolCallPersistsStepAndInvocationAtomically(t *testing.T) {
 	var (
 		kind           string
 		parentStepID   string
+		invocationID   string
 		invocationStep string
 		toolName       string
 	)
@@ -167,15 +169,30 @@ func TestCreateAgentToolCallPersistsStepAndInvocationAtomically(t *testing.T) {
 	}
 	if err := raw.QueryRowContext(
 		ctx,
-		`SELECT step_id, tool_name FROM agent_tool_invocations
+		`SELECT id, step_id, tool_name FROM agent_tool_invocations
 		 WHERE run_id = ? AND provider_call_id = ?`,
 		execution.Run.ID,
 		input.ProviderCallID,
-	).Scan(&invocationStep, &toolName); err != nil {
+	).Scan(&invocationID, &invocationStep, &toolName); err != nil {
 		t.Fatal(err)
 	}
-	if invocationStep != step.ID || toolName != "today_search" {
-		t.Fatalf("invocation step=%q tool=%q", invocationStep, toolName)
+	if invocationID != input.InvocationID ||
+		invocationStep != step.ID ||
+		toolName != "today_search" {
+		t.Fatalf("invocation id=%q step=%q tool=%q",
+			invocationID, invocationStep, toolName)
+	}
+	detail, err := db.GetAgentSession(ctx, execution.Run.SessionID)
+	if err != nil {
+		t.Fatalf("get session detail: %v", err)
+	}
+	if len(detail.ToolInvocations) != 1 {
+		t.Fatalf("session tool invocations = %d, want 1",
+			len(detail.ToolInvocations))
+	}
+	if detail.ToolInvocations[0].ID != input.InvocationID {
+		t.Fatalf("session invocation id = %q, want %q",
+			detail.ToolInvocations[0].ID, input.InvocationID)
 	}
 
 	_, err = db.CreateAgentToolCall(ctx, input)

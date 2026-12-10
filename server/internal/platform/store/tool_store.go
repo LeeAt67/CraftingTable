@@ -126,9 +126,13 @@ func (s *SQLiteStore) CreateAgentToolCall(
 		if err != nil {
 			return fmt.Errorf("create tool step id: %w", err)
 		}
-		invocationID, err := newID()
-		if err != nil {
-			return fmt.Errorf("create tool invocation id: %w", err)
+		invocationID := strings.TrimSpace(input.InvocationID)
+		if invocationID == "" {
+			var err error
+			invocationID, err = newID()
+			if err != nil {
+				return fmt.Errorf("create tool invocation id: %w", err)
+			}
 		}
 		argumentsHash := strings.TrimSpace(input.ArgumentsHash)
 		if argumentsHash == "" {

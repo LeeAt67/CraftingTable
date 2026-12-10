@@ -58,6 +58,7 @@ type gatewaySessionDetail struct {
 	} `json:"messages"`
 	MessageParts    []gatewayPart `json:"messageParts"`
 	ToolInvocations []struct {
+		ID           string `json:"id"`
 		SkillName    string `json:"skillName"`
 		SkillVersion string `json:"skillVersion"`
 	} `json:"toolInvocations"`
@@ -409,6 +410,7 @@ func TestInternalGatewayPersistsRunPartsToolAndSession(t *testing.T) {
 		"/internal/agent/tool-call/create",
 		internalGatewayTestToken,
 		map[string]any{
+			"invocationId":   "tool-invocation-fixed",
 			"runId":          result.RunID,
 			"parentStepId":   result.InitialModelStepID,
 			"providerCallId": "provider-call-1",
@@ -425,6 +427,30 @@ func TestInternalGatewayPersistsRunPartsToolAndSession(t *testing.T) {
 	}
 	if createdTool.Data.StepID == "" {
 		t.Fatalf("tool step id is empty")
+	}
+
+	var rejected gatewayErrorResponse
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/tool-call/create",
+		internalGatewayTestToken,
+		map[string]any{
+			"invocationId":   " ",
+			"runId":          result.RunID,
+			"parentStepId":   result.InitialModelStepID,
+			"providerCallId": "provider-call-empty-invocation",
+			"toolName":       "today_search",
+			"toolVersion":    "1.0.0",
+			"skillName":      "today",
+			"skillVersion":   "1.0.0",
+			"arguments":      map[string]any{"query": "today"},
+		},
+		&rejected,
+	)
+	if status != http.StatusBadRequest ||
+		rejected.Error.Code != "VALIDATION_ERROR" {
+		t.Fatalf("empty invocation id status=%d code=%q",
+			status, rejected.Error.Code)
 	}
 
 	status = fixture.request(
@@ -498,6 +524,9 @@ func TestInternalGatewayPersistsRunPartsToolAndSession(t *testing.T) {
 		t.Fatalf("tool invocation count = %d, want 1", len(detail.Data.ToolInvocations))
 	}
 	invocation := detail.Data.ToolInvocations[0]
+	if invocation.ID != "tool-invocation-fixed" {
+		t.Fatalf("invocation id = %q", invocation.ID)
+	}
 	if invocation.SkillName != "today" || invocation.SkillVersion != "1.0.0" {
 		t.Fatalf("tool skill audit = %q/%q, want today/1.0.0",
 			invocation.SkillName, invocation.SkillVersion)

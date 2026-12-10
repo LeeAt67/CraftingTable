@@ -168,4 +168,43 @@ describe("GoHttpAgentStore", () => {
       assistantMessageId: "assistant-1",
     });
   });
+
+  it("forwards the Core tool invocation ID unchanged", async () => {
+    let requestUrl = "";
+    let requestBody: unknown;
+    const baseURL = await startServer(async (request, response) => {
+      requestUrl = request.url ?? "";
+      for await (const chunk of request) {
+        requestBody = JSON.parse(String(chunk));
+      }
+      response.statusCode = 204;
+      response.end();
+    });
+    const store = new GoHttpAgentStore({ baseURL, token: "test-token" });
+
+    await store.startToolInvocation({
+      invocationId: "tool-fixed",
+      runId: "run-1",
+      stepId: "step-1",
+      providerCallId: "provider-call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      skillName: "today",
+      skillVersion: "1.0.0",
+      arguments: { query: "today" },
+    });
+
+    expect(requestUrl).toBe("/internal/agent/tool-call/create");
+    expect(requestBody).toEqual({
+      invocationId: "tool-fixed",
+      runId: "run-1",
+      stepId: "step-1",
+      providerCallId: "provider-call-1",
+      toolName: "today_search",
+      toolVersion: "1.0.0",
+      skillName: "today",
+      skillVersion: "1.0.0",
+      arguments: { query: "today" },
+    });
+  });
 });

@@ -111,6 +111,7 @@ export class AgentStoreRunAdapter implements AgentRunStore {
     input: StartAgentToolInvocationRecord,
   ): Promise<void> {
     await this.#store.startToolInvocation({
+      invocationId: input.invocationId,
       runId: input.runId,
       stepId:
         this.#stepIds.get(input.stepId) ?? this.#run.initialModelStepId,
