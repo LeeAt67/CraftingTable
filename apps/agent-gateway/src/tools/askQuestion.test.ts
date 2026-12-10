@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toModelToolDefinition } from "@craftingtable/agent-core";
 import {
   ToolRegistry,
   executeTool,
@@ -8,6 +9,58 @@ import { answerQuestionRequestSchema } from "../questions/schema";
 import { createAskQuestionTool } from "./askQuestion";
 
 describe("ask_question tool", () => {
+  it("exposes every question variant to the model", () => {
+    const modelTool = toModelToolDefinition(
+      createAskQuestionTool(new QuestionBroker()),
+    );
+
+    expect(modelTool.inputSchema).toEqual({
+      anyOf: expect.arrayContaining([
+        expect.objectContaining({
+          properties: expect.objectContaining({
+            question: { type: "string" },
+            allowCustom: { type: "boolean" },
+            type: { const: "text" },
+          }),
+        }),
+        expect.objectContaining({
+          properties: expect.objectContaining({
+            question: { type: "string" },
+            allowCustom: { type: "boolean" },
+            type: { const: "single_select" },
+            options: {
+              type: "array",
+              items: expect.objectContaining({
+                properties: expect.objectContaining({
+                  id: { type: "string" },
+                  label: { type: "string" },
+                  description: { type: "string" },
+                }),
+              }),
+            },
+          }),
+        }),
+        expect.objectContaining({
+          properties: expect.objectContaining({
+            question: { type: "string" },
+            allowCustom: { type: "boolean" },
+            type: { const: "multi_select" },
+            options: {
+              type: "array",
+              items: expect.objectContaining({
+                properties: expect.objectContaining({
+                  id: { type: "string" },
+                  label: { type: "string" },
+                  description: { type: "string" },
+                }),
+              }),
+            },
+          }),
+        }),
+      ]),
+    });
+  });
+
   it("blocks until the broker resolves the question", async () => {
     const broker = new QuestionBroker();
     const tool = createAskQuestionTool(broker);

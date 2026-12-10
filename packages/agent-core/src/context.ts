@@ -80,6 +80,7 @@ function zodToJsonSchema(schema: unknown): Record<string, unknown> {
       return definition.schema === undefined
         ? {}
         : zodToJsonSchema(definition.schema);
+    case "ZodDiscriminatedUnion":
     case "ZodUnion":
       return {
         anyOf: (definition.options ?? []).map(zodToJsonSchema),
