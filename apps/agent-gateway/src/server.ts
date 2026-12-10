@@ -6,7 +6,11 @@ import type {
   AgentRunInput,
 } from "@craftingtable/agent-core";
 import type { ModelMessage } from "@craftingtable/agent-model";
-import { QuestionBroker } from "./questions/broker";
+import {
+  QuestionBroker,
+  QuestionBrokerError,
+} from "./questions/broker";
+import { answerQuestionRequestSchema } from "./questions/schema";
 import { RunManager } from "./runs/manager";
 import {
   AgentStoreRunAdapter,
@@ -118,6 +122,41 @@ export function createGatewayServer(options: GatewayServerOptions) {
           response.end();
         });
         response.once("close", cleanup);
+        return;
+      }
+      if (
+        request.method === "POST" &&
+        url.pathname === "/api/agent/question/answer"
+      ) {
+        const body = await readJson<unknown>(request);
+        const parsed = answerQuestionRequestSchema.safeParse(body);
+        if (!parsed.success) {
+          writeError(response, 400, "VALIDATION_ERROR", "回答参数无效");
+          return;
+        }
+        const activeRun = manager.get(parsed.data.runId);
+        if (
+          !activeRun ||
+          activeRun.sessionId !== parsed.data.sessionId
+        ) {
+          writeError(
+            response,
+            409,
+            "AGENT_RUN_NOT_ACTIVE",
+            "运行不存在或已结束",
+          );
+          return;
+        }
+        try {
+          const accepted = questionBroker.submit(parsed.data);
+          writeJson(response, 200, { data: accepted });
+        } catch (error) {
+          if (error instanceof QuestionBrokerError) {
+            writeError(response, error.status, error.code, error.message);
+            return;
+          }
+          throw error;
+        }
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/agent/chat") {
@@ -290,6 +329,8 @@ export function createGatewayServer(options: GatewayServerOptions) {
                   error,
                 },
               );
+            } finally {
+              questionBroker.clearRun(run.runId);
             }
           },
         });

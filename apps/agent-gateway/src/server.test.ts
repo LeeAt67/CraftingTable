@@ -10,6 +10,7 @@ import type { AgentEvent } from "@craftingtable/agent-protocol";
 import { ToolRegistry } from "@craftingtable/agent-tools";
 import { createGatewayServer } from "./server";
 import { MemoryAgentStore } from "./store/memoryAgentStore";
+import { createAskQuestionTool } from "./tools/askQuestion";
 
 const servers: Array<{ close: (callback: (error?: Error) => void) => void }> = [];
 
@@ -234,6 +235,109 @@ function builtinModel(text: string): ModelPort {
       yield { type: "finish", finishReason: "stop" };
     },
   };
+}
+
+function askQuestionModel(held: Promise<void>): ModelPort {
+  return {
+    provider: "test",
+    modelId: "ask-held",
+    async *stream(request) {
+      const hasToolResult = request.messages.some(
+        (message) => message.role === "tool",
+      );
+      if (!hasToolResult) {
+        yield {
+          type: "tool-call",
+          providerCallId: "provider-ask-1",
+          toolName: "ask_question",
+          arguments: {
+            question: "选择发布时间",
+            type: "single_select",
+            options: [
+              { id: "now", label: "立即" },
+              { id: "later", label: "稍后" },
+            ],
+          },
+        };
+        yield { type: "finish", finishReason: "tool_calls" };
+        return;
+      }
+      await held;
+      yield { type: "text-delta", text: "已收到选择" };
+      yield { type: "finish", finishReason: "stop" };
+    },
+  };
+}
+
+async function startQuestionGateway(
+  model: ModelPort,
+  store: MemoryAgentStore,
+) {
+  return startBuiltinFactoryGateway(
+    ({ runStore, questionBroker }) =>
+      createAgentCore({
+        model,
+        tools: new ToolRegistry([createAskQuestionTool(questionBroker)]),
+        store: runStore,
+      }),
+    store,
+  );
+}
+
+class SseEventReader {
+  readonly #reader: ReadableStreamDefaultReader<Uint8Array>;
+  readonly #decoder = new TextDecoder();
+  #buffer = "";
+
+  constructor(body: ReadableStream<Uint8Array> | null) {
+    if (!body) {
+      throw new Error("SSE response body is unavailable");
+    }
+    this.#reader = body.getReader();
+  }
+
+  async readUntil(type: AgentEvent["type"]): Promise<AgentEvent[]> {
+    const events: AgentEvent[] = [];
+    while (true) {
+      const event = await this.#nextEvent();
+      events.push(event);
+      if (event.type === type) {
+        return events;
+      }
+    }
+  }
+
+  async #nextEvent(): Promise<AgentEvent> {
+    while (true) {
+      const boundary = this.#buffer.match(/\r?\n\r?\n/);
+      if (boundary?.index !== undefined) {
+        const block = this.#buffer.slice(0, boundary.index);
+        this.#buffer = this.#buffer.slice(boundary.index + boundary[0].length);
+        const data = block
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith("data: "))
+          .map((line) => line.slice(6))
+          .join("\n");
+        if (data) {
+          return JSON.parse(data) as AgentEvent;
+        }
+        continue;
+      }
+      const { done, value } = await this.#reader.read();
+      if (done) {
+        throw new Error("SSE stream ended before the expected event");
+      }
+      this.#buffer += this.#decoder.decode(value, { stream: true });
+    }
+  }
+}
+
+function toolInvocationId(events: readonly AgentEvent[]): string {
+  const event = events.find((candidate) => candidate.type === "tool-start");
+  if (!event || event.type !== "tool-start") {
+    throw new Error("tool-start event is unavailable");
+  }
+  return (event.data as { invocationId: string }).invocationId;
 }
 
 async function postJson(url: string, body: unknown) {
@@ -694,5 +798,268 @@ describe("Agent Gateway", () => {
       `${baseURL}/api/agent/session/get?sessionId=${created.body.data.session.id}`,
     );
     expect(detail.body.data.messages.at(-1).status).toBe("cancelled");
+  });
+
+  it("answers an active question idempotently and rejects invalid, duplicate, and inactive submissions", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const store = new MemoryAgentStore();
+    const baseURL = await startQuestionGateway(
+      askQuestionModel(held),
+      store,
+    );
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-question",
+    });
+    const sessionId = created.body.data.session.id;
+    const chat = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId,
+        clientRequestId: "chat-request-question",
+        messages: [
+          {
+            id: "user-message-question",
+            role: "user",
+            parts: [{ type: "text", text: "帮我安排发布时间" }],
+          },
+        ],
+      }),
+    });
+    expect(chat.status).toBe(200);
+    const runId = chat.headers.get("x-craftingtable-run-id");
+    expect(runId).toBeTruthy();
+    const chatReader = new SseEventReader(chat.body);
+    const pendingEvents = await chatReader.readUntil("tool-start");
+    const invocationId = toolInvocationId(pendingEvents);
+
+    const request = {
+      sessionId,
+      runId,
+      invocationId,
+      clientRequestId: "answer-request-1",
+      action: "answer",
+      answer: { selectedOptionIds: ["now"] },
+    };
+    const notFound = await postJson(
+      `${baseURL}/api/agent/question/answer`,
+      { ...request, invocationId: "missing-invocation" },
+    );
+    expect(notFound.response.status).toBe(404);
+    expect(notFound.body.error.code).toBe("AGENT_QUESTION_NOT_FOUND");
+
+    const invalid = await postJson(
+      `${baseURL}/api/agent/question/answer`,
+      {
+        ...request,
+        clientRequestId: "invalid-answer-request",
+        answer: { selectedOptionIds: ["missing"] },
+      },
+    );
+    expect(invalid.response.status).toBe(400);
+    expect(invalid.body.error.code).toBe("AGENT_QUESTION_INVALID_ANSWER");
+
+    const accepted = await postJson(
+      `${baseURL}/api/agent/question/answer`,
+      request,
+    );
+    expect(accepted.response.status).toBe(200);
+    expect(accepted.body).toEqual({
+      data: { invocationId, status: "accepted" },
+    });
+
+    const acceptedRetry = await postJson(
+      `${baseURL}/api/agent/question/answer`,
+      request,
+    );
+    expect(acceptedRetry.response.status).toBe(200);
+    expect(acceptedRetry.body).toEqual(accepted.body);
+
+    const duplicate = await postJson(
+      `${baseURL}/api/agent/question/answer`,
+      { ...request, clientRequestId: "answer-request-2" },
+    );
+    expect(duplicate.response.status).toBe(409);
+    expect(duplicate.body.error.code).toBe(
+      "AGENT_QUESTION_ALREADY_ANSWERED",
+    );
+
+    release();
+    const completedEvents = await chatReader.readUntil("run-finish");
+    const toolResult = completedEvents.find(
+      (event) => event.type === "tool-result",
+    );
+    expect(toolResult).toMatchObject({
+      type: "tool-result",
+      runId,
+      data: {
+        invocationId,
+        result: {
+          status: "answered",
+          answer: { selectedOptionIds: ["now"] },
+        },
+      },
+    });
+    expect(completedEvents.at(-1)).toMatchObject({
+      type: "run-finish",
+      runId,
+      data: { status: "completed", finishReason: "stop" },
+    });
+
+    const inactive = await postJson(
+      `${baseURL}/api/agent/question/answer`,
+      request,
+    );
+    expect(inactive.response.status).toBe(409);
+    expect(inactive.body.error.code).toBe("AGENT_RUN_NOT_ACTIVE");
+  });
+
+  it("cancels a pending question and emits tool-error before run-finish", async () => {
+    const neverReleased = new Promise<void>(() => undefined);
+    const store = new MemoryAgentStore();
+    const baseURL = await startQuestionGateway(
+      askQuestionModel(neverReleased),
+      store,
+    );
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-question-cancel",
+    });
+    const sessionId = created.body.data.session.id;
+    const chat = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId,
+        clientRequestId: "chat-request-question-cancel",
+        messages: [
+          {
+            id: "user-message-question-cancel",
+            role: "user",
+            parts: [{ type: "text", text: "先问我再安排" }],
+          },
+        ],
+      }),
+    });
+    const runId = chat.headers.get("x-craftingtable-run-id");
+    expect(runId).toBeTruthy();
+    const chatReader = new SseEventReader(chat.body);
+    const pendingEvents = await chatReader.readUntil("tool-start");
+    const invocationId = toolInvocationId(pendingEvents);
+
+    const cancelled = await postJson(`${baseURL}/api/agent/run/cancel`, {
+      sessionId,
+      runId,
+    });
+    expect(cancelled.response.status).toBe(200);
+    expect(cancelled.body.data.status).toBe("cancelled");
+
+    const terminalEvents = await chatReader.readUntil("run-finish");
+    expect(terminalEvents.map((event) => event.type)).toContain("tool-error");
+    expect(terminalEvents.at(-1)).toMatchObject({
+      type: "run-finish",
+      runId,
+      data: { status: "cancelled" },
+    });
+
+    const staleAnswer = await postJson(
+      `${baseURL}/api/agent/question/answer`,
+      {
+        sessionId,
+        runId,
+        invocationId,
+        clientRequestId: "answer-after-cancel",
+        action: "answer",
+        answer: { selectedOptionIds: ["now"] },
+      },
+    );
+    expect(staleAnswer.response.status).toBe(409);
+    expect(staleAnswer.body.error.code).toBe("AGENT_RUN_NOT_ACTIVE");
+
+    const detail = await getJson(
+      `${baseURL}/api/agent/session/get?sessionId=${sessionId}`,
+    );
+    expect(detail.body.data.messages.at(-1).status).toBe("cancelled");
+  });
+
+  it("answers after the first SSE client disconnects and finishes through the reconnected stream", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const store = new MemoryAgentStore();
+    const baseURL = await startQuestionGateway(
+      askQuestionModel(held),
+      store,
+    );
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-question-reconnect",
+    });
+    const sessionId = created.body.data.session.id;
+    const initialAbort = new AbortController();
+    const chat = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      signal: initialAbort.signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId,
+        clientRequestId: "chat-request-question-reconnect",
+        messages: [
+          {
+            id: "user-message-question-reconnect",
+            role: "user",
+            parts: [{ type: "text", text: "刷新后继续回答" }],
+          },
+        ],
+      }),
+    });
+    const runId = chat.headers.get("x-craftingtable-run-id");
+    expect(runId).toBeTruthy();
+    const initialReader = new SseEventReader(chat.body);
+    const pendingEvents = await initialReader.readUntil("tool-start");
+    const invocationId = toolInvocationId(pendingEvents);
+
+    initialAbort.abort();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const reconnect = await fetch(
+      `${baseURL}/api/agent/session/${sessionId}/stream`,
+    );
+    expect(reconnect.status).toBe(200);
+    expect(reconnect.headers.get("x-craftingtable-run-id")).toBe(runId);
+    const reconnectReader = new SseEventReader(reconnect.body);
+
+    const answer = await postJson(
+      `${baseURL}/api/agent/question/answer`,
+      {
+        sessionId,
+        runId,
+        invocationId,
+        clientRequestId: "answer-after-reconnect",
+        action: "answer",
+        answer: { selectedOptionIds: ["later"] },
+      },
+    );
+    expect(answer.response.status).toBe(200);
+    expect(answer.body.data).toEqual({ invocationId, status: "accepted" });
+
+    release();
+    const reconnectedEvents = await reconnectReader.readUntil("run-finish");
+    expect(reconnectedEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "tool-result",
+          runId,
+          data: expect.objectContaining({ invocationId }),
+        }),
+        expect.objectContaining({
+          type: "run-finish",
+          runId,
+          data: expect.objectContaining({ status: "completed" }),
+        }),
+      ]),
+    );
   });
 });
