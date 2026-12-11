@@ -834,6 +834,20 @@ describe("Agent Gateway", () => {
     expect(runId).toBeTruthy();
     const chatReader = new SseEventReader(chat.body);
     const pendingEvents = await chatReader.readUntil("tool-start");
+    const toolStart = pendingEvents.find(
+      (event) => event.type === "tool-start",
+    );
+    expect(toolStart).toMatchObject({
+      type: "tool-start",
+      data: {
+        toolName: "ask_question",
+        arguments: {
+          question: "选择发布时间",
+          allowCustom: expect.any(Boolean),
+          options: expect.any(Array),
+        },
+      },
+    });
     const invocationId = toolInvocationId(pendingEvents);
 
     const request = {

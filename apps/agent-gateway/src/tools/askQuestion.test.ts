@@ -1,14 +1,51 @@
 import { describe, expect, it } from "vitest";
-import { toModelToolDefinition } from "@craftingtable/agent-core";
+import {
+  normalizeToolInput,
+  toModelToolDefinition,
+} from "@craftingtable/agent-core";
 import {
   ToolRegistry,
   executeTool,
 } from "@craftingtable/agent-tools";
 import { QuestionBroker } from "../questions/broker";
-import { answerQuestionRequestSchema } from "../questions/schema";
+import {
+  answerQuestionRequestSchema,
+  askQuestionInputSchema,
+} from "../questions/schema";
 import { createAskQuestionTool } from "./askQuestion";
 
 describe("ask_question tool", () => {
+  it("repairs MiMo string fields before question validation", () => {
+    const normalized = normalizeToolInput({
+      schema: askQuestionInputSchema,
+      value: {
+        question: "这项工作属于哪个方向？",
+        type: "single_select",
+        allowCustom: "true",
+        options:
+          "[{\"id\":\"work\",\"label\":\"工作相关\"},{\"id\":\"personal\",\"label\":\"个人事务\"}]",
+        maxSelections: "1",
+      },
+    });
+
+    expect(normalized).toMatchObject({
+      ok: true,
+      value: {
+        question: "这项工作属于哪个方向？",
+        type: "single_select",
+        allowCustom: true,
+        options: [
+          { id: "work", label: "工作相关" },
+          { id: "personal", label: "个人事务" },
+        ],
+        maxSelections: 1,
+      },
+    });
+    expect(
+      askQuestionInputSchema.safeParse(normalized.value).success,
+    ).toBe(true);
+  });
+
   it("exposes one flat model schema with native field types", () => {
     const modelTool = toModelToolDefinition(
       createAskQuestionTool(new QuestionBroker()),

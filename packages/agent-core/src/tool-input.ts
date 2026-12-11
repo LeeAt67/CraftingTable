@@ -12,6 +12,7 @@ type ZodSchemaLike = {
   _def?: ZodDefinition;
   safeParse(value: unknown): {
     success: boolean;
+    data?: unknown;
     error?: {
       issues: readonly {
         path: readonly (string | number)[];
@@ -167,8 +168,13 @@ export function normalizeToolInput(input: {
   value: unknown;
 }): ToolInputNormalization {
   const schema = input.schema as unknown as ZodSchemaLike;
-  if (schema.safeParse(input.value).success) {
-    return { ok: true, value: input.value, repairedPaths: [] };
+  const parsedInput = schema.safeParse(input.value);
+  if (parsedInput.success) {
+    return {
+      ok: true,
+      value: parsedInput.data,
+      repairedPaths: [],
+    };
   }
 
   const repairedPaths: string[] = [];
@@ -182,7 +188,7 @@ export function normalizeToolInput(input: {
   if (parsed.success) {
     return {
       ok: true,
-      value: normalized,
+      value: parsed.data,
       repairedPaths: Object.freeze([
         ...new Set(repairedPaths.filter(Boolean)),
       ].sort((left, right) => left.localeCompare(right))),
