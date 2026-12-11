@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { startAgentConversation } from "./support/navigation";
 
 test("agent uses the gateway by default", async ({ page }) => {
   await page.goto("/#/agent");
-  await page.getByRole("button", { name: "新建会话" }).click();
+  await startAgentConversation(page);
   await page
     .getByRole("textbox", { name: "发送给 Agent" })
     .fill("只回复：连接成功");

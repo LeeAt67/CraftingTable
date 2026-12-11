@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "../../support/assertions";
+import { startAgentConversation } from "../../support/navigation";
 
 async function startQuestionRun(page: Page, prompt: string) {
   await page.goto("/#/agent");
-  await page.getByRole("button", { name: "新建会话" }).click();
+  await startAgentConversation(page);
   await expect(page).toHaveURL(/#\/agent\/.+/);
 
   const composer = page.getByRole("textbox", { name: "发送给 Agent" });
