@@ -1,7 +1,7 @@
 # CraftingTable Agent Runtime 源码对齐与工具调用硬化设计
 
 日期：2026-12-11
-状态：待实现
+状态：已实现并完成源码对齐验收
 关联需求：AG-16
 关系：保留 [源码衍生 Runtime 与 Studio 设计](./2026-12-04-craftingtable-agent-source-runtime-design.md) 的运行时架构
 

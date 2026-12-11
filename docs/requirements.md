@@ -166,7 +166,7 @@
 | AG-13 | Coordinator 职责拆分与可测试执行边界 | P1 | 提案 | [参考项目 Coordinator 借鉴调研 §5 至 §8](./research/2026-11-07-reference-project-coordinator-decomposition.md#5-建议的目标边界)；只记录拆分方向和验收标准，当前不改执行逻辑 |
 | AG-14 | Agent 回复正文与 Reasoning 支持安全 Markdown 渲染，覆盖标题、列表、代码块和数学公式 | P2 | 已实现 | [渲染调研](./research/2026-12-04-agent-content-rendering-research.md)；[Reasoning 展示交付说明 §7](./handoffs/2026-11-05-craftingtable-agent-reasoning-handoff.md)；[设计](./superpowers/specs/2026-12-05-craftingtable-agent-content-rendering-design.md)；[实施计划](./superpowers/plans/2026-12-05-craftingtable-agent-content-rendering.md)；采用 `react-markdown + remend` |
 | AG-15 | 增加阻塞式 `ask_question` 工具，支持单选、多选、文本、自定义答案、跳过、刷新恢复与停止 | P1 | 已实现 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md)、[实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) |
-| AG-16 | 保留自研 Agent Core 与 `ModelPort`，参考 Vercel AI SDK 源码改造显式停止条件、步骤级动态工具暴露、Skill catalog、标准 `loadSkill` 与确定性工具输入修复 | P0 | 待实现 | [源码对齐与工具调用硬化设计 §4-§10](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md#4-目标机制)、[实施计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) |
+| AG-16 | 保留自研 Agent Core 与 `ModelPort`，参考 Vercel AI SDK 源码改造显式停止条件、步骤级动态工具暴露、Skill catalog、标准 `loadSkill` 与确定性工具输入修复 | P0 | 已实现 | [源码对齐与工具调用硬化设计 §4-§10](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md#4-目标机制)、[实施计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -247,8 +247,8 @@
 | [源码衍生 Runtime 实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md) | 计划 | AG-11 | 已交付 |
 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md) | 设计 | AG-15 | 已确认 |
 | [Ask Question 实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) | 计划 | AG-15 | 已交付 |
-| [源码对齐与工具调用硬化设计](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md) | 设计 | AG-16 | 待实现 |
-| [源码对齐与工具调用硬化计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) | 计划 | AG-16 | 待执行 |
+| [源码对齐与工具调用硬化设计](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md) | 设计 | AG-16 | 已实现 |
+| [源码对齐与工具调用硬化计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) | 计划 | AG-16 | 已交付 |
 | [Skills 与 ReAct 工具循环设计](./superpowers/specs/2026-12-04-craftingtable-agent-skills-react-design.md) | 历史设计 | AG-02、AG-10 | 已被 Agent SDK 设计取代 |
 | [Skills 与 ReAct 工具循环计划](./superpowers/plans/2026-12-04-craftingtable-agent-skills-react.md) | 历史计划 | AG-02、AG-10 | 已冻结 |
 | [Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) | 决策记录 | AG-05 | 已确认 |
