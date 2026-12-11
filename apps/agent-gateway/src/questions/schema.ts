@@ -12,29 +12,24 @@ const questionFields = {
   placeholder: z.string().trim().max(200).optional(),
 };
 
-export const askQuestionInputSchema = z
-  .discriminatedUnion("type", [
-    z.object({
-      ...questionFields,
-      type: z.literal("text"),
-    }),
-    z.object({
-      ...questionFields,
-      type: z.literal("single_select"),
-      options: z.array(askQuestionOptionSchema).min(2).max(10),
-      minSelections: z.number().int().min(1).optional(),
-      maxSelections: z.number().int().min(1).optional(),
-    }),
-    z.object({
-      ...questionFields,
-      type: z.literal("multi_select"),
-      options: z.array(askQuestionOptionSchema).min(2).max(10),
-      minSelections: z.number().int().min(1).optional(),
-      maxSelections: z.number().int().min(1).optional(),
-    }),
-  ])
+const askQuestionObjectSchema = z
+  .object({
+    ...questionFields,
+    type: z.enum(["text", "single_select", "multi_select"]),
+    options: z.array(askQuestionOptionSchema).min(2).max(10).optional(),
+    minSelections: z.number().int().min(1).optional(),
+    maxSelections: z.number().int().min(1).optional(),
+  })
   .superRefine((value, context) => {
     if (value.type === "text") {
+      return;
+    }
+    if (!value.options) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["options"],
+        message: "select questions require options",
+      });
       return;
     }
     const ids = value.options.map((option) => option.id);
@@ -66,6 +61,24 @@ export const askQuestionInputSchema = z
       }
     }
   });
+
+export const askQuestionInputSchema = z.preprocess((input) => {
+  if (
+    typeof input === "object" &&
+    input !== null &&
+    !Array.isArray(input) &&
+    (input as { type?: unknown }).type === "text"
+  ) {
+    const {
+      options: _options,
+      minSelections: _minSelections,
+      maxSelections: _maxSelections,
+      ...textQuestion
+    } = input as Record<string, unknown>;
+    return textQuestion;
+  }
+  return input;
+}, askQuestionObjectSchema);
 
 export const answerQuestionRequestSchema = z
   .object({

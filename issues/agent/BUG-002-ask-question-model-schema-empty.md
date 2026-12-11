@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 已关闭 |
+| 状态 | 修复中 |
 | 严重级别 | P1 |
 | 模块 | `agent` |
 | 发现日期 | 2026-12-10 |
@@ -11,6 +11,7 @@
 | 当前分支 | `feat/ask-question-tool` |
 | 修复提交 | `53fa09b4cc8dfa6c1aa3f0ac4170752331fe600e` |
 | 关闭日期 | 2026-12-10 |
+| 复发日期 | 2026-12-11 |
 
 ## S — 背景（Situation）
 
@@ -86,6 +87,21 @@ pnpm typecheck
 - `git diff --cached --check`：提交前通过。
 
 RED 证据：`expected {} to deeply equal { anyOf: ArrayContaining{…} }`。
+
+## 复发记录
+
+源码修复没有让运行时自动加载新实现。2026-12-11 的真实 Agent Run
+`c19b69a0-90bb-4e2e-81b9-6c4efb1fdb43` 再次连续四次以空对象 `{}` 调用
+`ask_question`，每次返回 `TOOL_INVALID_ARGUMENTS`，最终 Run 以
+`RUNTIME_MAX_STEPS` / `Run exceeded maxSteps=4` 失败。
+
+检查 Gateway 实际加载的 `packages/agent-core/dist/context.js` 后确认：旧产物只处理
+`ZodUnion`，没有 `ZodDiscriminatedUnion` 分支。源码与测试通过，但 Node Gateway 通过
+workspace package 的 `dist` 导入 Agent Core，因此运行的是旧构建。
+
+临时重建 `@craftingtable/agent-core` 并重启 Gateway 后，空 Schema 消失，证明复发点是
+开发启动链路没有先刷新 packages 构建产物。修复时需要在 Gateway 启动前构建 workspace
+packages，并重新执行真实模型回归。
 
 ## 关联
 

@@ -30,6 +30,17 @@ function answerRequest(
 }
 
 describe("ask question schema", () => {
+  it("rejects provider values encoded as strings", () => {
+    expect(() =>
+      askQuestionInputSchema.parse({
+        question: "选择",
+        type: "single_select",
+        allowCustom: "true",
+        options: "[{\"id\":\"first\",\"label\":\"第一项\"}]",
+      }),
+    ).toThrow();
+  });
+
   it("requires at least two unique options for select questions", () => {
     expect(() =>
       askQuestionInputSchema.parse({

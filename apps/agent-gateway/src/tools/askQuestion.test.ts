@@ -9,56 +9,37 @@ import { answerQuestionRequestSchema } from "../questions/schema";
 import { createAskQuestionTool } from "./askQuestion";
 
 describe("ask_question tool", () => {
-  it("exposes every question variant to the model", () => {
+  it("exposes one flat model schema with native field types", () => {
     const modelTool = toModelToolDefinition(
       createAskQuestionTool(new QuestionBroker()),
     );
 
-    expect(modelTool.inputSchema).toEqual({
-      anyOf: expect.arrayContaining([
-        expect.objectContaining({
-          properties: expect.objectContaining({
-            question: { type: "string" },
-            allowCustom: { type: "boolean" },
-            type: { const: "text" },
-          }),
-        }),
-        expect.objectContaining({
-          properties: expect.objectContaining({
-            question: { type: "string" },
-            allowCustom: { type: "boolean" },
-            type: { const: "single_select" },
-            options: {
-              type: "array",
-              items: expect.objectContaining({
-                properties: expect.objectContaining({
-                  id: { type: "string" },
-                  label: { type: "string" },
-                  description: { type: "string" },
-                }),
-              }),
+    expect(modelTool.inputSchema).toMatchObject({
+      type: "object",
+      properties: {
+        question: { type: "string" },
+        type: {
+          type: "string",
+          enum: ["text", "single_select", "multi_select"],
+        },
+        options: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              label: { type: "string" },
+              description: { type: "string" },
             },
-          }),
-        }),
-        expect.objectContaining({
-          properties: expect.objectContaining({
-            question: { type: "string" },
-            allowCustom: { type: "boolean" },
-            type: { const: "multi_select" },
-            options: {
-              type: "array",
-              items: expect.objectContaining({
-                properties: expect.objectContaining({
-                  id: { type: "string" },
-                  label: { type: "string" },
-                  description: { type: "string" },
-                }),
-              }),
-            },
-          }),
-        }),
-      ]),
+          },
+        },
+        allowCustom: { type: "boolean" },
+        placeholder: { type: "string" },
+        minSelections: { type: "number" },
+        maxSelections: { type: "number" },
+      },
     });
+    expect(modelTool.inputSchema).not.toHaveProperty("anyOf");
   });
 
   it("blocks until the broker resolves the question", async () => {

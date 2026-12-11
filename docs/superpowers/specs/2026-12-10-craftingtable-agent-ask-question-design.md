@@ -145,6 +145,15 @@ type AskQuestionInput = {
 - `text` 类型提交内容长度必须为 `1..4000`。
 - `placeholder` 可选，长度不超过 `200`。
 
+模型面向的 `ask_question.parameters` 使用单一扁平 `object`，顶层直接声明上述
+字段，不发送 `anyOf` 分支。该兼容约束来自 MiMo 的真实工具调用：同一模型在
+`anyOf` 下会把 `allowCustom` 和 `options` 生成为 JSON 字符串，在扁平 `object`
+下则生成为原生 `boolean` 和 `array`。
+
+扁平 Schema 只用于模型提示，运行时仍必须按 `type` 执行完整分支校验。`text` 的
+选择字段会被忽略并从规范输入中剥离；`single_select`、`multi_select` 缺少
+`2..10` 个合法选项时必须拒绝。
+
 `ask_question` 使用自定义的无限等待语义。它不沿用普通工具默认的 10 秒 timeout，
 而是一直等待到回答、跳过、Run 取消或进程退出。实现层必须避免 goroutine 或 Promise
 因取消而泄漏。ToolDefinition 的 `timeoutMs` 扩展为 `number | null`；`null` 表示

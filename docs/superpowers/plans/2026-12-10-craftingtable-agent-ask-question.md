@@ -1945,6 +1945,27 @@ git add scripts/fakeAgentProvider.mjs tests/e2e/modules/agent/ask-question.e2e.t
 git commit -m "test(agent): cover ask question flow"
 ```
 
+## Runtime Compatibility Addendum (2026-12-11)
+
+真实 MiMo 联调暴露了两个运行期问题：
+
+1. Node Gateway 从 workspace package 的 `dist` 导入 Agent Core。源码测试通过后
+   `dist` 仍是旧产物，导致空 Schema 复发。开发启动 Gateway 前必须先运行
+   `pnpm build:packages`。
+2. MiMo 对 `ask_question` 的 `anyOf` 参数 Schema 会把 `allowCustom` 和
+   `options` 生成为字符串。模型面向 Schema 改为单一扁平 `object`，运行时继续用
+   `superRefine` 和选择字段归一化执行同一套分支约束。
+
+回归门禁增加：
+
+```powershell
+pnpm vitest run apps/agent-gateway/src/tools/askQuestion.test.ts apps/agent-gateway/src/questions/schema.test.ts
+pnpm typecheck
+```
+
+真实模型验收必须在重建 workspace packages、重启 Gateway 后进行，不能用只用
+Vite source alias 的单元测试代替。
+
 ## Self-Review
 
 **Spec coverage**
