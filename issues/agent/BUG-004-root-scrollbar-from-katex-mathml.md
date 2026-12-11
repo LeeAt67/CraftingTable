@@ -2,7 +2,7 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 状态 | 已修复待验证 |
+| 状态 | 已关闭 |
 | 严重级别 | P2 |
 | 模块 | Agent |
 | 发现日期 | 2026-12-11 |
@@ -100,6 +100,7 @@ markdown.e2e.ts --project=desktop: 4 passed, 1 skipped
 ## 关联
 
 - Markdown/KaTeX 合并提交：`89919c6`
+- 修复提交：`d55f741`
 - 样式：`src/styles/agentMarkdown.css`
 - 组件：`src/components/agent/agentMarkdown.tsx`
 - 回归测试：`tests/e2e/modules/agent/markdown.e2e.ts`
