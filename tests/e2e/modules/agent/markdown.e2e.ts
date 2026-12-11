@@ -25,11 +25,15 @@ test("renders markdown, code and formulas without unsafe content", async ({
   await expect(messages.getByRole("link", { name: "危险链接" })).toHaveCount(0);
   await expect(messages.locator("script")).toHaveCount(0);
   await expect(messages.getByText("超长内容尾部标记")).toBeVisible();
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
+  const rootLayout = await page.evaluate(() => ({
+    fitsWidth:
+      document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    fitsHeight:
+      document.documentElement.scrollHeight <=
+      document.documentElement.clientHeight,
+  }));
+  expect(rootLayout.fitsWidth).toBe(true);
+  expect(rootLayout.fitsHeight).toBe(true);
 });
 
 test("restores streamed markdown and formulas after a reload", async ({
@@ -90,6 +94,9 @@ test("keeps long markdown inside its own scrollers at 390px", async ({
     };
     return {
       rootFits: document.documentElement.scrollWidth <= window.innerWidth,
+      rootHeightFits:
+        document.documentElement.scrollHeight <=
+        document.documentElement.clientHeight,
       code: read(".agent-markdown pre"),
       table: read(".agent-markdown-table-scroll"),
       formula: read(".agent-markdown .katex-display"),
@@ -97,6 +104,7 @@ test("keeps long markdown inside its own scrollers at 390px", async ({
   });
 
   expect(layout.rootFits).toBe(true);
+  expect(layout.rootHeightFits).toBe(true);
   expect(layout.code?.overflowX).toBe("auto");
   expect(layout.table?.overflowX).toBe("auto");
   expect(layout.formula?.overflowX).toBe("auto");
