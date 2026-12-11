@@ -1,15 +1,15 @@
 # CraftingTable Agent 源码衍生 Runtime 与 Studio 设计
 
 日期：2026-12-04
-状态：AG-11 历史实现保留；主循环运行时选型已被 [Vercel Runtime 对齐设计](./2026-12-11-craftingtable-agent-vercel-runtime-realignment.md) 取代；AG-12 Studio 与 AG-07 Eval 后续独立实施
+状态：AG-11 设计已实现（2026-12-04）；AG-12 Studio 与 AG-07 Eval 后续独立实施
 关联需求：AG-11、AG-12、AG-07
 
 ## 1. 结论
 
-> 2026-12-11 修订：本节关于“Vercel AI SDK 不作为最终运行时依赖”的选型已被
-> [Vercel Runtime 对齐设计](./2026-12-11-craftingtable-agent-vercel-runtime-realignment.md)
-> 取代。本文继续记录 AG-11 源码衍生 Runtime 的历史实现、Studio 与 Eval 边界；
-> 新的生产主循环以 Vercel AI SDK `ToolLoopAgent` 为准。
+> 2026-12-11 补充：AG-16 继续以本文的 Agent Core、`ModelPort`、SSE 与 Go
+> 持久化架构为基线，只参考 Vercel AI SDK 源码改进停止条件、步骤控制、
+> Skill 渐进披露和工具输入修复，详见
+> [源码对齐与工具调用硬化设计](./2026-12-11-craftingtable-agent-source-runtime-hardening.md)。
 
 CraftingTable 不再把 Vercel AI SDK 作为最终运行时依赖。
 

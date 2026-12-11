@@ -160,13 +160,13 @@
 | AG-07 | Trace 平台、Artifact 清单与正式 Eval | P1 | 提案 | [调研 §5.3、§6 P1](./research/2026-11-06-general-agent-comparison.md) |
 | AG-08 | 服务端多供应商归一化 | P2 | 提案 | [调研 §5.3、§7、§10](./research/2026-11-06-general-agent-comparison.md)；按既定计划后置，前端只消费统一契约 |
 | AG-09 | 上下文工程：摘要、检索、压缩与 Step 级上下文快照 | P1 | 提案 | [调研 §5.2、§6 P1](./research/2026-11-06-general-agent-comparison.md) |
-| AG-10 | Agent SDK、npm 拆包、Skills 与 Run 级工具白名单 | P0 | 已实现 | [Agent SDK 与 npm 拆包设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)保留早期决策；主循环运行时选型由 AG-16 重新对齐 Vercel AI SDK |
-| AG-11 | 参考 Vercel 开源源码构建 CraftingTable 自包含 Agent Runtime，按 protocol / SSE / model / core / tools / skills / observability / react 拆包 | P0 | 已实现 | [源码衍生 Runtime 与 Studio 设计 §1-§12、§15-§16](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md)、[实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md)；历史实现已交付，生产主循环选型由 AG-16 取代 |
+| AG-10 | Agent SDK、npm 拆包、Skills 与 Run 级工具白名单 | P0 | 已实现 | [Agent SDK 与 npm 拆包设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)保留早期决策；最终运行时继续使用 CraftingTable 自包含实现，不依赖 Vercel AI SDK |
+| AG-11 | 参考 Vercel 开源源码构建 CraftingTable 自包含 Agent Runtime，按 protocol / SSE / model / core / tools / skills / observability / react 拆包 | P0 | 已实现 | [源码衍生 Runtime 与 Studio 设计 §1-§12、§15-§16](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md)、[实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md)；本架构继续作为 AG-16 的实现基线 |
 | AG-12 | 提供 Agent Studio，统一管理 Skill 版本并查看 Session、Run、Step、Tool 与 Trace 时间线 | P1 | 提案 | [源码衍生 Runtime 与 Studio 设计 §13](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md) |
 | AG-13 | Coordinator 职责拆分与可测试执行边界 | P1 | 提案 | [参考项目 Coordinator 借鉴调研 §5 至 §8](./research/2026-11-07-reference-project-coordinator-decomposition.md#5-建议的目标边界)；只记录拆分方向和验收标准，当前不改执行逻辑 |
 | AG-14 | Agent 回复正文与 Reasoning 支持安全 Markdown 渲染，覆盖标题、列表、代码块和数学公式 | P2 | 已实现 | [渲染调研](./research/2026-12-04-agent-content-rendering-research.md)；[Reasoning 展示交付说明 §7](./handoffs/2026-11-05-craftingtable-agent-reasoning-handoff.md)；[设计](./superpowers/specs/2026-12-05-craftingtable-agent-content-rendering-design.md)；[实施计划](./superpowers/plans/2026-12-05-craftingtable-agent-content-rendering.md)；采用 `react-markdown + remend` |
 | AG-15 | 增加阻塞式 `ask_question` 工具，支持单选、多选、文本、自定义答案、跳过、刷新恢复与停止 | P1 | 已实现 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md)、[实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) |
-| AG-16 | Agent 主循环直接迁移到 Vercel AI SDK `ToolLoopAgent`，采用标准 `loadSkill`、`prepareStep/activeTools` 动态工具暴露和工具调用修复 | P0 | 待实现 | [Vercel Runtime 对齐设计 §4-§12](./superpowers/specs/2026-12-11-craftingtable-agent-vercel-runtime-realignment.md#4-目标架构)、[实施计划](./superpowers/plans/2026-12-11-craftingtable-agent-vercel-runtime-realignment.md) |
+| AG-16 | 保留自研 Agent Core 与 `ModelPort`，参考 Vercel AI SDK 源码改造显式停止条件、步骤级动态工具暴露、Skill catalog、标准 `loadSkill` 与确定性工具输入修复 | P0 | 待实现 | [源码对齐与工具调用硬化设计 §4-§10](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md#4-目标机制)、[实施计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -243,12 +243,12 @@
 | [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md) | 设计 | AG 系列的现有基线 | 已确认 |
 | [Agent SDK 与 npm 拆包设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md) | 设计 | AG-02、AG-10 | 设计基线已确认 |
 | [Agent SDK 实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-sdk.md) | 计划 | AG-02、AG-10 | 已交付 |
-| [源码衍生 Runtime 与 Studio 设计](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md) | 设计 | AG-11、AG-12、AG-07 | AG-11 历史实现保留；主循环运行时选型由 AG-16 取代；AG-12 Studio 与 AG-07 Eval 后续独立实施 |
+| [源码衍生 Runtime 与 Studio 设计](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md) | 设计 | AG-11、AG-12、AG-07 | AG-11 已实现；AG-16 在该架构内吸收 Vercel 源码机制；AG-12 Studio 与 AG-07 Eval 后续独立实施 |
 | [源码衍生 Runtime 实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md) | 计划 | AG-11 | 已交付 |
 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md) | 设计 | AG-15 | 已确认 |
 | [Ask Question 实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) | 计划 | AG-15 | 已交付 |
-| [Vercel Runtime 对齐设计](./superpowers/specs/2026-12-11-craftingtable-agent-vercel-runtime-realignment.md) | 设计 | AG-16 | 待实现 |
-| [Vercel Runtime 对齐计划](./superpowers/plans/2026-12-11-craftingtable-agent-vercel-runtime-realignment.md) | 计划 | AG-16 | 待执行 |
+| [源码对齐与工具调用硬化设计](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md) | 设计 | AG-16 | 待实现 |
+| [源码对齐与工具调用硬化计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) | 计划 | AG-16 | 待执行 |
 | [Skills 与 ReAct 工具循环设计](./superpowers/specs/2026-12-04-craftingtable-agent-skills-react-design.md) | 历史设计 | AG-02、AG-10 | 已被 Agent SDK 设计取代 |
 | [Skills 与 ReAct 工具循环计划](./superpowers/plans/2026-12-04-craftingtable-agent-skills-react.md) | 历史计划 | AG-02、AG-10 | 已冻结 |
 | [Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) | 决策记录 | AG-05 | 已确认 |
