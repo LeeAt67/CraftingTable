@@ -5,13 +5,13 @@ import type { ModelToolCall } from "../../types";
 const toolCallFragmentSchema = z
   .object({
     index: z.number().int().nonnegative().optional(),
-    id: z.string().min(1).optional(),
+    id: z.string().min(1).nullish(),
     function: z
       .object({
-        name: z.string().min(1).optional(),
+        name: z.string().min(1).nullish(),
         arguments: z
           .union([z.string(), z.record(z.unknown())])
-          .optional(),
+          .nullish(),
       })
       .passthrough()
       .optional(),
@@ -53,7 +53,10 @@ export class OpenAIToolCallAccumulator {
           current.toolName += fragment.function.name;
         }
       }
-      if (fragment.function?.arguments !== undefined) {
+      if (
+        fragment.function?.arguments !== undefined &&
+        fragment.function.arguments !== null
+      ) {
         current.argumentsText +=
           typeof fragment.function.arguments === "string"
             ? fragment.function.arguments

@@ -125,6 +125,64 @@ describe("OpenAI-compatible model adapter", () => {
     ]);
   });
 
+  it("accepts explicit null optional fields in streamed tool call fragments", async () => {
+    const { model } = modelWithChunks([
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call-1",
+                  function: {
+                    name: "create_item",
+                    arguments: "",
+                  },
+                  type: "function",
+                },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: null,
+                  function: {
+                    name: null,
+                    arguments: '{"title":"Learn"}',
+                  },
+                  type: "function",
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+      },
+      "[DONE]",
+    ]);
+
+    const events = await collectEvents(
+      model.stream(request, {
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(events).toContainEqual({
+      type: "tool-call",
+      providerCallId: "call-1",
+      toolName: "create_item",
+      arguments: { title: "Learn" },
+    });
+  });
+
   it("maps reasoning, usage, and the resolved request body", async () => {
     const { fetch, model } = modelWithChunks([
       { choices: [{ delta: { reasoning_content: "plan" } }] },
