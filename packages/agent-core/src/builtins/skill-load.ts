@@ -1,28 +1,9 @@
 import type { ModelToolDefinition } from "@craftingtable/agent-model";
-import {
-  LEGACY_SKILL_LOAD_TOOL_NAME,
-  LOAD_SKILL_TOOL_NAME,
-} from "@craftingtable/agent-skills";
+import { LOAD_SKILL_TOOL_NAME } from "@craftingtable/agent-skills";
 import { z } from "zod";
 
-/** @deprecated Use LOAD_SKILL_TOOL_NAME for new Skill exposure code. */
-export const SKILL_LOAD_TOOL_NAME = LEGACY_SKILL_LOAD_TOOL_NAME;
 export const SKILL_LOAD_DESCRIPTION =
   "Load a registered Skill and expose only the tools allowed by that Skill.";
-
-/** @deprecated Use createSkillLoadModelTool(skillNames). */
-export const SKILL_LOAD_INPUT_SCHEMA = Object.freeze({
-  type: "object",
-  properties: {
-    name: { type: "string", minLength: 1 },
-  },
-  required: ["name"],
-  additionalProperties: false,
-});
-
-const legacySkillLoadArgumentsSchema = z.object({
-  name: z.string().min(1),
-});
 
 export function createSkillLoadInputSchema(
   skillNames: readonly string[],
@@ -64,10 +45,8 @@ export function createSkillLoadModelTool(
 
 export function parseSkillLoadArguments(
   input: unknown,
-  skillNames?: readonly string[],
+  skillNames: readonly string[],
 ) {
-  return skillNames === undefined
-    ? legacySkillLoadArgumentsSchema.safeParse(input)
-    : createSkillLoadInputSchema(skillNames).safeParse(input);
+  return createSkillLoadInputSchema(skillNames).safeParse(input);
 }
 

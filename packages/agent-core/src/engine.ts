@@ -15,6 +15,7 @@ import type {
   TraceSink,
 } from "@craftingtable/agent-observability";
 import {
+  LOAD_SKILL_TOOL_NAME,
   loadSkill,
   type SkillDefinition,
   type SkillError,
@@ -28,13 +29,10 @@ import {
 import {
   buildModelMessages,
   buildModelToolList,
-  exposedToolNames,
 } from "./context";
-import {
-  parseSkillLoadArguments,
-  SKILL_LOAD_TOOL_NAME,
-} from "./builtins/skill-load";
+import { parseSkillLoadArguments } from "./builtins/skill-load";
 import { AgentEventFactory } from "./events";
+import { evaluateAgentStop, prepareAgentStep } from "./loop";
 import {
   resolveAgentPolicies,
   type AgentPolicies,
@@ -50,6 +48,7 @@ import type {
   AgentTerminalRunStatus,
   FinishAgentStepRecord,
 } from "./store";
+import { normalizeToolInput } from "./tool-input";
 
 export type CreateAgentCoreOptions = {
   model: ModelPort;
@@ -503,6 +502,12 @@ export function createAgentCore(
   const skills = options.skills;
   const registeredTools = options.tools.list();
   const toolNames = registeredTools.map((tool) => tool.name);
+  const enabledSkillDefinitions = Object.freeze(
+    (skills?.list() ?? []).filter((skill) => skill.enabled),
+  );
+  const enabledSkillNames = Object.freeze(
+    enabledSkillDefinitions.map((skill) => skill.name),
+  );
 
   return {
     run(input, callOptions = {}) {
@@ -514,6 +519,8 @@ export function createAgentCore(
         skills,
         registeredTools,
         toolNames,
+        enabledSkillDefinitions,
+        enabledSkillNames,
       });
     },
   };
@@ -529,6 +536,8 @@ async function* executeRun(
     skills: SkillRegistry | undefined;
     registeredTools: readonly import("@craftingtable/agent-tools").ToolDefinition[];
     toolNames: readonly string[];
+    enabledSkillDefinitions: readonly SkillDefinition[];
+    enabledSkillNames: readonly string[];
   },
 ): AsyncGenerator<AgentEvent, void> {
   const runId = input.runId ?? options.idFactory("run");
@@ -605,10 +614,11 @@ async function* executeRun(
     return;
   }
 
-  const instructions = input.instructions ?? options.instructions;
+  const baseInstructions = input.instructions ?? options.instructions;
   const conversation: import("@craftingtable/agent-model").ModelMessage[] = [];
   const activeSkills: SkillDefinition[] = [];
   let toolCallCount = 0;
+  let toolCallBudgetExceeded = false;
   let assistantText = "";
   let reasoningText = "";
   let terminal: AgentTerminalResult | undefined;
@@ -656,14 +666,19 @@ async function* executeRun(
     }
     yield stepStart;
 
-    const exposedNames = exposedToolNames({
+    const stepPlan = prepareAgentStep({
+      stepIndex,
+      ...(baseInstructions === undefined ? {} : { baseInstructions }),
       toolNames: options.toolNames,
-      hasSkills: (options.skills?.size ?? 0) > 0,
+      skills: options.enabledSkillDefinitions,
       activeSkills,
+      maxActiveSkills: options.policies.maxActiveSkills,
     });
     const request: ModelRequest = {
       messages: buildModelMessages({
-        ...(instructions === undefined ? {} : { instructions }),
+        ...(stepPlan.instructions === undefined
+          ? {}
+          : { instructions: stepPlan.instructions }),
         ...(input.history === undefined ? {} : { history: input.history }),
         userMessage: input.userMessage,
         activeSkills,
@@ -671,14 +686,10 @@ async function* executeRun(
       }),
       tools: buildModelToolList({
         tools: options.registeredTools,
-        exposedNames,
-        skillNames:
-          options.skills
-            ?.list()
-            .filter((skill) => skill.enabled)
-            .map((skill) => skill.name) ?? [],
+        exposedNames: stepPlan.activeToolNames,
+        skillNames: options.enabledSkillNames,
       }),
-      toolChoice: "auto",
+      toolChoice: stepPlan.toolChoice,
     };
 
     let modelResult: ModelStepResult;
@@ -721,25 +732,19 @@ async function* executeRun(
 
     for (const toolCall of modelResult.toolCalls) {
       if (signal.aborted) {
-        terminal = { status: "cancelled", error: cancelledError() };
-        currentStepFailure = terminal.error;
         break;
       }
       if (toolCallCount >= options.policies.maxToolCalls) {
-        terminal = {
-          status: "failed",
-          error: runtimeError(
-            "RUNTIME_MAX_TOOL_CALLS",
-            `Run exceeded maxToolCalls=${options.policies.maxToolCalls}`,
-          ),
-        };
-        currentStepFailure = terminal.error;
+        toolCallBudgetExceeded = true;
         break;
       }
       toolCallCount += 1;
 
-      if (toolCall.toolName === SKILL_LOAD_TOOL_NAME) {
-        const parsed = parseSkillLoadArguments(toolCall.arguments);
+      if (toolCall.toolName === LOAD_SKILL_TOOL_NAME) {
+        const parsed = parseSkillLoadArguments(
+          toolCall.arguments,
+          options.enabledSkillNames,
+        );
         const skillName = parsed.success ? parsed.data.name : "unknown";
         const skillStart = events.create(
           "skill-load-start",
@@ -761,7 +766,7 @@ async function* executeRun(
           skillLoadError = {
             code: "SKILL_INVALID_ARGUMENTS",
             kind: "skill",
-            message: "skill_load requires a non-empty name",
+            message: "loadSkill requires a registered Skill name",
             retryable: false,
           };
         } else if (options.skills) {
@@ -858,6 +863,37 @@ async function* executeRun(
       }
 
       const registeredTool = options.tools.get(toolCall.toolName);
+      const normalized =
+        registeredTool === undefined
+          ? {
+              ok: false as const,
+              value: toolCall.arguments,
+              repairedPaths: [],
+              issues: ["TOOL_NOT_FOUND"],
+            }
+          : normalizeToolInput({
+              schema: registeredTool.inputSchema,
+              value: toolCall.arguments,
+            });
+      const effectiveArguments = normalized.value;
+      if (normalized.ok && normalized.repairedPaths.length > 0) {
+        try {
+          options.trace?.record({
+            id: `tool-repair-${runId}-${toolCall.providerCallId}`,
+            type: "tool-repair",
+            name: "tool.input.repaired",
+            timestamp: options.now().toISOString(),
+            runId,
+            stepId,
+            attributes: {
+              toolName: toolCall.toolName,
+              repairedPaths: normalized.repairedPaths,
+            },
+          });
+        } catch {
+          // Trace is best-effort.
+        }
+      }
       const skillMetadata = resolveSkillMetadata(
         activeSkills,
         toolCall.toolName,
@@ -875,7 +911,7 @@ async function* executeRun(
           toolVersion: registeredTool?.version ?? "unknown",
           skillName: skillMetadata.skillName,
           skillVersion: skillMetadata.skillVersion,
-          arguments: toolCall.arguments,
+          arguments: effectiveArguments,
         });
       } catch (error) {
         terminal = {
@@ -900,7 +936,7 @@ async function* executeRun(
           toolVersion: registeredTool?.version ?? "unknown",
           skillName: skillMetadata.skillName,
           skillVersion: skillMetadata.skillVersion,
-          arguments: toolCall.arguments,
+          arguments: effectiveArguments,
         },
         { stepId },
       );
@@ -914,7 +950,7 @@ async function* executeRun(
       const result = await executeTool({
         registry: options.tools,
         toolName: toolCall.toolName,
-        input: toolCall.arguments,
+        input: effectiveArguments,
         context: {
           ...input.context,
           runId,
@@ -925,7 +961,7 @@ async function* executeRun(
           permissions: callOptions.permissions ?? [],
         },
         signal,
-        activeTools: exposedNames,
+        activeTools: stepPlan.activeToolNames,
         grantedPermissions: callOptions.permissions ?? [],
       });
 
@@ -1031,11 +1067,70 @@ async function* executeRun(
       }
     }
 
-    const stepStatus = terminal?.status ?? "completed";
     const finishReason =
       modelResult.toolCalls.length > 0
         ? modelResult.finishReason ?? "tool-calls"
         : modelResult.finishReason ?? "stop";
+    const stop = evaluateAgentStop({
+      stepIndex,
+      maxSteps: options.policies.maxSteps,
+      hasToolCalls: modelResult.toolCalls.length > 0,
+      signalAborted: signal.aborted,
+      ...(currentStepFailure === undefined
+        ? {}
+        : { terminalError: currentStepFailure }),
+      toolCallBudgetExceeded,
+      ...(modelResult.finishReason === undefined
+        ? {}
+        : { finishReason: modelResult.finishReason }),
+    });
+    if (stop.stopped) {
+      switch (stop.reason) {
+        case "model-finished":
+          terminal = {
+            status: "completed",
+            ...(stop.finishReason === undefined
+              ? {}
+              : { finishReason: stop.finishReason }),
+          };
+          break;
+        case "cancelled":
+          terminal = { status: "cancelled", error: cancelledError() };
+          currentStepFailure = terminal.error;
+          break;
+        case "max-steps":
+          terminal = {
+            status: "failed",
+            error: runtimeError(
+              "RUNTIME_MAX_STEPS",
+              `Run exceeded maxSteps=${options.policies.maxSteps}`,
+            ),
+          };
+          currentStepFailure = terminal.error;
+          break;
+        case "max-tool-calls":
+          terminal = {
+            status: "failed",
+            error: runtimeError(
+              "RUNTIME_MAX_TOOL_CALLS",
+              `Run exceeded maxToolCalls=${options.policies.maxToolCalls}`,
+            ),
+          };
+          currentStepFailure = terminal.error;
+          break;
+        case "fatal-error":
+          terminal = {
+            status: "failed",
+            error:
+              currentStepFailure ??
+              terminal?.error ??
+              runtimeError("RUNTIME_FAILED", "Agent run failed"),
+          };
+          currentStepFailure = terminal.error;
+          break;
+      }
+    }
+    let stepStatus = terminal?.status ?? "completed";
     try {
       await options.store.finishStep({
         ...currentStep,
@@ -1059,26 +1154,33 @@ async function* executeRun(
         ),
       };
       currentStepFailure = terminal.error;
+      stepStatus = terminal.status;
     } finally {
-      const stepEvent = terminal
+      const stepEvent = stepStatus === "completed"
         ? events.create(
-            "step-error",
-            {
-              error: currentStepFailure ?? terminal.error ?? cancelledError(),
-            },
-            { stepId },
-          )
-        : events.create(
             "step-finish",
             {
               kind: "model",
               finishReason,
             },
             { stepId },
+          )
+        : events.create(
+            "step-error",
+            {
+              error:
+                currentStepFailure ??
+                terminal?.error ??
+                runtimeError("RUNTIME_FAILED", "Agent run failed"),
+            },
+            { stepId },
           );
       try {
         options.trace?.record(
-          createTraceEvent(stepEvent, terminal ? "step.error" : "step.finish"),
+          createTraceEvent(
+            stepEvent,
+            stepStatus === "completed" ? "step.finish" : "step.error",
+          ),
         );
       } catch {
         // Trace is best-effort.
@@ -1088,20 +1190,6 @@ async function* executeRun(
     }
 
     if (terminal) {
-      break;
-    }
-    if (modelResult.toolCalls.length === 0) {
-      terminal = { status: "completed", finishReason };
-      break;
-    }
-    if (stepIndex + 1 >= options.policies.maxSteps) {
-      terminal = {
-        status: "failed",
-        error: runtimeError(
-          "RUNTIME_MAX_STEPS",
-          `Run exceeded maxSteps=${options.policies.maxSteps}`,
-        ),
-      };
       break;
     }
   }

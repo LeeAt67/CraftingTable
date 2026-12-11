@@ -2,26 +2,14 @@ import { describe, expect, it } from "vitest";
 import { buildModelToolList } from "./context";
 
 describe("buildModelToolList", () => {
-  it("constrains the legacy skill tool to registered names", () => {
-    const [tool] = buildModelToolList({
+  it("does not expose the legacy skill tool name", () => {
+    const tools = buildModelToolList({
       tools: [],
       exposedNames: ["skill_load"],
       skillNames: ["today", "calendar"],
     });
 
-    expect(tool).toMatchObject({
-      name: "skill_load",
-      inputSchema: {
-        properties: {
-          name: {
-            type: "string",
-            enum: ["calendar", "today"],
-          },
-        },
-        required: ["name"],
-        additionalProperties: false,
-      },
-    });
+    expect(tools).toEqual([]);
   });
 
   it("creates the standard loadSkill tool with registered names", () => {

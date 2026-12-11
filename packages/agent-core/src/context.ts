@@ -3,7 +3,6 @@ import type {
   ModelToolDefinition,
 } from "@craftingtable/agent-model";
 import {
-  LEGACY_SKILL_LOAD_TOOL_NAME,
   LOAD_SKILL_TOOL_NAME,
   type SkillDefinition,
 } from "@craftingtable/agent-skills";
@@ -114,7 +113,7 @@ export function exposedToolNames(options: {
   if (options.activeSkills.length === 0) {
     return Object.freeze(
       [
-        LEGACY_SKILL_LOAD_TOOL_NAME,
+        LOAD_SKILL_TOOL_NAME,
         ...(askQuestionAvailable ? [ASK_QUESTION_TOOL_NAME] : []),
       ].sort(),
     );
@@ -141,19 +140,9 @@ export function buildModelToolList(options: {
     options.tools.map((tool) => [tool.name, tool]),
   );
   return options.exposedNames.flatMap((name) => {
-    if (
-      name === LOAD_SKILL_TOOL_NAME ||
-      name === LEGACY_SKILL_LOAD_TOOL_NAME
-    ) {
+    if (name === LOAD_SKILL_TOOL_NAME) {
       const skillTool = createSkillLoadModelTool(options.skillNames);
-      if (!skillTool) {
-        return [];
-      }
-      return [
-        name === LEGACY_SKILL_LOAD_TOOL_NAME
-          ? { ...skillTool, name: LEGACY_SKILL_LOAD_TOOL_NAME }
-          : skillTool,
-      ];
+      return skillTool ? [skillTool] : [];
     }
     const tool = toolsByName.get(name);
     return tool ? [toModelToolDefinition(tool)] : [];

@@ -132,7 +132,7 @@ describe("agent core", () => {
         hasSkills: true,
         activeSkills: [],
       }),
-    ).toEqual(["ask_question", "skill_load"]);
+    ).toEqual(["ask_question", "loadSkill"]);
 
     expect(
       exposedToolNames({
@@ -325,7 +325,7 @@ describe("agent core", () => {
         {
           type: "tool-call",
           providerCallId: "skill-call-1",
-          toolName: "skill_load",
+          toolName: "loadSkill",
           arguments: { name: "today" },
         },
       ],
@@ -364,7 +364,7 @@ describe("agent core", () => {
     );
 
     expect(model.requests[0].tools?.map((tool) => tool.name)).toEqual([
-      "skill_load",
+      "loadSkill",
     ]);
     expect(model.requests[1].tools?.map((tool) => tool.name)).toEqual([
       "today_search",
@@ -386,6 +386,111 @@ describe("agent core", () => {
       "step-finish",
       "run-finish",
     ]);
+  });
+
+  it("injects the Skill catalog before loadSkill activation", async () => {
+    const model = createModel([
+      [{ type: "finish", finishReason: "stop" }],
+    ]);
+    const tools = new ToolRegistry().register(createTool());
+    const skills = new SkillRegistry().register(
+      {
+        name: "today",
+        version: "1.0.0",
+        title: "Today",
+        description: "Read today's data.",
+        instructions: "Use today_search.",
+        allowedTools: ["today_search"],
+        enabled: true,
+      },
+      tools,
+    );
+    const core = createAgentCore({
+      model,
+      tools,
+      skills,
+      store: new RecordingStore(),
+      instructions: "You are CraftingTable.",
+    });
+
+    await collect(
+      core.run({
+        sessionId: "session-1",
+        runId: "run-1",
+        userMessage: "Plan today",
+      }),
+    );
+
+    expect(model.requests[0].messages[0].content).toContain(
+      "Available Skills:",
+    );
+    expect(model.requests[0].messages[0].content).not.toContain(
+      "Use today_search.",
+    );
+    expect(model.requests[0].tools?.map((tool) => tool.name)).toEqual([
+      "loadSkill",
+    ]);
+  });
+
+  it("persists repaired tool arguments before execution", async () => {
+    let received: unknown;
+    const tool = defineTool({
+      name: "typed_tool",
+      version: "1.0.0",
+      description: "Receive typed input.",
+      inputSchema: z.object({
+        enabled: z.boolean(),
+        tags: z.array(z.string()),
+      }),
+      sideEffect: false,
+      idempotent: true,
+      execute(input) {
+        received = input;
+        return { ok: true };
+      },
+    });
+    const store = new RecordingStore();
+    const started: unknown[] = [];
+    const originalStart = store.startToolInvocation.bind(store);
+    store.startToolInvocation = async (input) => {
+      started.push(input.arguments);
+      await originalStart(input);
+    };
+    const model = createModel([
+      [
+        {
+          type: "tool-call",
+          providerCallId: "call-1",
+          toolName: "typed_tool",
+          arguments: {
+            enabled: "true",
+            tags: "[\"today\"]",
+          },
+        },
+      ],
+      [
+        { type: "text-delta", text: "done" },
+        { type: "finish", finishReason: "stop" },
+      ],
+    ]);
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry().register(tool),
+      store,
+    });
+
+    await collect(
+      core.run({
+        sessionId: "session-1",
+        runId: "run-1",
+        userMessage: "Use typed tool",
+      }),
+    );
+
+    expect(started).toEqual([
+      { enabled: true, tags: ["today"] },
+    ]);
+    expect(received).toEqual({ enabled: true, tags: ["today"] });
   });
 
   it("retries a model failure only before output starts", async () => {
