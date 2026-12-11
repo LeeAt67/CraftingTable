@@ -1,4 +1,6 @@
-export const RESERVED_SKILL_TOOL = "skill_load";
+export const LOAD_SKILL_TOOL_NAME = "loadSkill";
+export const LEGACY_SKILL_LOAD_TOOL_NAME = "skill_load";
+export const RESERVED_SKILL_TOOL = LOAD_SKILL_TOOL_NAME;
 
 export type SkillDefinition = {
   name: string;

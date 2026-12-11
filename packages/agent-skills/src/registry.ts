@@ -5,7 +5,15 @@ import type {
   SkillError,
   SkillErrorCode,
 } from "./types";
-import { RESERVED_SKILL_TOOL } from "./types";
+import {
+  LEGACY_SKILL_LOAD_TOOL_NAME,
+  LOAD_SKILL_TOOL_NAME,
+} from "./types";
+
+const reservedSkillTools = new Set([
+  LOAD_SKILL_TOOL_NAME,
+  LEGACY_SKILL_LOAD_TOOL_NAME,
+]);
 
 const skillDefinitionSchema = z.object({
   name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
@@ -112,10 +120,13 @@ export function defineSkill(input: SkillDefinition): SkillDefinition {
       `Skill ${parsed.data.name} contains duplicate tools`,
     );
   }
-  if (allowedTools.includes(RESERVED_SKILL_TOOL)) {
+  const reservedTool = allowedTools.find((toolName) =>
+    reservedSkillTools.has(toolName),
+  );
+  if (reservedTool) {
     throw new SkillRegistryError(
       "SKILL_RESERVED_TOOL",
-      `Skill ${parsed.data.name} cannot declare reserved tool ${RESERVED_SKILL_TOOL}`,
+      `Skill ${parsed.data.name} cannot declare reserved tool ${reservedTool}`,
     );
   }
 

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ToolRegistry, defineTool } from "@craftingtable/agent-tools";
-import { SkillRegistry, defineSkill, loadSkill } from "./index";
+import {
+  SkillRegistry,
+  defineSkill,
+  loadSkill,
+} from "./index";
 
 function toolRegistry() {
   return new ToolRegistry().register(
@@ -98,13 +102,15 @@ describe("agent skills", () => {
     ).toThrow("SKILL_DUPLICATE");
   });
 
-  it("rejects the reserved skill_load tool in a Skill whitelist", () => {
-    expect(() =>
-      defineSkill({
-        ...todaySkill,
-        allowedTools: ["skill_load"],
-      }),
-    ).toThrow("SKILL_RESERVED_TOOL");
+  it("rejects standard and legacy skill tool names in whitelists", () => {
+    for (const reserved of ["loadSkill", "skill_load"]) {
+      expect(() =>
+        defineSkill({
+          ...todaySkill,
+          allowedTools: [reserved],
+        }),
+      ).toThrow("SKILL_RESERVED_TOOL");
+    }
   });
 
   it("rejects duplicate tools in a Skill whitelist", () => {
