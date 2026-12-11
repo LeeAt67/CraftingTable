@@ -2,15 +2,15 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 修复中 |
+| 状态 | 已关闭 |
 | 严重级别 | P1 |
 | 模块 | `agent` |
 | 发现日期 | 2026-12-11 |
 | 发现方式 | 真实页面复现 + 真实 Provider 对照实验 |
 | 影响版本 | `373d48b` |
 | 当前分支 | `feat/ask-question-tool` |
-| 修复提交 | 待补 |
-| 关闭日期 | 待验证 |
+| 修复提交 | `8903df2` |
+| 关闭日期 | 2026-12-11 |
 
 ## S — 背景（Situation）
 
@@ -107,6 +107,31 @@ pnpm typecheck
 
 真实模型回归：在 `46ccd0fc-6e68-4cc2-bfd1-9fe773574791` 重新发送
 `你好 问我一个问题`，必须一次生成合法参数、显示问题卡，并在回答后继续同一 Run。
+
+## 修复记录
+
+`askQuestionInputSchema` 已改为单一扁平 `z.object(...).superRefine(...)`，并用
+`z.preprocess(...)` 对文本问题剥离 `options`、`minSelections`、
+`maxSelections`。模型面向回归用例现在断言顶层 `type=object` 和原生字段类型。
+
+真实页面回归证据：
+
+- Run：`0c198ebb-b14e-4761-b0e0-314ee2f5e2b9`
+- ToolInvocation：`tool-0-call_909d1d0d869d4162bfb7b25b-3ac43a83-8998-4b6b-8576-42ca949324cd`
+- arguments：`{ type: "text", allowCustom: true }`
+- 工具状态：`completed`
+- 回答结果：`status: "answered"`
+- Agent Message：`complete`
+- 页面行为：问题卡只出现一次，提交后同一 Run 输出“收到你的回答”。
+
+门禁结果：
+
+- `pnpm vitest run apps/agent-gateway/src/tools/askQuestion.test.ts apps/agent-gateway/src/questions/schema.test.ts apps/agent-gateway/src/questions/broker.test.ts apps/agent-gateway/src/server.test.ts`：51 个测试通过。
+- `pnpm test`：52 个测试文件、293 个测试通过。
+- `pnpm typecheck`：通过。
+- `pnpm build:packages`：通过。
+- `pnpm check:boundaries`：9 个测试通过。
+- `git diff --check`：通过。
 
 ## 关联
 

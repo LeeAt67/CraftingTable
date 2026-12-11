@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 修复中 |
+| 状态 | 已关闭 |
 | 严重级别 | P1 |
 | 模块 | `agent` |
 | 发现日期 | 2026-12-10 |
@@ -10,8 +10,9 @@
 | 影响版本 | `213594f` |
 | 当前分支 | `feat/ask-question-tool` |
 | 修复提交 | `53fa09b4cc8dfa6c1aa3f0ac4170752331fe600e` |
-| 关闭日期 | 2026-12-10 |
+| 关闭日期 | 2026-12-11 |
 | 复发日期 | 2026-12-11 |
+| 复发修复提交 | `8903df2` |
 
 ## S — 背景（Situation）
 
@@ -102,6 +103,15 @@ workspace package 的 `dist` 导入 Agent Core，因此运行的是旧构建。
 临时重建 `@craftingtable/agent-core` 并重启 Gateway 后，空 Schema 消失，证明复发点是
 开发启动链路没有先刷新 packages 构建产物。修复时需要在 Gateway 启动前构建 workspace
 packages，并重新执行真实模型回归。
+
+复发修复验证：
+
+- `dev:gateway` 现在先执行 `pnpm build:packages`。
+- `tsx` 已登记为根项目开发依赖，`pnpm exec tsx --version` 返回
+  `tsx v4.23.15`。
+- 重建 packages、重启真实 Gateway 后，页面不再出现空对象工具调用。
+- Run `0c198ebb-b14e-4761-b0e0-314ee2f5e2b9` 的 `ask_question` 参数包含完整
+  `question`、`type`、`allowCustom`，工具调用一次成功。
 
 ## 关联
 
