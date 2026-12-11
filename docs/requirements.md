@@ -164,7 +164,8 @@
 | AG-11 | 参考 Vercel 开源源码构建 CraftingTable 自包含 Agent Runtime，按 protocol / SSE / model / core / tools / skills / observability / react 拆包 | P0 | 已实现 | [源码衍生 Runtime 与 Studio 设计 §1-§12、§15-§16](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md)、[实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md) |
 | AG-12 | 提供 Agent Studio，统一管理 Skill 版本并查看 Session、Run、Step、Tool 与 Trace 时间线 | P1 | 提案 | [源码衍生 Runtime 与 Studio 设计 §13](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md) |
 | AG-13 | Coordinator 职责拆分与可测试执行边界 | P1 | 提案 | [参考项目 Coordinator 借鉴调研 §5 至 §8](./research/2026-11-07-reference-project-coordinator-decomposition.md#5-建议的目标边界)；只记录拆分方向和验收标准，当前不改执行逻辑 |
-| AG-14 | 增加阻塞式 `ask_question` 工具，支持单选、多选、文本、自定义答案、跳过、刷新恢复与停止 | P1 | 已实现 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md)、[实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) |
+| AG-14 | Agent 回复正文与 Reasoning 支持安全 Markdown 渲染，覆盖标题、列表、代码块和数学公式 | P2 | 已实现 | [渲染调研](./research/2026-12-04-agent-content-rendering-research.md)；[Reasoning 展示交付说明 §7](./handoffs/2026-11-05-craftingtable-agent-reasoning-handoff.md)；[设计](./superpowers/specs/2026-12-05-craftingtable-agent-content-rendering-design.md)；[实施计划](./superpowers/plans/2026-12-05-craftingtable-agent-content-rendering.md)；采用 `react-markdown + remend` |
+| AG-15 | 增加阻塞式 `ask_question` 工具，支持单选、多选、文本、自定义答案、跳过、刷新恢复与停止 | P1 | 已实现 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md)、[实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -229,6 +230,10 @@
 | [通用 Agent 调研与当前实现对比](./research/2026-11-06-general-agent-comparison.md) | 调研 | AG-01 至 AG-09 | 调研结论，未进入设计 |
 | [AG-01 工具运行时深度调研](./research/2026-11-06-ag-01-tool-runtime-deep-dive.md) | 调研 | AG-01 | 已实现 |
 | [参考项目 Coordinator 架构借鉴笔记](./research/2026-11-07-reference-project-coordinator-decomposition.md) | 调研 | AG-13 | 调研结论，后续再设计 |
+| [Reasoning 展示交付说明](./handoffs/2026-11-05-craftingtable-agent-reasoning-handoff.md) | 交付说明 | AG-14 | Reasoning Markdown 已实现 |
+| [Agent 内容回复渲染调研](./research/2026-12-04-agent-content-rendering-research.md) | 调研 | AG-14 | 已实现；采用 `react-markdown + remend` |
+| [Agent 内容渲染设计](./superpowers/specs/2026-12-05-craftingtable-agent-content-rendering-design.md) | 设计 | AG-14 | 已实现；安全、流式、布局和验收边界均已交付 |
+| [Agent 内容渲染实施计划](./superpowers/plans/2026-12-05-craftingtable-agent-content-rendering.md) | 计划 | AG-14 | 已交付；策略、rAF、渲染器、集成、性能与 E2E 全部完成 |
 | [SQLite 迁移 PostgreSQL 条件调研](./research/2026-11-06-sqlite-to-postgresql-migration-conditions.md) | 调研 | D-01 | 调研结论，当前不迁移 |
 | [测试策略调研](./research/2026-11-06-testing-strategy.md) | 调研 | Q-05、Q-06 | 调研结论，未进入设计 |
 | [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md) | 调研 | K-01、K-02、K-03 | 调研结论，当前不做知识库 |
@@ -239,8 +244,8 @@
 | [Agent SDK 实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-sdk.md) | 计划 | AG-02、AG-10 | 已交付 |
 | [源码衍生 Runtime 与 Studio 设计](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md) | 设计 | AG-11、AG-12、AG-07 | AG-11 已实现；AG-12 Studio 与 AG-07 Eval 后续独立实施 |
 | [源码衍生 Runtime 实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md) | 计划 | AG-11 | 已交付 |
-| [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md) | 设计 | AG-14 | 已确认 |
-| [Ask Question 实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) | 计划 | AG-14 | 已交付 |
+| [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md) | 设计 | AG-15 | 已确认 |
+| [Ask Question 实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) | 计划 | AG-15 | 已交付 |
 | [Skills 与 ReAct 工具循环设计](./superpowers/specs/2026-12-04-craftingtable-agent-skills-react-design.md) | 历史设计 | AG-02、AG-10 | 已被 Agent SDK 设计取代 |
 | [Skills 与 ReAct 工具循环计划](./superpowers/plans/2026-12-04-craftingtable-agent-skills-react.md) | 历史计划 | AG-02、AG-10 | 已冻结 |
 | [Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) | 决策记录 | AG-05 | 已确认 |

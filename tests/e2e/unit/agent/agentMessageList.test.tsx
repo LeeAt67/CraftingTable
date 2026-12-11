@@ -54,7 +54,6 @@ function failedAssistantWithError(retryable: boolean) {
 describe("AgentMessageList", () => {
   beforeEach(() => {
     resetAgentStore();
-    Element.prototype.scrollIntoView = vi.fn();
   });
 
   it("announces coarse stream state instead of every message update", () => {
@@ -157,6 +156,60 @@ describe("AgentMessageList", () => {
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
 
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders assistant markdown but keeps user text literal", () => {
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "user-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "user",
+          status: "complete",
+          createdAt: "2026-11-05T00:00:00Z",
+          updatedAt: "2026-11-05T00:00:00Z",
+        },
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 2,
+          role: "assistant",
+          status: "complete",
+          createdAt: "2026-11-05T00:00:01Z",
+          updatedAt: "2026-11-05T00:00:01Z",
+        },
+      ],
+      [
+        {
+          id: "user-part",
+          messageId: "user-1",
+          index: 0,
+          type: "text",
+          status: "complete",
+          content: { type: "text", text: "**用户原文**" },
+          createdAt: "2026-11-05T00:00:00Z",
+          updatedAt: "2026-11-05T00:00:00Z",
+        },
+        {
+          id: "assistant-part",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "text",
+          status: "complete",
+          content: { type: "text", text: "**Agent 重点**" },
+          createdAt: "2026-11-05T00:00:01Z",
+          updatedAt: "2026-11-05T00:00:01Z",
+        },
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    expect(screen.getByText("**用户原文**")).toBeVisible();
+    expect(screen.getByText("Agent 重点").tagName).toBe("STRONG");
   });
 
   it("renders a retryable agent error inside the failed assistant message", () => {
@@ -352,22 +405,21 @@ describe("AgentMessageList", () => {
     });
 
     fireEvent.scroll(log);
-    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    log.scrollTop = 0;
     act(() => {
       useAgentStore
         .getState()
         .setSessionMessages("session-1", [message], [textPart("第一段更新")]);
     });
-    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    expect(log.scrollTop).toBe(0);
 
     log.scrollTop = 500;
     fireEvent.scroll(log);
-    vi.mocked(Element.prototype.scrollIntoView).mockClear();
     act(() => {
       useAgentStore
         .getState()
         .setSessionMessages("session-1", [message], [textPart("第一段再次更新")]);
     });
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(log.scrollTop).toBe(1_000);
   });
 });

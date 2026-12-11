@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { AgentCatStatusMark } from "@/components/icons";
+import { AgentMarkdown } from "@/components/agent/agentMarkdown";
 import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import { AgentQuestionCard } from "@/components/agent/agentQuestionCard";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
@@ -93,12 +94,24 @@ function MessageBody({
               {part.content.error.message}
             </span>
           </div>
-        ) : part.type === "reasoning" ? null : (
+        ) : part.type === "reasoning" ? null : message.role === "assistant" ? (
+          <div key={part.id} className="min-w-0">
+            <AgentMarkdown
+              text={part.content.text}
+              status={part.status}
+              variant="answer"
+              ariaLabel="Agent 回复正文"
+            />
+            {part.status === "streaming" && (
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-brand align-middle"
+              />
+            )}
+          </div>
+        ) : (
           <p
             key={part.id}
-            aria-label={
-              message.role === "assistant" ? "Agent 回复正文" : undefined
-            }
             className="whitespace-pre-wrap break-words text-sm leading-6"
           >
             {part.content.text}
@@ -114,6 +127,74 @@ function MessageBody({
     </div>
   );
 }
+
+const AgentMessageItem = memo(function AgentMessageItem({
+  message,
+  parts,
+  sessionId,
+  canRetry,
+  onRetry,
+  onAnswerQuestion,
+}: {
+  message: AgentMessage;
+  parts: AgentMessagePart[];
+  sessionId: string;
+  canRetry: boolean;
+  onRetry?: () => void;
+  onAnswerQuestion?: (input: AnswerQuestionActionInput) => void;
+}) {
+  const isUser = message.role === "user";
+
+  return (
+    <article
+      aria-label={isUser ? "你的消息" : "Agent 消息"}
+      className="flex min-w-0 flex-col gap-1.5"
+    >
+      {!isUser && (
+        <p className="flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium text-textSecondary">
+          <span
+            role="img"
+            aria-label="助手"
+            title="助手"
+            className="inline-flex text-brand"
+          >
+            <AgentCatStatusMark
+              streaming={message.status === "streaming"}
+              className="h-7 w-auto"
+            />
+          </span>
+        </p>
+      )}
+      <div
+        className={cn(
+          "min-w-0",
+          isUser
+            ? "ml-auto max-w-[92%] rounded-2xl rounded-br-md bg-brandSoft px-3.5 py-2.5 text-textPrimary min-[768px]:max-w-[600px]"
+            : "max-w-full px-3.5 py-1 text-textPrimary min-[768px]:pr-10",
+          message.status === "failed" && "text-destructive",
+        )}
+      >
+        <MessageBody
+          message={message}
+          parts={parts}
+          sessionId={sessionId}
+          onAnswerQuestion={onAnswerQuestion}
+        />
+        {canRetry && (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            onClick={onRetry}
+            className="mt-2 h-auto p-0 text-xs"
+          >
+            重试
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+});
 
 function runAnnouncement(
   messages: AgentMessage[],
@@ -181,15 +262,37 @@ export function AgentMessageList({
   );
   const partsByMessageId = useAgentStore((state) => state.partsByMessageId);
   const listRef = useRef<HTMLDivElement>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
+
+  const scrollToEnd = useCallback(() => {
+    const list = listRef.current;
+    if (list) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, []);
 
   useEffect(() => {
     if (!followTail.current) {
       return;
     }
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, partsByMessageId]);
+    scrollToEnd();
+  }, [messages, partsByMessageId, scrollToEnd]);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content || typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (followTail.current) {
+        scrollToEnd();
+      }
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [scrollToEnd]);
 
   return (
     <div
@@ -206,74 +309,37 @@ export function AgentMessageList({
       <p role="status" aria-atomic="true" className="sr-only">
         {runAnnouncement(messages, partsByMessageId)}
       </p>
-      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-4 py-5 min-[768px]:px-5 min-[768px]:py-6">
+      <div
+        ref={contentRef}
+        className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-4 py-5 min-[768px]:px-5 min-[768px]:py-6"
+      >
         {messages.map((message) => {
-          const isUser = message.role === "user";
           const messageParts = partsByMessageId[message.id] ?? [];
           const hasNonRetryableError = messageParts.some(
             (part) =>
               part.type === "error" && !part.content.error.retryable,
           );
-          const canRetry =
+          const canRetry = Boolean(
             onRetry &&
-            message.id === messages.at(-1)?.id &&
-            message.role === "assistant" &&
-            (message.status === "failed" ||
-              message.status === "cancelled" ||
-              message.status === "interrupted") &&
-            !hasNonRetryableError;
+              message.id === messages.at(-1)?.id &&
+              message.role === "assistant" &&
+              (message.status === "failed" ||
+                message.status === "cancelled" ||
+                message.status === "interrupted") &&
+              !hasNonRetryableError,
+          );
           return (
-            <article
+            <AgentMessageItem
               key={message.id}
-              aria-label={isUser ? "你的消息" : "Agent 消息"}
-              className="flex min-w-0 flex-col gap-1.5"
-            >
-              {!isUser && (
-                <p className="flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium text-textSecondary">
-                  <span
-                    role="img"
-                    aria-label="助手"
-                    title="助手"
-                    className="inline-flex text-brand"
-                  >
-                    <AgentCatStatusMark
-                      streaming={message.status === "streaming"}
-                      className="h-7 w-auto"
-                    />
-                  </span>
-                </p>
-              )}
-              <div
-                className={cn(
-                  "min-w-0",
-                  isUser
-                    ? "ml-auto max-w-[92%] rounded-2xl rounded-br-md bg-brandSoft px-3.5 py-2.5 text-textPrimary min-[768px]:max-w-[600px]"
-                    : "max-w-full px-3.5 py-1 text-textPrimary min-[768px]:pr-10",
-                  message.status === "failed" && "text-destructive",
-                )}
-              >
-                <MessageBody
-                  message={message}
-                  parts={messageParts}
-                  sessionId={sessionId}
-                  onAnswerQuestion={onAnswerQuestion}
-                />
-                {canRetry && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    onClick={onRetry}
-                    className="mt-2 h-auto p-0 text-xs"
-                  >
-                    重试
-                  </Button>
-                )}
-              </div>
-            </article>
+              message={message}
+              parts={messageParts}
+              sessionId={sessionId}
+              canRetry={canRetry}
+              onRetry={onRetry}
+              onAnswerQuestion={onAnswerQuestion}
+            />
           );
         })}
-        <div ref={endRef} />
       </div>
     </div>
   );

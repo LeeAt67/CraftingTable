@@ -1,14 +1,16 @@
-import { useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { createHashRouter, RouterProvider, type RouteObject } from "react-router-dom";
+import { AgentRouteFallback } from "@/components/agent/agentRouteFallback";
 import { AppLayout } from "@/layouts/appLayout";
 import { AgentWorkspaceLayout } from "@/layouts/agentWorkspaceLayout";
 import { DocsWorkspaceLayout } from "@/layouts/docsWorkspaceLayout";
 import { TodayWorkspaceLayout } from "@/layouts/todayWorkspaceLayout";
-import AgentPage from "@/pages/agent";
 import DocsEmptyPage from "@/pages/docs";
 import DocPage from "@/pages/docs/docPage";
 import SettingsPage from "@/pages/settings";
 import TodayPage from "@/pages/today";
+
+const AgentPage = lazy(() => import("@/pages/agent"));
 
 export const routes: RouteObject[] = [
   {
@@ -22,8 +24,22 @@ export const routes: RouteObject[] = [
         path: "/agent",
         element: <AgentWorkspaceLayout />,
         children: [
-          { index: true, element: <AgentPage /> },
-          { path: ":sessionId", element: <AgentPage /> },
+          {
+            index: true,
+            element: (
+              <Suspense fallback={<AgentRouteFallback />}>
+                <AgentPage />
+              </Suspense>
+            ),
+          },
+          {
+            path: ":sessionId",
+            element: (
+              <Suspense fallback={<AgentRouteFallback />}>
+                <AgentPage />
+              </Suspense>
+            ),
+          },
         ],
       },
       {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { AgentMarkdown } from "@/components/agent/agentMarkdown";
 import type { AgentReasoningPart } from "@/models/agentContracts";
 
 type ExpansionState = "auto" | "open" | "closed";
@@ -15,7 +16,9 @@ export function AgentReasoningPanel({
     part.content.text.length > 0 ? "closed" : "auto",
   );
   const contentRef = useRef<HTMLDivElement>(null);
+  const markdownRef = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
+  const hasContent = part.content.text.length > 0;
   const expanded =
     expansion === "open" || (expansion === "auto" && !textStarted);
 
@@ -34,7 +37,29 @@ export function AgentReasoningPanel({
     node.scrollTop = node.scrollHeight;
   }, [expanded, part.content.text]);
 
-  if (part.content.text.length === 0) {
+  useEffect(() => {
+    const content = contentRef.current;
+    const markdown = markdownRef.current;
+    if (
+      !content ||
+      !markdown ||
+      !hasContent ||
+      !expanded ||
+      typeof ResizeObserver === "undefined"
+    ) {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (followTail.current) {
+        content.scrollTop = content.scrollHeight;
+      }
+    });
+    observer.observe(markdown);
+    return () => observer.disconnect();
+  }, [expanded, hasContent]);
+
+  if (!hasContent) {
     return null;
   }
 
@@ -68,9 +93,15 @@ export function AgentReasoningPanel({
             followTail.current =
               node.scrollHeight - node.scrollTop - node.clientHeight < 8;
           }}
-          className="max-h-[40vh] overflow-y-auto overscroll-contain whitespace-pre-wrap break-words border-l border-border pl-2.5 text-xs leading-5 text-textSecondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+          className="max-h-[40vh] overflow-y-auto overscroll-contain border-l border-border pl-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
         >
-          {part.content.text}
+          <div ref={markdownRef}>
+            <AgentMarkdown
+              text={part.content.text}
+              status={part.status}
+              variant="reasoning"
+            />
+          </div>
         </div>
       )}
     </div>

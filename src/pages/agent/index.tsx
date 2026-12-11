@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AgentComposer } from "@/components/agent/agentComposer";
 import { AgentEmptyState } from "@/components/agent/agentEmptyState";
@@ -158,12 +158,12 @@ export default function AgentPage() {
     };
   }, [effect, sessionId]);
 
-  const createSession = async () => {
+  const createSession = useCallback(async () => {
     const [created, createError] = await effect.createSession();
     if (!createError && created) {
       navigate(`/agent/${created.session.id}`);
     }
-  };
+  }, [effect, navigate]);
 
   const initialMessages = useMemo(
     () => (detail ? agentSessionDetailToUiMessages(detail) : []),
