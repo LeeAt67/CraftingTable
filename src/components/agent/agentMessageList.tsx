@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
+import { AgentCatStatusMark } from "@/components/icons";
 import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import { AgentQuestionCard } from "@/components/agent/agentQuestionCard";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
@@ -227,31 +228,21 @@ export function AgentMessageList({
               aria-label={isUser ? "你的消息" : "Agent 消息"}
               className="flex min-w-0 flex-col gap-1.5"
             >
-              <p
-                className={cn(
-                  "flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium",
-                  isUser
-                    ? "justify-end text-brand"
-                    : "justify-start text-textSecondary",
-                )}
-              >
-                {!isUser && (
+              {!isUser && (
+                <p className="flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium text-textSecondary">
                   <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-1.5 rounded-full bg-textSecondary",
-                      message.status === "streaming" &&
-                        "animate-pulse bg-brand motion-reduce:animate-none",
-                    )}
-                  />
-                )}
-                <span>{isUser ? "leeat" : "Agent"}</span>
-                {message.status === "streaming" && (
-                  <span className="font-normal text-textSecondary">
-                    · 生成中
+                    role="img"
+                    aria-label="助手"
+                    title="助手"
+                    className="inline-flex text-brand"
+                  >
+                    <AgentCatStatusMark
+                      streaming={message.status === "streaming"}
+                      className="h-7 w-auto"
+                    />
                   </span>
-                )}
-              </p>
+                </p>
+              )}
               <div
                 className={cn(
                   "min-w-0",

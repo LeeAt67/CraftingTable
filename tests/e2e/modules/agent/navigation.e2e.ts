@@ -1,25 +1,22 @@
 import { expect, test } from "@playwright/test";
 import { uniquePrompt } from "../../support/data";
+import { startAgentConversation } from "../../support/navigation";
 
-test("enters the Agent workspace from primary navigation", async ({ page }) => {
+test("starts an Agent conversation from the sidebar action", async ({ page }) => {
   await page.goto("/#/");
-  await page.getByRole("link", { name: "Agent" }).click();
+  await startAgentConversation(page);
 
-  await expect(page).toHaveURL(/#\/agent$/);
+  await expect(page).toHaveURL(/#\/agent\/[0-9a-f-]+/);
   await expect(page.getByRole("heading", { name: "Agent" })).toBeVisible();
   await expect(
-    page.getByRole("complementary", { name: "Agent 会话" }),
+    page.getByRole("region", { name: "Agent 会话" }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Agent" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
 });
 
 test("agent history survives a direct URL reload", async ({ page }) => {
   const prompt = uniquePrompt("持久化测试");
   await page.goto("/#/agent");
-  await page.getByRole("button", { name: "新建会话" }).click();
+  await startAgentConversation(page);
   await expect(page).toHaveURL(/#\/agent\/[0-9a-f-]+/);
 
   await page.getByRole("textbox", { name: "发送给 Agent" }).fill(prompt);

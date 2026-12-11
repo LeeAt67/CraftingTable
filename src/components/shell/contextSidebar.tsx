@@ -1,6 +1,7 @@
+import { cn } from "@/components/utils";
 import { useTodayStore } from "@/controllers/stores/todayStore";
 
-export function ContextSidebar() {
+export function ContextSidebar({ embedded = false }: { embedded?: boolean }) {
   const { items, categories } = useTodayStore();
   const planned = items.filter((item) => item.startAt).length;
   const done = items.filter((item) => item.status === "done").length;
@@ -11,55 +12,102 @@ export function ContextSidebar() {
     { label: "已安排", count: planned },
     { label: "已完成", count: done },
   ];
+  const Container = embedded ? "section" : "aside";
 
   return (
-    <aside
+    <Container
       aria-label="今日上下文"
-      className="h-full w-[88px] shrink-0 border-r border-border bg-surfaceSubtle px-2 py-5 min-[461px]:w-[104px] min-[768px]:w-[184px] min-[1280px]:w-[232px] min-[768px]:px-4"
+      role={embedded ? "region" : undefined}
+      className={cn(
+        "min-h-0",
+        embedded
+          ? "rounded-lg border border-border bg-surface p-4"
+          : "h-full w-[88px] shrink-0 overflow-y-auto border-r border-border bg-surfaceSubtle px-2 py-5 min-[461px]:w-[104px] min-[768px]:w-[184px] min-[1280px]:w-[232px] min-[768px]:px-4",
+      )}
     >
-      <div className="mb-6">
-        <p className="truncate text-sm font-semibold text-textPrimary">今日</p>
-        <p className="mt-1 hidden text-xs text-textSecondary min-[768px]:block">
-          {new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" }).format(
-            new Date(),
+      <div
+        className={cn(
+          "flex items-center justify-between",
+          embedded ? "mb-4 px-0" : "mb-3 px-2.5",
+        )}
+      >
+        <p
+          className={cn(
+            "truncate font-medium",
+            embedded
+              ? "text-sm text-textPrimary"
+              : "text-xs text-textSecondary",
           )}
+        >
+          {embedded ? "今日概览" : "今日"}
         </p>
+        <span className="text-[11px] tabular-nums text-textSecondary">
+          {done}/{items.length}
+        </span>
       </div>
-      <nav aria-label="今日筛选" className="space-y-1">
+      <nav
+        aria-label="今日筛选"
+        className={cn(
+          embedded
+            ? "grid grid-cols-3 gap-1 rounded-md bg-surfaceSubtle p-1"
+            : "space-y-0.5",
+        )}
+      >
         {filters.map((filter, index) => (
           <button
             key={filter.label}
-            className={`flex w-full items-center justify-between rounded-md px-2 py-2 text-xs min-[768px]:text-sm ${
-              index === 0
-                ? "bg-brandSoft text-brand"
-                : "text-textSecondary hover:bg-surface"
-            }`}
+            type="button"
+            className={cn(
+              "w-full items-center rounded-md text-xs text-textBody transition-colors hover:bg-surface hover:text-textPrimary",
+              embedded
+                ? "flex h-8 justify-center gap-1.5"
+                : "flex h-8 justify-between px-2.5",
+              index === 0 &&
+                (embedded
+                  ? "bg-surface font-medium text-brand shadow-sm"
+                  : "bg-brandSoft font-medium text-brand"),
+            )}
           >
             <span className="truncate">{filter.label}</span>
-            <span className="hidden min-[768px]:inline">{filter.count}</span>
+            <span className="text-[10px] tabular-nums">{filter.count}</span>
           </button>
         ))}
       </nav>
-      <div className="mt-8 hidden min-[768px]:block">
-        <div className="flex items-center justify-between text-[11px] text-textSecondary">
-          <span>今日完成度</span>
+      <div className={cn("mt-4", embedded ? "px-0" : "px-2.5")}>
+        <div className="flex items-center justify-between text-[10px] text-textSecondary">
+          <span>完成度</span>
           <span>{progress}%</span>
         </div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-border">
           <div
             className="h-full rounded-full bg-brand"
             style={{ width: `${progress}%` }}
           />
         </div>
       </div>
-      <p className="mb-2 mt-7 hidden text-[11px] font-medium uppercase tracking-wider text-textSecondary min-[768px]:block">
+      <p
+        className={cn(
+          "mb-2 mt-5 text-[10px] font-medium uppercase tracking-wider text-textSecondary",
+          embedded ? "px-0" : "px-2.5",
+        )}
+      >
         分类
       </p>
-      <div className="space-y-1">
+      <div
+        className={cn(
+          embedded ? "flex flex-wrap gap-1.5" : "space-y-0.5",
+        )}
+      >
         {categories.map((category) => (
           <button
             key={category.id}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-xs text-textSecondary hover:bg-surface min-[768px]:text-sm"
+            type="button"
+            className={cn(
+              "flex items-center gap-1.5 text-xs text-textBody transition-colors hover:bg-surfaceSubtle hover:text-textPrimary",
+              embedded
+                ? "h-7 rounded-md border border-border px-2"
+                : "h-8 w-full rounded-lg px-2.5",
+            )}
           >
             <span
               className="size-2 shrink-0 rounded-full"
@@ -69,6 +117,6 @@ export function ContextSidebar() {
           </button>
         ))}
       </div>
-    </aside>
+    </Container>
   );
 }

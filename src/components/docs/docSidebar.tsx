@@ -12,13 +12,14 @@ import {
 } from "@/components/docs/docTree";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/components/utils";
 import { useDocsEffect } from "@/controllers/effects/useDocsEffect";
 import { useDocsStore } from "@/controllers/stores/docsStore";
 import type { DocNodeSummary } from "@/models/docContracts";
 
 export { buildTree };
 
-export function DocSidebar() {
+export function DocSidebar({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const { nodeId } = useParams();
   const effect = useDocsEffect();
@@ -42,7 +43,9 @@ export function DocSidebar() {
     const node = await effect.createNode(kind, null);
     if (node) {
       void effect.loadTree();
-      navigate(`/docs/${node.id}`);
+      if (kind === "document" || !embedded) {
+        navigate(`/docs/${node.id}`);
+      }
     }
   };
 
@@ -52,12 +55,64 @@ export function DocSidebar() {
     setDialog({ type: action, node });
   };
 
+  const Container = embedded ? "section" : "aside";
+
   return (
-    <aside
+    <Container
       aria-label="文档目录"
-      className="flex h-full w-[88px] shrink-0 flex-col border-r border-border bg-surfaceSubtle px-2 py-4 min-[461px]:w-[104px] min-[768px]:w-[220px] min-[768px]:px-3 min-[1280px]:w-[260px]"
+      role={embedded ? "region" : undefined}
+      className={cn(
+        "flex min-h-0 flex-col",
+        embedded
+          ? "mx-auto min-h-full w-full max-w-[1080px] px-4 py-8 min-[768px]:px-8 min-[768px]:py-10"
+          : "h-full w-[88px] shrink-0 border-r border-border bg-surfaceSubtle px-2 py-4 min-[461px]:w-[104px] min-[768px]:w-[220px] min-[768px]:px-3 min-[1280px]:w-[260px]",
+      )}
     >
-      <div className="relative hidden min-[768px]:block">
+      {embedded ? (
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold text-textPrimary min-[768px]:text-2xl">
+              你的文档，都在这里
+            </h1>
+            <p className="mt-2 text-sm text-textSecondary">
+              搜索、文件夹和 Markdown 笔记集中管理，内容会自动保存。
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              aria-label="新建文件夹"
+              onClick={() => void create("folder")}
+              className="h-9 bg-surface"
+            >
+              <FolderPlus aria-hidden="true" size={15} />
+              新建文件夹
+            </Button>
+            <Button
+              type="button"
+              aria-label="新建文档"
+              onClick={() => void create("document")}
+              className="h-9"
+            >
+              <FilePlus2 aria-hidden="true" size={15} />
+              新建文档
+            </Button>
+          </div>
+        </header>
+      ) : (
+        <div className="mb-2 flex items-center justify-between px-0.5">
+          <p className="text-xs font-medium text-textPrimary">文档目录</p>
+        </div>
+      )}
+
+      <div
+        className={cn(
+          "relative",
+          embedded && "mt-6",
+          !embedded && "hidden min-[768px]:block",
+        )}
+      >
         <Search
           aria-hidden="true"
           size={14}
@@ -67,37 +122,55 @@ export function DocSidebar() {
           aria-label="搜索文档"
           value={searchQuery}
           onChange={(event) => effect.search(event.target.value)}
-          placeholder="搜索文档"
-          className="h-8 pl-8 text-sm"
+          placeholder={embedded ? "搜索文档标题" : "搜索文档"}
+          className={cn(
+            "rounded-lg bg-surfaceSubtle pl-8 shadow-none focus-visible:bg-surface",
+            embedded ? "h-10 text-sm" : "h-8",
+          )}
         />
       </div>
 
-      <div className="mt-3 flex items-center gap-1 min-[768px]:justify-start">
-        <Button
-          type="button"
-          variant="ghost"
-          aria-label="新建文档"
-          title="新建文档"
-          onClick={() => void create("document")}
-          className="h-8 flex-1 justify-center gap-1.5 px-1 text-xs text-textPrimary hover:bg-surface min-[768px]:justify-start min-[768px]:px-2"
-        >
-          <FilePlus2 aria-hidden="true" size={14} />
-          <span className="hidden min-[768px]:inline">新建文档</span>
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          aria-label="新建文件夹"
-          title="新建文件夹"
-          onClick={() => void create("folder")}
-          className="h-8 flex-1 justify-center gap-1.5 px-1 text-xs text-textPrimary hover:bg-surface min-[768px]:justify-start min-[768px]:px-2"
-        >
-          <FolderPlus aria-hidden="true" size={14} />
-          <span className="hidden min-[768px]:inline">新建文件夹</span>
-        </Button>
-      </div>
+      {embedded ? (
+        <div className="mt-3 flex items-center justify-between border-b border-border pb-2">
+          <span className="text-xs font-medium text-textPrimary">全部文档</span>
+          <span className="text-[11px] text-textSecondary">
+            {filtering ? "搜索结果" : `${nodes.length} 项`}
+          </span>
+        </div>
+      ) : (
+        <div className="mt-3 flex items-center gap-1 min-[768px]:justify-start">
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label="新建文档"
+            title="新建文档"
+            onClick={() => void create("document")}
+            className="h-8 flex-1 justify-center gap-1.5 px-1 text-xs text-textPrimary hover:bg-surfaceSubtle min-[768px]:justify-start min-[768px]:px-2"
+          >
+            <FilePlus2 aria-hidden="true" size={14} />
+            <span className="hidden min-[768px]:inline">新建文档</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label="新建文件夹"
+            title="新建文件夹"
+            onClick={() => void create("folder")}
+            className="h-8 flex-1 justify-center gap-1.5 px-1 text-xs text-textPrimary hover:bg-surfaceSubtle min-[768px]:justify-start min-[768px]:px-2"
+          >
+            <FolderPlus aria-hidden="true" size={14} />
+            <span className="hidden min-[768px]:inline">新建文件夹</span>
+          </Button>
+        </div>
+      )}
 
-      <nav aria-label="文档树" className="mt-4 min-h-0 flex-1 overflow-y-auto">
+      <nav
+        aria-label="文档树"
+        className={cn(
+          "min-h-0",
+          embedded ? "mt-3 min-h-[360px]" : "mt-4 flex-1 overflow-y-auto",
+        )}
+      >
         {filtering ? (
           <ul className="space-y-0.5" aria-label="搜索结果">
             {searchPhase === "error" && (
@@ -172,14 +245,49 @@ export function DocSidebar() {
             ))}
             <li className="sr-only">目录加载中…</li>
           </ul>
-        ) : (
-          <DocTree
-            nodes={nodes}
-            activeNodeId={nodeId ?? null}
-            onSelect={(node) => navigate(`/docs/${node.id}`)}
-            onAction={handleAction}
-          />
-        )}
+        ) : treePhase === "ready" && nodes.length === 0 ? (
+          <div className="grid min-h-[360px] place-items-center px-4 text-center">
+            <div className="max-w-sm -translate-y-6">
+              <div className="mx-auto grid size-11 place-items-center rounded-xl bg-brandSoft text-brand">
+                <FilePlus2 aria-hidden="true" size={20} />
+              </div>
+              <p className="mt-4 text-sm font-medium text-textPrimary">
+                还没有文档
+              </p>
+              <p className="mt-2 text-sm leading-6 text-textSecondary">
+                新建一篇 Markdown 笔记，之后也能在这里创建文件夹整理。
+              </p>
+              <div className="mt-5 flex items-center justify-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void create("document")}
+                >
+                  <FilePlus2 aria-hidden="true" size={14} />
+                  新建文档
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void create("folder")}
+                >
+                  <FolderPlus aria-hidden="true" size={14} />
+                  新建文件夹
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : nodes.length > 0 ? (
+          <div className={cn(embedded && "py-2")}>
+            <DocTree
+              nodes={nodes}
+              activeNodeId={nodeId ?? null}
+              onSelect={(node) => navigate(`/docs/${node.id}`)}
+              onAction={handleAction}
+            />
+          </div>
+        ) : null}
       </nav>
 
       <DocNodeDialog
@@ -190,6 +298,6 @@ export function DocSidebar() {
         onMove={effect.moveNode}
         onDelete={effect.deleteNode}
       />
-    </aside>
+    </Container>
   );
 }

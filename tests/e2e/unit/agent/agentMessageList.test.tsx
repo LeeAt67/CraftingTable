@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentMessageList } from "@/components/agent/agentMessageList";
@@ -86,6 +92,14 @@ describe("AgentMessageList", () => {
       "aria-live",
     );
     expect(screen.getByRole("status")).toHaveTextContent("Agent 正在回复");
+    const assistant = screen.getByRole("article", { name: "Agent 消息" });
+    expect(
+      within(assistant).getByRole("img", { name: "助手" }),
+    ).toBeInTheDocument();
+    expect(
+      within(assistant).getByRole("img", { name: "助手" }).querySelector("svg"),
+    ).toHaveClass("h-7");
+    expect(within(assistant).queryByText("Agent")).not.toBeInTheDocument();
   });
 
   it("offers retry for the last stopped assistant message", () => {

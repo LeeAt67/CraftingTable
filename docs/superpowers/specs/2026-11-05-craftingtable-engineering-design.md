@@ -1,11 +1,11 @@
 # CraftingTable 工程化设计规范
 
-日期：2026-11-05
+日期：2026-11-05（2026-12-04 更新）
 状态：已确认
-实施状态：分阶段落地
+实施状态：分阶段落地；当前工作台布局与主题系统已实施
 范围：CraftingTable 的代码组织、架构边界、错误处理、契约、测试、安全与文档治理
 适用范围：Desktop、Web，以及后续移动端共用的前端代码
-关联设计：[CraftingTable Agent 设计](./2026-11-05-craftingtable-agent-design.md)
+关联设计：[CraftingTable Agent 设计](./2026-11-05-craftingtable-agent-design.md)、[工作台布局与主题统一](./2026-12-03-craftingtable-workspace-redesign.md)、[主导航品牌图标](./2026-12-03-craftingtable-navigation-brand-mark.md)
 术语基线：[CraftingTable 术语表](../../glossary.md)
 
 ## 1. 目的
@@ -113,6 +113,13 @@ CraftingTable 采用“**目标架构完整采用，系统能力渐进落地**�
 ```text
 src/                          React View、Controller 和前端 Model
   components/
+    agent/
+    docs/
+    icons/
+      pixel-cat/
+    shell/
+    today/
+    ui/
   controllers/
     effects/
     stores/
@@ -480,38 +487,75 @@ Agent 错误矩阵固定如下；“流内”表示 HTTP 已经进入 SSE，只�
 
 ## 11. 设计系统与 UI
 
-- 颜色、表面、边框、文字和强调色必须使用 `src/styles/tokens.css` 中的语义 Token。
-- Light 和 Dark 必须使用同一语义 Token，不在组件内写 `if (dark)` 颜色分支。
-- ShadcnUI 组件允许本地修改，但必须保留键盘、焦点和 aria 行为。
-- 图标按钮必须有可访问名称，未知图标需要 Tooltip。
-- 390px、768px、1024px 和 1440px 不能出现全局横向滚动。
-- 输入框发送必须判断 IME 组合状态，避免中文选词时误提交。
-- 禁止新增业务硬编码颜色；例外只允许二维码、遮罩、SVG 资产等明确场景。
+### 11.1 当前布局基线
 
-`src/styles/tokens.css` 是颜色值的权威来源。文档和原型只使用以下语义 Token：
+- `AppShell` 统一提供宽侧栏、48px 顶栏和主内容区；页面不再各自创建一级导航。
+- 桌面侧栏宽度为 264px，宽屏为 280px，承载品牌、新对话、今日、文档、页面上下文和用户入口。
+- Agent 不作为一级导航项。“新对话”直接创建并进入 Agent；Agent 路由下侧栏展示会话列表，其他页面展示最近 4 个会话。
+- Agent 顶栏不重复显示页面标题；今日、文档和设置页保留轻量页面标题。
+- 今日页在正文展示日期概览、待办、日程和专注信息；文档目录位于文档首页正文，不再保留二级目录栏。
+- 主内容宽度按任务收束：今日和文档使用约 1080px，Agent 消息区使用约 760px，输入器使用约 780px，设置页使用约 768px。
+- 小于 768px 时侧栏切换为带遮罩的抽屉；导航后自动关闭。390px、768px、1024px 和 1440px 不得出现全局横向滚动。
+- 页面切换、菜单、主题和会话状态必须考虑键盘焦点与 `prefers-reduced-motion`。
+
+### 11.2 主题系统
+
+- 主题模式固定为 `auto | light | dark`。`auto` 读取 `prefers-color-scheme` 并监听系统变化；解析结果只写入 `data-theme` 的 `light` 或 `dark`。
+- 强调色固定为 `yolk | coral | matcha | sky | lilac | graphite`，写入 `data-accent`。
+- 外观菜单和设置页必须复用 `AppearanceControls`，不能维护两套主题选项或两套状态。
+- 主题状态由 `themeStore` 持有。当前持久化键为兼容旧数据继续使用 `leeat-theme`，版本为 2；改名必须独立设计迁移，不能直接切换后丢失用户偏好。
+- `useThemeEffect` 负责同步 `data-theme`、`data-accent`、`dark` class 和 `meta[name="theme-color"]`。
+- Light 和 Dark 必须使用同一语义 Token，不在业务组件内写 `if (dark)` 颜色分支。只有图标、阴影或浏览器原生控件确有差异时才允许局部分支。
+- 禁止新增业务硬编码颜色。二维码、遮罩和外部品牌资产等例外必须靠近使用点说明原因。
+- 修改主题色必须同时更新 `tokens.css`、`themeStore` 选项、主题测试和本文档。
+
+### 11.3 组件与图标
+
+- ShadcnUI 组件允许本地修改，但必须保留键盘、焦点和 aria 行为。
+- 图标按钮必须有可访问名称；不直观的图标需要 Tooltip。
+- 项目品牌 SVG 统一放在 `src/components/icons`，业务组件只从 `@/components/icons` 导入。
+- 像素猫作为一个组件族维护：`pixelCatGlyph.tsx` 统一 SVG 外壳，`pixelCatPaths.ts` 保存路径数据，`pixelCatMark.tsx` 和 `agentCatStatusMark.tsx` 分别表达静态品牌与 Agent 状态。
+- 除 `pixelCatGlyph.tsx` 这类统一 SVG 外壳外，业务组件不得直接新增裸 `<svg>`。图标组件默认 `aria-hidden`，由交互按钮提供可访问名称。
+- Agent 助手头像使用 28px 像素猫。生成中闭眼并显示 1 至 3 个 Z；完成后睁眼并按 5 秒周期眨眼。
+
+### 11.4 语义 Token
+
+`src/styles/tokens.css` 是颜色值的唯一权威来源。文档和原型只使用以下语义 Token：
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `background` | `#F2F5F8` | `#17191D` |
-| `surface` | `#FFFFFF` | `#1E2126` |
-| `surfaceSubtle` | `#F7F8FA` | `#25292F` |
-| `textPrimary` | `#1D2129` | `#F1F3F5` |
-| `textBody` | `#4E5969` | `#C9CDD4` |
-| `textSecondary` | `#86909C` | `#969CA6` |
-| `border` | `#D8DEE9` | `#30353C` |
-| `brand` | `#5468FF` | `#7B8AFF` |
-| `brandHover` | `#7080FF` | `#98A4FF` |
-| `brandSoft` | `#EEF0FF` | `rgba(123, 138, 255, 0.14)` |
-| `success` | `#00B42A` | `#46D16C` |
-| `destructive` | `#D92D20` | `#F97066` |
-| `radius` | `8px` | `8px` |
+| `background` | `#FFFFFF` | `#191614` |
+| `surface` | `#FFFFFF` | `#221E1B` |
+| `surfaceSubtle` | `#F6F3EE` | `#241F1B` |
+| `surfaceHover` | `#F1ECE3` | `#2C2722` |
+| `textPrimary` | `#2F2B26` | `#ECE7DF` |
+| `textBody` | `#6B655C` | `#ACA49A` |
+| `textSecondary` | `#9A938A` | `#7D766C` |
+| `border` | `#E9E4DA` | `#35322D` |
+| `borderStrong` | `#D7D0C3` | `#4A463F` |
+| `success` | `#3F7D4E` | `#85B98C` |
+| `destructive` | `#B4503A` | `#F09984` |
+| `radius` | `10px` | `10px` |
+
+强调色由成组的 `brand`、`brandHover`、`brandSoft` 和 `brandForeground` 表达：
+
+| 名称 | `data-accent` | Light `brand` | Dark `brand` |
+| --- | --- | --- | --- |
+| 蛋黄 | `yolk` | `#BF8420` | `#DDB256` |
+| 虾仁 | `coral` | `#C46545` | `#E08B70` |
+| 抹茶 | `matcha` | `#5F7F53` | `#8EAE7F` |
+| 天青 | `sky` | `#46718F` | `#7BA4BF` |
+| 藕荷 | `lilac` | `#6D5F92` | `#A191C8` |
+| 石墨 | `graphite` | `#5B544A` | `#A79F93` |
 
 颜色值变更必须同时更新 Token 源文件、本文表格、主题测试和受影响的视觉原型。禁止只改截图或文档中的一处分叉值。
 
-工程检查入口：
+### 11.5 工程检查入口
 
-- `pnpm check:tokens` 扫描新增硬编码颜色。
+- `pnpm typecheck` 检查主题 Store、外观控件和组件类型。
+- `pnpm test` 覆盖主题 Store、外观控件、导航、Agent 状态猫和页面布局。
 - `pnpm test:e2e` 覆盖 Light / Dark、响应式和无障碍关键路径。
+- `pnpm build` 验证生产构建；已知单个前端 chunk 超过 500 kB，作为独立性能事项处理。
 
 ## 12. 测试规范
 

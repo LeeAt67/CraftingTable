@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { uniquePrompt } from "../../support/data";
+import { startAgentConversation } from "../../support/navigation";
 
 test("creates a session and completes a message", async ({ page }) => {
   const prompt = uniquePrompt("整理今天的重点");
   await page.goto("/#/agent");
-  await page.getByRole("button", { name: "新建会话" }).click();
+  await startAgentConversation(page);
   await expect(page).toHaveURL(/#\/agent\/.+/);
 
   const composer = page.getByRole("textbox", { name: "发送给 Agent" });
@@ -22,7 +23,7 @@ test("stops and retries a reply without duplicating the user message", async ({
   page,
 }) => {
   await page.goto("/#/agent");
-  await page.getByRole("button", { name: "新建会话" }).click();
+  await startAgentConversation(page);
   const composer = page.getByRole("textbox", { name: "发送给 Agent" });
   await composer.fill("停止后重试");
   await page.getByRole("button", { name: "发送" }).click();
@@ -47,7 +48,7 @@ test("agent continues after a page reload during generation", async ({
   page,
 }) => {
   await page.goto("/#/agent");
-  await page.getByRole("button", { name: "新建会话" }).click();
+  await startAgentConversation(page);
   await page
     .getByRole("textbox", { name: "发送给 Agent" })
     .fill("慢速恢复测试");

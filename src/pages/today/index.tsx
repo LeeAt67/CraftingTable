@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ContextSidebar } from "@/components/shell/contextSidebar";
 import { ItemTimeline } from "@/components/today/itemTimeline";
 import { QuickCapture } from "@/components/today/quickCapture";
 import { SummaryStrip } from "@/components/today/summaryStrip";
@@ -11,7 +12,7 @@ import type { Item } from "@/models/contracts";
 
 export default function TodayPage() {
   const [open, setOpen] = useState(false);
-  const { items, categories, phase, errorMessage } = useTodayStore();
+  const { items, phase, errorMessage } = useTodayStore();
   const { createItem, completeItem, uncompleteItem, retryToday } =
     useTodayEffect();
 
@@ -22,7 +23,7 @@ export default function TodayPage() {
   };
 
   return (
-    <section className="mx-auto w-full max-w-5xl px-4 py-8 min-[768px]:px-8">
+    <section className="mx-auto w-full max-w-[1080px] px-4 py-8 min-[768px]:px-8 min-[768px]:py-10">
       <TodayHeader onCreate={() => setOpen(true)} />
 
       {phase === "loading" && (
@@ -48,16 +49,9 @@ export default function TodayPage() {
 
       {(phase === "ready" || phase === "idle") && (
         <>
-          <SummaryStrip items={items} />
-          <div className="mt-4 flex flex-wrap gap-2">
-            {categories.map((category) => (
-              <span
-                key={category.id}
-                className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-textBody"
-              >
-                {category.name}
-              </span>
-            ))}
+          <div className="mt-8 grid items-stretch gap-4 min-[1200px]:grid-cols-[minmax(0,1fr)_300px]">
+            <SummaryStrip items={items} />
+            <ContextSidebar embedded />
           </div>
           <ItemTimeline items={items} onToggle={toggleItem} />
         </>

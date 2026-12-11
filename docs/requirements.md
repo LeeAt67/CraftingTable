@@ -87,8 +87,8 @@
 
 | 编号 | 需求 | 优先级 | 状态 | 调研 / 设计文档 |
 | --- | --- | --- | --- | --- |
-| S-01 | 设置页信息架构：外观、数据、关于 | P0 | 待实现 | [验收标准 S-01](./research/2026-11-05-non-agent-workbench-requirement-research.md)；当前为静态占位页 |
-| S-02 | 外观设置：浅色 / 深色 / 跟随系统 | P0 | 待实现 | [验收标准 S-02](./research/2026-11-05-non-agent-workbench-requirement-research.md)；当前仅手动两态，持久化键为 `leeat-theme` |
+| S-01 | 设置页信息架构：外观、数据、关于 | P0 | 部分实现 | [验收标准 S-01](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[工作台设计](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)；外观设置已落地，数据与关于未实现 |
+| S-02 | 外观设置：浅色 / 深色 / 跟随系统 | P0 | 已实现 | [验收标准 S-02](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[工作台设计](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)；支持 `auto | light | dark`、六套主题色和旧数据迁移，持久化键兼容 `leeat-theme` |
 | S-03 | 偏好设置：每周起始日、12/24 小时制、默认分类 | P2 | 待实现 | [验收标准 S-03](./research/2026-11-05-non-agent-workbench-requirement-research.md) |
 | S-04 | 数据管理：导出、导入、备份 | P1 | 待实现 | [验收标准 S-04](./research/2026-11-05-non-agent-workbench-requirement-research.md) |
 | S-05 | 关于与诊断 | P2 | 待实现 | [验收标准 S-05](./research/2026-11-05-non-agent-workbench-requirement-research.md) |
@@ -100,10 +100,12 @@
 
 | 编号 | 需求 | 优先级 | 状态 | 调研 / 设计文档 |
 | --- | --- | --- | --- | --- |
-| N-01 | 导航激活状态与页面标题一致 | P1 | 部分实现 | [验收标准 N-01](./research/2026-11-05-non-agent-workbench-requirement-research.md)；`NavLink` 已有激活态与 `aria-label`，页面标题映射未做 |
+| N-01 | 导航激活状态与页面标题一致 | P1 | 已实现 | [验收标准 N-01](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[工作台设计](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)；顶栏标题映射完成，Agent 路由按设计隐藏重复标题 |
 | N-02 | 深链与浏览器历史 | P1 | 待实现 | [验收标准 N-02](./research/2026-11-05-non-agent-workbench-requirement-research.md)；依赖 T-01、T-02 |
-| N-03 | 窄屏侧栏可展开 | P2 | 部分实现 | [验收标准 N-03](./research/2026-11-05-non-agent-workbench-requirement-research.md)；当前窄屏只压缩为窄栏，没有抽屉 |
+| N-03 | 窄屏侧栏可展开 | P2 | 已实现 | [验收标准 N-03](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[工作台设计](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)；小于 768px 使用带遮罩抽屉，导航后自动关闭 |
 | N-04 | 跳过导航与焦点管理 | P1 | 待实现 | [验收标准 N-04](./research/2026-11-05-non-agent-workbench-requirement-research.md) |
+| N-05 | 主导航品牌位使用像素猫首页图标 | P2 | 已实现 | [设计](./superpowers/specs/2026-12-03-craftingtable-navigation-brand-mark.md) |
+| N-06 | 按参考工作台统一全站布局、明暗模式和六套主题色 | P1 | 已实现 | [设计](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md) |
 
 ### 3.5 今日 API 与数据（A）
 
@@ -129,7 +131,7 @@
 | Q-02 | 响应式与触摸目标 | P1 | 部分实现 | [验收标准 Q-02](./research/2026-11-05-non-agent-workbench-requirement-research.md)；390/768/1024/1440 无横向滚动已有 E2E，触摸目标尺寸未校验 |
 | Q-03 | 性能预算 | P2 | 待实现 | [验收标准 Q-03](./research/2026-11-05-non-agent-workbench-requirement-research.md) |
 | Q-04 | 观测与隐私日志 | P1 | 部分实现 | [验收标准 Q-04](./research/2026-11-05-non-agent-workbench-requirement-research.md)；已有 `requestId` 与请求日志，前端错误上报与脱敏检查未做 |
-| Q-05 | 测试基线 | P0 | 部分实现 | [验收标准 Q-05](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[测试策略调研 §8 阶段 1](./research/2026-11-06-testing-strategy.md)；后端 122 个 Go 测试、前端 100 个 Vitest 用例已通过，但边界覆盖按分支点核算仍缺口较大：`scheduledSeconds` 负值保护、`today_tools.go` 四条错误路径、`todayStore` 不变量、`apiModel` 五条分支均无用例 |
+| Q-05 | 测试基线 | P0 | 部分实现 | [验收标准 Q-05](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[测试策略调研 §8 阶段 1](./research/2026-11-06-testing-strategy.md)；后端 122 个 Go 测试、前端 154 个 Vitest 用例已通过，但边界覆盖按分支点核算仍缺口较大：`scheduledSeconds` 负值保护、`today_tools.go` 四条错误路径、`todayStore` 不变量、`apiModel` 五条分支均无用例 |
 | Q-06 | 测试基础设施与质量门禁：覆盖率采集、CI、竞态与随机顺序、不稳定用例检测 | P0 | 待实现 | [测试策略调研 §2.3、§5.4、§8 阶段 0/3](./research/2026-11-06-testing-strategy.md)；实测缺口：无 CI、无 `golangci-lint`、无 ESLint、未装 `@vitest/coverage-v8`、集成测试因独立进程贡献 0% 覆盖率、Playwright `trace` 因未配 `retries` 永不生效 |
 | Q-07 | 测试体系按调研路线落地：边界分类法、书写规范、用例正确性验证 | P0 | 待实现 | [测试策略调研 §4、§6、§7、§8](./research/2026-11-06-testing-strategy.md)；交付物为八类边界分类法、分支清单表、命名与断言规范、变异测试与不稳定用例检测，按 §8 阶段 1/2/4 执行 |
 
@@ -230,6 +232,8 @@
 | [SQLite 迁移 PostgreSQL 条件调研](./research/2026-11-06-sqlite-to-postgresql-migration-conditions.md) | 调研 | D-01 | 调研结论，当前不迁移 |
 | [测试策略调研](./research/2026-11-06-testing-strategy.md) | 调研 | Q-05、Q-06 | 调研结论，未进入设计 |
 | [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md) | 调研 | K-01、K-02、K-03 | 调研结论，当前不做知识库 |
+| [工作台布局与主题统一](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md) | 设计 | N-01、N-03、N-06、S-01、S-02 | 已实施 |
+| [主导航品牌图标](./superpowers/specs/2026-12-03-craftingtable-navigation-brand-mark.md) | 设计 | N-05 | 已实施 |
 | [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md) | 设计 | AG 系列的现有基线 | 已确认 |
 | [Agent SDK 与 npm 拆包设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md) | 设计 | AG-02、AG-10 | 设计基线已确认 |
 | [Agent SDK 实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-sdk.md) | 计划 | AG-02、AG-10 | 已交付 |
@@ -251,6 +255,7 @@
 | 2026-11-05 | 今日服务端契约：日期查询、固定宽度时间、软删与恢复 | A-01、A-02、A-03 | [设计](./superpowers/specs/2026-11-05-craftingtable-today-server-design.md)、[计划](./superpowers/plans/2026-11-05-craftingtable-today-server.md) |
 | 2026-12-04 | Agent 迁移到 Vercel AI SDK，旧 Go 内嵌 Runtime 退出主路径 | AG-02、AG-10 | [设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)、[计划](./superpowers/plans/2026-12-04-craftingtable-agent-sdk.md) |
 | 2026-12-04 | Agent Runtime 迁移到 CraftingTable 自包含包，Vercel AI SDK 退出生产依赖 | AG-02、AG-10、AG-11 | [设计](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md)、[计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md) |
+| 2026-12-04 | 工作台布局、主题系统与像素猫品牌组件落地 | N-01、N-03、N-05、N-06、S-01、S-02 | [工作台设计](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)、[品牌图标设计](./superpowers/specs/2026-12-03-craftingtable-navigation-brand-mark.md) |
 
 ## 6. 相关文档
 

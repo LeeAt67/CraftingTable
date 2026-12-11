@@ -8,14 +8,14 @@ test.skip(
 test.beforeEach(async ({ page }) => {
   await page.goto("/#/docs");
   await expect(
-    page.getByRole("complementary", { name: "文档目录" }),
+    page.getByRole("region", { name: "文档目录" }),
   ).toBeVisible();
 });
 
 test("creates a document, edits it, and keeps content after reload", async ({
   page,
 }) => {
-  await page.getByRole("button", { name: "新建文档" }).click();
+  await page.getByRole("button", { name: "新建文档" }).first().click();
 
   const title = page.getByLabel("文档标题");
   await expect(title).toBeVisible();
@@ -48,7 +48,7 @@ test("creates a document, edits it, and keeps content after reload", async ({
 test("groups a document into a folder and searches it", async ({ page }) => {
   const tree = page.getByRole("navigation", { name: "文档树" });
 
-  await page.getByRole("button", { name: "新建文件夹" }).click();
+  await page.getByRole("button", { name: "新建文件夹" }).first().click();
   await expect(tree.getByText("未命名文件夹", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "操作 未命名文件夹" }).click();
@@ -58,8 +58,11 @@ test("groups a document into a folder and searches it", async ({ page }) => {
 
   await expect(page.getByRole("button", { name: "操作 工作" })).toBeVisible();
 
-  await page.getByRole("button", { name: "新建文档" }).click();
+  await page.getByRole("button", { name: "新建文档" }).first().click();
   await page.getByLabel("文档标题").fill("接口说明");
+  await expect(page.getByLabel("文档标题")).toHaveValue("接口说明");
+
+  await page.getByRole("link", { name: "返回文档库" }).click();
   await expect(
     page.getByRole("button", { name: "操作 接口说明" }),
   ).toBeVisible();

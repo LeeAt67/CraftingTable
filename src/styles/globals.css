@@ -19,17 +19,121 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--textPrimary);
-  font-family: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  body,
+  body * {
+    scrollbar-color: var(--textSecondary) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+body *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track,
+body *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html::-webkit-scrollbar-button,
+body::-webkit-scrollbar-button,
+body *::-webkit-scrollbar-button {
+  width: 0;
+  height: 0;
+  border: 0;
+  background: transparent;
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb,
+body *::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--textSecondary) 45%, transparent);
+}
+
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover,
+body *::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--textSecondary) 65%, transparent);
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+@keyframes agent-cat-zzz-two {
+  0%,
+  32% {
+    opacity: 0;
+  }
+
+  33%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes agent-cat-zzz-three {
+  0%,
+  65% {
+    opacity: 0;
+  }
+
+  66%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes agent-cat-blink {
+  0%,
+  93%,
+  100% {
+    opacity: 0;
+  }
+
+  94%,
+  96% {
+    opacity: 1;
+  }
+}
+
+.agent-cat-z-2,
+.agent-cat-z-3 {
+  opacity: 0;
+  will-change: opacity;
+}
+
+.agent-cat-z-2 {
+  animation: agent-cat-zzz-two 1.8s steps(1, end) infinite;
+}
+
+.agent-cat-z-3 {
+  animation: agent-cat-zzz-three 1.8s steps(1, end) infinite;
+}
+
+.agent-cat-eyes-closed {
+  opacity: 0;
+  animation: agent-cat-blink 5s steps(1, end) infinite;
+  will-change: opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
