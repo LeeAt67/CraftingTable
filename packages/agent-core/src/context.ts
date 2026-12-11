@@ -2,14 +2,14 @@ import type {
   ModelMessage,
   ModelToolDefinition,
 } from "@craftingtable/agent-model";
-import type { SkillDefinition } from "@craftingtable/agent-skills";
+import {
+  LEGACY_SKILL_LOAD_TOOL_NAME,
+  LOAD_SKILL_TOOL_NAME,
+  type SkillDefinition,
+} from "@craftingtable/agent-skills";
 import type { ToolDefinition } from "@craftingtable/agent-tools";
 import { ASK_QUESTION_TOOL_NAME } from "./builtins/ask-question";
-import {
-  SKILL_LOAD_DESCRIPTION,
-  SKILL_LOAD_INPUT_SCHEMA,
-  SKILL_LOAD_TOOL_NAME,
-} from "./builtins/skill-load";
+import { createSkillLoadModelTool } from "./builtins/skill-load";
 
 type InternalZodDefinition = {
   typeName?: string;
@@ -100,12 +100,6 @@ export function toModelToolDefinition(
   };
 }
 
-export const skillLoadModelTool: ModelToolDefinition = Object.freeze({
-  name: SKILL_LOAD_TOOL_NAME,
-  description: SKILL_LOAD_DESCRIPTION,
-  inputSchema: SKILL_LOAD_INPUT_SCHEMA,
-});
-
 export function exposedToolNames(options: {
   toolNames: readonly string[];
   hasSkills: boolean;
@@ -120,7 +114,7 @@ export function exposedToolNames(options: {
   if (options.activeSkills.length === 0) {
     return Object.freeze(
       [
-        SKILL_LOAD_TOOL_NAME,
+        LEGACY_SKILL_LOAD_TOOL_NAME,
         ...(askQuestionAvailable ? [ASK_QUESTION_TOOL_NAME] : []),
       ].sort(),
     );
@@ -141,13 +135,25 @@ export function exposedToolNames(options: {
 export function buildModelToolList(options: {
   tools: readonly ToolDefinition[];
   exposedNames: readonly string[];
+  skillNames: readonly string[];
 }): ModelToolDefinition[] {
   const toolsByName = new Map(
     options.tools.map((tool) => [tool.name, tool]),
   );
   return options.exposedNames.flatMap((name) => {
-    if (name === SKILL_LOAD_TOOL_NAME) {
-      return [skillLoadModelTool];
+    if (
+      name === LOAD_SKILL_TOOL_NAME ||
+      name === LEGACY_SKILL_LOAD_TOOL_NAME
+    ) {
+      const skillTool = createSkillLoadModelTool(options.skillNames);
+      if (!skillTool) {
+        return [];
+      }
+      return [
+        name === LEGACY_SKILL_LOAD_TOOL_NAME
+          ? { ...skillTool, name: LEGACY_SKILL_LOAD_TOOL_NAME }
+          : skillTool,
+      ];
     }
     const tool = toolsByName.get(name);
     return tool ? [toModelToolDefinition(tool)] : [];

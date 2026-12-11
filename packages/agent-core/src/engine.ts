@@ -672,6 +672,11 @@ async function* executeRun(
       tools: buildModelToolList({
         tools: options.registeredTools,
         exposedNames,
+        skillNames:
+          options.skills
+            ?.list()
+            .filter((skill) => skill.enabled)
+            .map((skill) => skill.name) ?? [],
       }),
       toolChoice: "auto",
     };
