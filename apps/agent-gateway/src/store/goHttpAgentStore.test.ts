@@ -169,6 +169,43 @@ describe("GoHttpAgentStore", () => {
     });
   });
 
+  it("sends the model step terminal status and error code", async () => {
+    let requestUrl = "";
+    let requestBody: unknown;
+    const baseURL = await startServer(async (request, response) => {
+      requestUrl = request.url ?? "";
+      for await (const chunk of request) {
+        requestBody = JSON.parse(String(chunk));
+      }
+      response.statusCode = 204;
+      response.end();
+    });
+    const store = new GoHttpAgentStore({ baseURL, token: "test-token" });
+
+    await store.completeModelStep({
+      runId: "run-1",
+      stepId: "step-1",
+      stepNumber: 0,
+      status: "failed",
+      text: "",
+      reasoningText: "",
+      finishReason: "error",
+      errorCode: "RUNTIME_MAX_STEPS",
+    });
+
+    expect(requestUrl).toBe("/internal/agent/model-step/complete");
+    expect(requestBody).toEqual({
+      runId: "run-1",
+      stepId: "step-1",
+      stepNumber: 0,
+      status: "failed",
+      text: "",
+      reasoningText: "",
+      finishReason: "error",
+      errorCode: "RUNTIME_MAX_STEPS",
+    });
+  });
+
   it("forwards the Core tool invocation ID unchanged", async () => {
     let requestUrl = "";
     let requestBody: unknown;

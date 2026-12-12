@@ -48,9 +48,11 @@ export type CompleteModelStepInput = {
   runId: string;
   stepId: string;
   stepNumber: number;
+  status: Exclude<AgentRun["status"], "running">;
   text: string;
   reasoningText?: string;
   finishReason?: unknown;
+  errorCode?: string;
 };
 
 export type StartToolInvocationInput = {

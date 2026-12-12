@@ -101,11 +101,15 @@ export class AgentStoreRunAdapter implements AgentRunStore {
       runId: input.runId,
       stepId: persistedStepId,
       stepNumber: input.index,
+      status: input.status,
       text: input.assistantText ?? this.#assistantText,
       reasoningText: input.reasoningText ?? this.#reasoningText,
       ...(input.finishReason === undefined
         ? {}
         : { finishReason: input.finishReason }),
+      ...(input.error === undefined
+        ? {}
+        : { errorCode: input.error.code }),
     });
   }
 

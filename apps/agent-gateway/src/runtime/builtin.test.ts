@@ -73,6 +73,35 @@ describe("AgentStoreRunAdapter", () => {
     );
   });
 
+  it("forwards the terminal model step status and error code", async () => {
+    const { adapter, completeModelStep } = adapterWithStore();
+
+    await adapter.finishStep({
+      runId: run.runId,
+      stepId: "runtime-step-0",
+      kind: "model",
+      index: 0,
+      status: "failed",
+      assistantText: "",
+      reasoningText: "",
+      finishReason: "error",
+      error: {
+        code: "RUNTIME_MAX_STEPS",
+        kind: "runtime",
+        message: "Run exceeded maxSteps=8",
+        retryable: false,
+      },
+      finishedAt: "2026-12-04T00:00:01.000Z",
+    });
+
+    expect(completeModelStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failed",
+        errorCode: "RUNTIME_MAX_STEPS",
+      }),
+    );
+  });
+
   it("creates a persisted step after the initial model step", async () => {
     const { adapter, startModelStep } = adapterWithStore();
 

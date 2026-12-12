@@ -100,12 +100,16 @@ export function createAgentEffect(
     }
   };
 
-  const loadSession = async (sessionId: string) => {
+  const loadSession = async (
+    sessionId: string,
+    options: { force?: boolean } = {},
+  ) => {
     const stateAtStart = useAgentStore.getState();
     const startedDuringLocalRun =
-      stateAtStart.liveRun?.sessionId === sessionId ||
-      (stateAtStart.activeSessionId === sessionId &&
-        stateAtStart.sendPhase === "submitting");
+      options.force !== true &&
+      (stateAtStart.liveRun?.sessionId === sessionId ||
+        (stateAtStart.activeSessionId === sessionId &&
+          stateAtStart.sendPhase === "submitting"));
     const generation = ++loadGeneration;
 
     try {

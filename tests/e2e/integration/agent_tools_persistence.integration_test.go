@@ -42,6 +42,53 @@ func createPersistenceTestRun(
 	return execution
 }
 
+func TestCompleteAgentModelStepPersistsTerminalStatusAndErrorCode(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "complete-model-step.sqlite")
+	db, err := testkit.OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	execution := createPersistenceTestRun(t, db, "complete-model-step")
+
+	if err := db.CompleteAgentModelStep(
+		ctx,
+		testkit.CompleteAgentModelStepRecord{
+			RunID:     execution.Run.ID,
+			StepID:    execution.ModelStepID,
+			Status:    "failed",
+			ErrorCode: "RUNTIME_MAX_STEPS",
+		},
+	); err != nil {
+		t.Fatalf("CompleteAgentModelStep() error = %v", err)
+	}
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	var status string
+	var errorCode sql.NullString
+	if err := raw.QueryRowContext(
+		ctx,
+		`SELECT status, error_code FROM agent_steps WHERE id = ?`,
+		execution.ModelStepID,
+	).Scan(&status, &errorCode); err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" ||
+		!errorCode.Valid ||
+		errorCode.String != "RUNTIME_MAX_STEPS" {
+		t.Fatalf(
+			"stored model step status=%q errorCode=%q, want failed/RUNTIME_MAX_STEPS",
+			status,
+			errorCode.String,
+		)
+	}
+}
+
 func TestMigration005AddsToolStepsAndInvocations(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "tool-migration.sqlite")

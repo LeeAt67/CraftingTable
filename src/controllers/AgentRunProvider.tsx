@@ -139,9 +139,18 @@ export function AgentRunProvider({
     }
     stopping.current = true;
     void (async () => {
-      await Promise.allSettled([run.stop(), effect.cancelRun(sessionId)]);
-      await effect.loadSession(sessionId);
-      stopping.current = false;
+      try {
+        await Promise.allSettled([run.stop(), effect.cancelRun(sessionId)]);
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          const [detail] = await effect.loadSession(sessionId, { force: true });
+          if (detail?.activeRun?.status !== "running") {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      } finally {
+        stopping.current = false;
+      }
     })();
   }, [effect, run, sessionId]);
 

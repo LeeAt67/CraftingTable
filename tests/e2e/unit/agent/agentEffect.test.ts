@@ -133,6 +133,36 @@ describe("AgentEffect", () => {
     expect(useAgentStore.getState().sendPhase).toBe("streaming");
   });
 
+  it("force-refreshes a final session after a local run is stopping", async () => {
+    const detail = sessionDetail("session-stopped", {
+      messages: [
+        {
+          id: "assistant-stopped",
+          sessionId: "session-stopped",
+          seq: 2,
+          role: "assistant",
+          status: "cancelled",
+          createdAt: "2026-11-05T00:00:00.000Z",
+          updatedAt: "2026-11-05T00:00:01.000Z",
+        },
+      ],
+    });
+    const model: AgentSessionClient = {
+      ...createFakeAgentModel(),
+      getSession: async () => [detail, null],
+    };
+    const effect = createAgentEffect(model);
+    useAgentStore.getState().setActiveSession("session-stopped");
+    useAgentStore.getState().setSendPhase("submitting");
+
+    await effect.loadSession("session-stopped", { force: true });
+
+    expect(
+      useAgentStore.getState().messagesBySessionId["session-stopped"],
+    ).toEqual(detail.messages);
+    expect(useAgentStore.getState().sendPhase).toBe("idle");
+  });
+
   it("does not let a stale response replace the latest session", async () => {
     const base = createFakeAgentModel();
     const [sessionA] = await base.createSession({ clientRequestId: "a" });

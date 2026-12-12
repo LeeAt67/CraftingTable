@@ -27,6 +27,11 @@ test("stops and retries a reply without duplicating the user message", async ({
   const composer = page.getByRole("textbox", { name: "发送给 Agent" });
   await composer.fill("停止后重试");
   await page.getByRole("button", { name: "发送" }).click();
+  await expect(
+    page
+      .getByRole("log", { name: "会话消息" })
+      .getByText("已收到：停止后重试"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "停止" }).click();
 
   await expect(page.getByRole("button", { name: "重试" })).toBeVisible();

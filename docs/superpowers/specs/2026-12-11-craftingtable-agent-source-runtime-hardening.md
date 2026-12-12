@@ -144,8 +144,7 @@ export type AgentStopReason =
   | "max-steps"
   | "max-tool-calls"
   | "cancelled"
-  | "fatal-error"
-  | "runtime-incomplete";
+  | "fatal-error";
 
 export type AgentStopDecision =
   | { stopped: false }
@@ -165,11 +164,13 @@ export type AgentStopDecision =
 | `max-tool-calls` | `failed` | `RUNTIME_MAX_TOOL_CALLS` |
 | `cancelled` | `cancelled` | `RUNTIME_CANCELLED` |
 | `fatal-error` | `failed` | 原错误码 |
-| `runtime-incomplete` | `failed` | `RUNTIME_NO_TERMINAL_STATE` |
 
 Step 与 Run 仍分开持久化。显式停止原因只作为 Core 的内部决策结果存在，
 不改变 `AgentEvent` SSE Schema；现有 `run-finish.data.status`、
 `finishReason` 和 `error` 仍是前端契约。
+
+`RUNTIME_NO_TERMINAL_STATE` 是主循环退出时的防御性兜底，不属于
+`evaluateAgentStop` 的返回原因；正常轮次必须由上述五个原因之一收口。
 
 ### 4.3 Skill catalog 与 `loadSkill`
 

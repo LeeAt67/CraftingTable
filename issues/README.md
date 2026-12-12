@@ -41,6 +41,8 @@ CraftingTable 的缺陷索引。**维护规范见 [AGENTS.md](./AGENTS.md)**，�
 | [BUG-004](./agent/BUG-004-root-scrollbar-from-katex-mathml.md) | KaTeX MathML 撑出页面外层滚动条 | P2 | 已关闭 | 2026-12-11 |
 | [BUG-005](./agent/BUG-005-null-tool-call-delta-fields.md) | Provider 显式 `null` 工具分片导致 Agent Run 失败 | P1 | 已关闭 | 2026-12-11 |
 | [BUG-006](./agent/BUG-006-ask-question-model-encodes-union-fields-as-strings.md) | `ask_question` 的 `anyOf` Schema 使 MiMo 把字段编码为字符串 | P1 | 已关闭 | 2026-12-11 |
+| [BUG-007](./agent/BUG-007-model-step-terminal-status-dropped.md) | 模型 Step 终态与错误码在 Gateway 适配层丢失 | P1 | 已关闭 | 2026-12-12 |
+| [BUG-008](./agent/BUG-008-cancel-final-state-refresh-race.md) | 取消后终态落库竞态使重试按钮消失 | P1 | 已关闭 | 2026-12-12 |
 
 其它模块尚无登记。出现第一条 issue 时，在 [AGENTS.md](./AGENTS.md) §1 的模块表登记一行，再创建同名目录。
 
