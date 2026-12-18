@@ -19,7 +19,7 @@ export function loadGatewayConfig(
   const port = parsePositiveInteger(env.AGENT_GATEWAY_PORT, 3002, true);
   const maxSteps = parsePositiveInteger(
     env.CRAFTINGTABLE_AGENT_MAX_MODEL_STEPS,
-    4,
+    8,
     false,
   );
   return {

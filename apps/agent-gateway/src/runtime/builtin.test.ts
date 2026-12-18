@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentStore, CreateRunResult } from "@craftingtable/agent";
+import type { AgentEvent } from "@craftingtable/agent-protocol";
 import { AgentStoreRunAdapter } from "./builtin";
 
 const run: CreateRunResult = {
@@ -99,6 +100,56 @@ describe("AgentStoreRunAdapter", () => {
         status: "failed",
         errorCode: "RUNTIME_MAX_STEPS",
       }),
+    );
+  });
+
+  it("persists only the current step text when terminal Step metadata omits text", async () => {
+    const { adapter, completeModelStep } = adapterWithStore();
+    const textDelta = (stepId: string, text: string, seq: number) =>
+      ({
+        version: 1,
+        id: `event-${seq}`,
+        seq,
+        sessionId: run.sessionId,
+        runId: run.runId,
+        stepId,
+        timestamp: "2026-12-17T00:00:00.000Z",
+        type: "text-delta",
+        data: { text },
+      }) satisfies AgentEvent;
+
+    adapter.observe(textDelta("runtime-step-0", "第一段", 1));
+    await adapter.finishStep({
+      runId: run.runId,
+      stepId: "runtime-step-0",
+      kind: "model",
+      index: 0,
+      status: "completed",
+      assistantText: "第一段",
+      reasoningText: "",
+      finishReason: "tool-calls",
+      finishedAt: "2026-12-17T00:00:01.000Z",
+    });
+    adapter.observe(textDelta("runtime-step-1", "第二段", 2));
+
+    await adapter.finishStep({
+      runId: run.runId,
+      stepId: "runtime-step-1",
+      kind: "model",
+      index: 1,
+      status: "failed",
+      reasoningText: "",
+      error: {
+        code: "AGENT_PROVIDER_FAILED",
+        kind: "model",
+        message: "failed",
+        retryable: true,
+      },
+      finishedAt: "2026-12-17T00:00:02.000Z",
+    });
+
+    expect(completeModelStep).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "第二段" }),
     );
   });
 

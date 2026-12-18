@@ -11,6 +11,7 @@ import {
 import {
   useAgentEffect,
   type AnswerQuestionActionInput,
+  type SubmitGenerativeUiActionInput,
 } from "@/controllers/effects/useAgentEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
 import type { AgentSessionDetail } from "@/models/agentContracts";
@@ -21,6 +22,8 @@ type RunActions = {
   stop: () => void;
   retry: () => void;
   answerQuestion: (input: AnswerQuestionActionInput) => void;
+  submitGenerativeUi: (input: SubmitGenerativeUiActionInput) => void;
+  sendPromptAction: (prompt: string) => void;
 };
 
 function AgentPageView({
@@ -33,22 +36,23 @@ function AgentPageView({
   createSession: () => void;
 }) {
   const activeSessionId = useAgentStore((state) => state.activeSessionId);
+  const displaySessionId = sessionId ?? activeSessionId;
   const liveRun = useAgentStore((state) => state.liveRun);
   const sendPhase = useAgentStore((state) => state.sendPhase);
   const error = useAgentStore((state) => state.error);
 
   const messages = useAgentStore(
     (state) =>
-      (activeSessionId &&
-        state.messagesBySessionId[activeSessionId]?.length) ||
+      (displaySessionId &&
+        state.messagesBySessionId[displaySessionId]?.length) ||
       0,
   );
   const hasInlineFailure = useAgentStore((state) => {
-    if (!state.activeSessionId) {
+    if (!displaySessionId) {
       return false;
     }
     const lastMessage = state.messagesBySessionId[
-      state.activeSessionId
+      displaySessionId
     ]?.at(-1);
     return Boolean(
       lastMessage?.role === "assistant" &&
@@ -63,10 +67,10 @@ function AgentPageView({
     );
   });
   const isCurrentSessionStreaming =
-    activeSessionId === sessionId &&
+    displaySessionId === sessionId &&
     (sendPhase === "submitting" ||
       (Boolean(liveRun) &&
-        liveRun?.sessionId === activeSessionId &&
+        liveRun?.sessionId === displaySessionId &&
         sendPhase === "streaming"));
   const hasBlockingRun = Boolean(liveRun);
 
@@ -86,20 +90,22 @@ function AgentPageView({
       )}
 
       <div className="min-h-0 flex-1">
-        {!activeSessionId ? (
+        {!displaySessionId ? (
           <AgentEmptyState hasSession={false} />
         ) : messages === 0 ? (
           <AgentEmptyState hasSession />
         ) : (
           <AgentMessageList
-            sessionId={activeSessionId}
+            sessionId={displaySessionId}
             onRetry={retry}
             onAnswerQuestion={actions?.answerQuestion}
+            onSubmitGenerativeUi={actions?.submitGenerativeUi}
+            onSendPrompt={actions?.sendPromptAction}
           />
         )}
       </div>
 
-      {activeSessionId && sessionId && (
+      {displaySessionId && sessionId && (
         <AgentComposer
           disabled={hasBlockingRun && !isCurrentSessionStreaming}
           isStreaming={isCurrentSessionStreaming}
@@ -169,7 +175,7 @@ export default function AgentPage() {
     () => (detail ? agentSessionDetailToUiMessages(detail) : []),
     [detail],
   );
-  const runSessionId = activeSessionId ?? sessionId;
+  const runSessionId = sessionId ?? activeSessionId;
 
   if (runSessionId) {
     return (

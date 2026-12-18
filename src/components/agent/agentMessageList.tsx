@@ -5,43 +5,212 @@ import { AgentMarkdown } from "@/components/agent/agentMarkdown";
 import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import { AgentQuestionCard } from "@/components/agent/agentQuestionCard";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
+import { AgentUserMessage } from "@/components/agent/agentUserMessage";
+import { AgentGenerativeUiCard } from "@/components/agent/generativeUi/agentGenerativeUiCard";
+import type { GenerativeUiFormAction } from "@/components/agent/generativeUi/generativeUiForm";
+import {
+  generativeUiResultFromPart,
+  generativeUiSubmissionText,
+} from "@/components/agent/generativeUi/generativeUiSubmission";
 import { cn } from "@/components/utils";
 import { Button } from "@/components/ui/button";
-import type { AnswerQuestionActionInput } from "@/controllers/effects/useAgentEffect";
+import type {
+  AnswerQuestionActionInput,
+  SubmitGenerativeUiActionInput,
+} from "@/controllers/effects/useAgentEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
 import type {
   AgentMessage,
   AgentMessagePart,
   AgentReasoningPart,
+  AgentToolPart as AgentToolPartModel,
 } from "@/models/agentContracts";
+import { parseGenerativeUiInput } from "@craftingtable/agent-protocol";
+
+function userFacingAgentErrorMessage(message: string, code: string) {
+  switch (code) {
+    case "RUNTIME_MAX_STEPS":
+      return "本次请求需要的处理步骤过多，请重试或拆分请求";
+    case "RUNTIME_MAX_TOOL_CALLS":
+      return "本次请求需要的工具调用过多，请重试或拆分请求";
+    default:
+      return message;
+  }
+}
+
+function supersededGenerativeUiFailureIds(parts: AgentMessagePart[]) {
+  const hidden = new Set<string>();
+  parts.forEach((part, index) => {
+    if (
+      part.type !== "tool" ||
+      part.content.toolName !== "render_ui" ||
+      part.status !== "failed"
+    ) {
+      return;
+    }
+    const hasLaterSuccess = parts.slice(index + 1).some(
+      (candidate) =>
+        candidate.type === "tool" &&
+        candidate.content.toolName === "render_ui" &&
+        candidate.status !== "failed" &&
+        candidate.status !== "cancelled" &&
+        candidate.status !== "interrupted" &&
+        parseGenerativeUiInput(candidate.content.arguments) !== null,
+    );
+    if (hasLaterSuccess) {
+      hidden.add(part.id);
+    }
+  });
+  return hidden;
+}
+
+function visibleMessageParts(
+  message: AgentMessage,
+  parts: AgentMessagePart[],
+) {
+  const needsRunFilter =
+    Boolean(message.activeRunId) &&
+    parts.some(
+      (part) => part.runId && part.runId !== message.activeRunId,
+    );
+  const scopedParts = needsRunFilter
+    ? parts.filter(
+        (part) => !part.runId || part.runId === message.activeRunId,
+      )
+    : parts;
+  const supersededFailureIds = supersededGenerativeUiFailureIds(scopedParts);
+  return supersededFailureIds.size > 0
+    ? scopedParts.filter((part) => !supersededFailureIds.has(part.id))
+    : scopedParts;
+}
+
+function submittedGenerativeUiText(part: AgentMessagePart) {
+  if (part.type !== "tool" || part.content.toolName !== "render_ui") {
+    return null;
+  }
+  const input = parseGenerativeUiInput(part.content.arguments);
+  if (!input) {
+    return null;
+  }
+  const result = generativeUiResultFromPart(part as AgentToolPartModel);
+  return result ? generativeUiSubmissionText(input, result) : null;
+}
+
+type AgentMessageRenderItem =
+  | {
+      kind: "message";
+      key: string;
+      message: AgentMessage;
+      parts: AgentMessagePart[];
+      isLastAssistantSegment: boolean;
+    }
+  | {
+      kind: "submitted-user";
+      key: string;
+      text: string;
+    };
+
+function messageRenderItems(
+  message: AgentMessage,
+  parts: AgentMessagePart[],
+): AgentMessageRenderItem[] {
+  const visibleParts = visibleMessageParts(message, parts);
+  const submissionTexts = new Map<string, string>();
+  for (const part of visibleParts) {
+    const text = submittedGenerativeUiText(part);
+    if (text) {
+      submissionTexts.set(part.id, text);
+    }
+  }
+  if (
+    message.role === "user" ||
+    visibleParts.length === 0 ||
+    submissionTexts.size === 0
+  ) {
+    return [
+      {
+        kind: "message",
+        key: `${message.id}:message`,
+        message,
+        parts: visibleParts,
+        isLastAssistantSegment: message.role === "assistant",
+      },
+    ];
+  }
+
+  const items: AgentMessageRenderItem[] = [];
+  let segmentKey = `${message.id}:assistant:start`;
+  let segmentParts: AgentMessagePart[] = [];
+  for (const part of visibleParts) {
+    segmentParts.push(part);
+    const submissionText = submissionTexts.get(part.id);
+    if (!submissionText) {
+      continue;
+    }
+    items.push({
+      kind: "message",
+      key: segmentKey,
+      message,
+      parts: segmentParts,
+      isLastAssistantSegment: false,
+    });
+    items.push({
+      kind: "submitted-user",
+      key: `${message.id}:submitted-user:${part.id}`,
+      text: submissionText,
+    });
+    segmentParts = [];
+    segmentKey = `${message.id}:assistant:after:${part.id}`;
+  }
+  if (segmentParts.length > 0) {
+    items.push({
+      kind: "message",
+      key: segmentKey,
+      message,
+      parts: segmentParts,
+      isLastAssistantSegment: false,
+    });
+  }
+
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (item.kind === "message") {
+      item.isLastAssistantSegment = true;
+      break;
+    }
+  }
+  return items;
+}
 
 function MessageBody({
   message,
   parts,
   sessionId,
   onAnswerQuestion,
+  onSubmitGenerativeUi,
+  onSendPrompt,
+  canSendPrompt,
+  canSubmitGenerativeUi,
 }: {
   message: AgentMessage;
   parts: AgentMessagePart[];
   sessionId: string;
   onAnswerQuestion?: (input: AnswerQuestionActionInput) => void;
+  onSubmitGenerativeUi?: (input: SubmitGenerativeUiActionInput) => void;
+  onSendPrompt?: (prompt: string) => void;
+  canSendPrompt: boolean;
+  canSubmitGenerativeUi: boolean;
 }) {
-  const visibleParts = parts.filter(
-    (part) =>
-      !message.activeRunId ||
-      !part.runId ||
-      part.runId === message.activeRunId,
-  );
-  const reasoningParts = visibleParts.filter(
+  const reasoningParts = parts.filter(
     (part): part is AgentReasoningPart => part.type === "reasoning",
   );
-  const textStarted = visibleParts.some(
+  const textStarted = parts.some(
     (part) =>
       part.type === "tool" ||
       (part.type === "text" && part.content.text.length > 0),
   );
 
-  if (visibleParts.length === 0) {
+  if (parts.length === 0) {
     return (
       <p className="animate-pulse text-sm leading-6 text-textSecondary motion-reduce:animate-none">
         正在思考…
@@ -58,7 +227,7 @@ function MessageBody({
           textStarted={textStarted}
         />
       ))}
-      {visibleParts.map((part) => (
+      {parts.map((part) => (
         part.type === "tool" ? (
           part.content.toolName === "ask_question" ? (
             <AgentQuestionCard
@@ -72,6 +241,28 @@ function MessageBody({
                         runId: part.runId!,
                         invocationId: part.content.invocationId,
                         ...answer,
+                      })
+                  : undefined
+              }
+            />
+          ) : part.content.toolName === "render_ui" ? (
+            <AgentGenerativeUiCard
+              key={part.id}
+              part={part}
+              actionsEnabled={canSendPrompt}
+              onSendPrompt={onSendPrompt}
+              formEnabled={canSubmitGenerativeUi}
+              onSubmit={
+                onSubmitGenerativeUi &&
+                part.runId &&
+                part.content.invocationId &&
+                part.status === "streaming"
+                  ? (action: GenerativeUiFormAction) =>
+                      onSubmitGenerativeUi({
+                        sessionId,
+                        runId: part.runId!,
+                        invocationId: part.content.invocationId,
+                        ...action,
                       })
                   : undefined
               }
@@ -91,7 +282,10 @@ function MessageBody({
               className="mt-1 shrink-0"
             />
             <span className="min-w-0 break-words">
-              {part.content.error.message}
+              {userFacingAgentErrorMessage(
+                part.content.error.message,
+                part.content.error.code,
+              )}
             </span>
           </div>
         ) : part.type === "reasoning" ? null : message.role === "assistant" ? (
@@ -135,6 +329,10 @@ const AgentMessageItem = memo(function AgentMessageItem({
   canRetry,
   onRetry,
   onAnswerQuestion,
+  onSubmitGenerativeUi,
+  onSendPrompt,
+  canSendPrompt,
+  canSubmitGenerativeUi,
 }: {
   message: AgentMessage;
   parts: AgentMessagePart[];
@@ -142,35 +340,51 @@ const AgentMessageItem = memo(function AgentMessageItem({
   canRetry: boolean;
   onRetry?: () => void;
   onAnswerQuestion?: (input: AnswerQuestionActionInput) => void;
+  onSubmitGenerativeUi?: (input: SubmitGenerativeUiActionInput) => void;
+  onSendPrompt?: (prompt: string) => void;
+  canSendPrompt: boolean;
+  canSubmitGenerativeUi: boolean;
 }) {
   const isUser = message.role === "user";
+
+  if (isUser) {
+    return (
+      <AgentUserMessage>
+        <MessageBody
+          message={message}
+          parts={parts}
+          sessionId={sessionId}
+          onAnswerQuestion={onAnswerQuestion}
+          onSubmitGenerativeUi={onSubmitGenerativeUi}
+          onSendPrompt={onSendPrompt}
+          canSendPrompt={canSendPrompt}
+          canSubmitGenerativeUi={canSubmitGenerativeUi}
+        />
+      </AgentUserMessage>
+    );
+  }
 
   return (
     <article
       aria-label={isUser ? "你的消息" : "Agent 消息"}
       className="flex min-w-0 flex-col gap-1.5"
     >
-      {!isUser && (
-        <p className="flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium text-textSecondary">
-          <span
-            role="img"
-            aria-label="助手"
-            title="助手"
-            className="inline-flex text-brand"
-          >
-            <AgentCatStatusMark
-              streaming={message.status === "streaming"}
-              className="h-7 w-auto"
-            />
-          </span>
-        </p>
-      )}
+      <p className="flex min-h-5 items-center gap-1.5 px-1 text-[11px] font-medium text-textSecondary">
+        <span
+          role="img"
+          aria-label="助手"
+          title="助手"
+          className="inline-flex text-brand"
+        >
+          <AgentCatStatusMark
+            streaming={message.status === "streaming"}
+            className="h-7 w-auto"
+          />
+        </span>
+      </p>
       <div
         className={cn(
-          "min-w-0",
-          isUser
-            ? "ml-auto max-w-[92%] rounded-2xl rounded-br-md bg-brandSoft px-3.5 py-2.5 text-textPrimary min-[768px]:max-w-[600px]"
-            : "max-w-full px-3.5 py-1 text-textPrimary min-[768px]:pr-10",
+          "min-w-0 max-w-full px-3.5 py-1 text-textPrimary min-[768px]:pr-10",
           message.status === "failed" && "text-destructive",
         )}
       >
@@ -179,6 +393,10 @@ const AgentMessageItem = memo(function AgentMessageItem({
           parts={parts}
           sessionId={sessionId}
           onAnswerQuestion={onAnswerQuestion}
+          onSubmitGenerativeUi={onSubmitGenerativeUi}
+          onSendPrompt={onSendPrompt}
+          canSendPrompt={canSendPrompt}
+          canSubmitGenerativeUi={canSubmitGenerativeUi}
         />
         {canRetry && (
           <Button
@@ -220,6 +438,18 @@ function runAnnouncement(
     if (isWaitingForQuestion) {
       return "Agent 正在等待你的回答";
     }
+    const isWaitingForForm = visibleParts.some((part) => {
+      if (part.type !== "tool" || part.status !== "streaming") {
+        return false;
+      }
+      if (part.content.toolName !== "render_ui") {
+        return false;
+      }
+      return parseGenerativeUiInput(part.content.arguments)?.mode === "form";
+    });
+    if (isWaitingForForm) {
+      return "Agent 正在等待你填写表单";
+    }
     const hasTool = visibleParts.some((part) => part.type === "tool");
     if (hasTool) {
       return "Agent 正在使用工具";
@@ -252,18 +482,27 @@ export function AgentMessageList({
   sessionId,
   onRetry,
   onAnswerQuestion,
+  onSubmitGenerativeUi,
+  onSendPrompt,
 }: {
   sessionId: string;
   onRetry?: () => void;
   onAnswerQuestion?: (input: AnswerQuestionActionInput) => void;
+  onSubmitGenerativeUi?: (input: SubmitGenerativeUiActionInput) => void;
+  onSendPrompt?: (prompt: string) => void;
 }) {
   const messages = useAgentStore(
     (state) => state.messagesBySessionId[sessionId] ?? [],
   );
   const partsByMessageId = useAgentStore((state) => state.partsByMessageId);
+  const sendPhase = useAgentStore((state) => state.sendPhase);
+  const liveRun = useAgentStore((state) => state.liveRun);
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
+  const isIdle = sendPhase === "idle" && liveRun === null;
+  const canSubmitGenerativeUi =
+    liveRun !== null && liveRun.sessionId === sessionId;
 
   const scrollToEnd = useCallback(() => {
     const list = listRef.current;
@@ -315,11 +554,12 @@ export function AgentMessageList({
       >
         {messages.map((message) => {
           const messageParts = partsByMessageId[message.id] ?? [];
-          const hasNonRetryableError = messageParts.some(
+          const visibleParts = visibleMessageParts(message, messageParts);
+          const hasNonRetryableError = visibleParts.some(
             (part) =>
               part.type === "error" && !part.content.error.retryable,
           );
-          const canRetry = Boolean(
+          const canRetryMessage = Boolean(
             onRetry &&
               message.id === messages.at(-1)?.id &&
               message.role === "assistant" &&
@@ -328,16 +568,30 @@ export function AgentMessageList({
                 message.status === "interrupted") &&
               !hasNonRetryableError,
           );
-          return (
-            <AgentMessageItem
-              key={message.id}
-              message={message}
-              parts={messageParts}
-              sessionId={sessionId}
-              canRetry={canRetry}
-              onRetry={onRetry}
-              onAnswerQuestion={onAnswerQuestion}
-            />
+          return messageRenderItems(message, messageParts).map((item) =>
+            item.kind === "submitted-user" ? (
+              <AgentUserMessage key={item.key}>
+                <p className="whitespace-pre-wrap break-words text-sm leading-6">
+                  {item.text}
+                </p>
+              </AgentUserMessage>
+            ) : (
+              <AgentMessageItem
+                key={item.key}
+                message={item.message}
+                parts={item.parts}
+                sessionId={sessionId}
+                canRetry={
+                  canRetryMessage && item.isLastAssistantSegment
+                }
+                onRetry={onRetry}
+                onAnswerQuestion={onAnswerQuestion}
+                onSubmitGenerativeUi={onSubmitGenerativeUi}
+                onSendPrompt={onSendPrompt}
+                canSendPrompt={isIdle}
+                canSubmitGenerativeUi={canSubmitGenerativeUi}
+              />
+            ),
           );
         })}
       </div>

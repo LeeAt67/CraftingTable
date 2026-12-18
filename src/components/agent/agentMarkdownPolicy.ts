@@ -55,6 +55,22 @@ export function completeStreamingMarkdown(text: string): string {
   });
 }
 
+export function normalizeLegacyAdjacentBold(text: string): string {
+  return text
+    .split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+    .map((segment, index) =>
+      index % 2 === 0
+        ? segment
+            .replace(/\*\*\*\*/g, "**\n\n**")
+            .replace(
+              /(\*\*[^*\n]+\*\*)(?=[\u3400-\u9fffA-Za-z0-9])/g,
+              "$1 ",
+            )
+        : segment,
+    )
+    .join("");
+}
+
 type LinkProps = ComponentPropsWithoutRef<"a">;
 type ImageProps = ComponentPropsWithoutRef<"img">;
 type TableProps = ComponentPropsWithoutRef<"table">;

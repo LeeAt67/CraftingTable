@@ -24,6 +24,9 @@ export const agentErrorCodes = [
   "AGENT_QUESTION_NOT_FOUND",
   "AGENT_QUESTION_ALREADY_ANSWERED",
   "AGENT_QUESTION_INVALID_ANSWER",
+  "AGENT_UI_NOT_FOUND",
+  "AGENT_UI_ALREADY_SUBMITTED",
+  "AGENT_UI_INVALID_VALUES",
   "PROTOCOL_INVALID_METADATA",
   "PROTOCOL_UNEXPECTED_EOF",
   "INTERNAL_ERROR",
@@ -291,6 +294,7 @@ export type AgentToolInvocation = {
   id: string;
   runId: string;
   stepId: string;
+  stepIndex?: number;
   assistantMessageId: string;
   providerCallId: string;
   toolName: string;

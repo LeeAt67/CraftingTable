@@ -59,6 +59,7 @@ type gatewaySessionDetail struct {
 	MessageParts    []gatewayPart `json:"messageParts"`
 	ToolInvocations []struct {
 		ID           string `json:"id"`
+		StepIndex    int    `json:"stepIndex"`
 		SkillName    string `json:"skillName"`
 		SkillVersion string `json:"skillVersion"`
 		Status       string `json:"status"`
@@ -67,6 +68,7 @@ type gatewaySessionDetail struct {
 
 type gatewayPart struct {
 	MessageID string `json:"messageId"`
+	Index     int    `json:"index"`
 	Type      string `json:"type"`
 	Status    string `json:"status"`
 	Content   struct {
@@ -681,5 +683,103 @@ func TestInternalGatewayPersistsRequestedToolStatus(t *testing.T) {
 	if statuses["tool-provider-call-fallback"] != "failed" {
 		t.Fatalf("fallback invocation status = %q",
 			statuses["tool-provider-call-fallback"])
+	}
+}
+
+func TestInternalGatewayPersistsOneTextPartPerModelStep(t *testing.T) {
+	fixture := newGatewayFixture(t)
+	session := fixture.createSession("session-model-step-text")
+
+	var created gatewayResponse[gatewayCreateRunResult]
+	status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId":       session.ID,
+			"clientRequestId": "request-model-step-text",
+			"userMessage": map[string]any{
+				"id":   "user-message-model-step-text",
+				"text": "保留正文边界",
+			},
+		},
+		&created,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("create run status = %d, want 200", status)
+	}
+	result := created.Data
+
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/model-step/complete",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId":  result.RunID,
+			"stepId": result.InitialModelStepID,
+			"status": "completed",
+			"text":   "第一段",
+		},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("complete first model step status = %d, want 204", status)
+	}
+
+	var secondStep gatewayResponse[struct {
+		ID         string `json:"id"`
+		StepNumber int    `json:"stepNumber"`
+	}]
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/model-step/create",
+		internalGatewayTestToken,
+		map[string]any{"runId": result.RunID},
+		&secondStep,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("create second model step status = %d, want 200", status)
+	}
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/model-step/complete",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId":  result.RunID,
+			"stepId": secondStep.Data.ID,
+			"status": "completed",
+			"text":   "第二段",
+		},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("complete second model step status = %d, want 204", status)
+	}
+
+	var detail gatewayResponse[gatewaySessionDetail]
+	status = fixture.request(
+		http.MethodGet,
+		"/internal/agent/session/get?sessionId="+session.ID,
+		internalGatewayTestToken,
+		nil,
+		&detail,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("get session status = %d, want 200", status)
+	}
+	texts := make([]string, 0, 2)
+	indexes := make([]int, 0, 2)
+	for _, part := range detail.Data.MessageParts {
+		if part.MessageID != result.AssistantMessageID || part.Type != "text" {
+			continue
+		}
+		texts = append(texts, part.Content.Text)
+		indexes = append(indexes, part.Index)
+	}
+	if len(texts) != 2 || texts[0] != "第一段" || texts[1] != "第二段" {
+		t.Fatalf("model step text parts = %#v", texts)
+	}
+	if indexes[0] != 1 || indexes[1] != secondStep.Data.StepNumber+1 {
+		t.Fatalf("model step text indexes = %#v", indexes)
 	}
 }

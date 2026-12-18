@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { CraftingTableUIMessage } from "@craftingtable/agent-react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentMessageList } from "@/components/agent/agentMessageList";
 import {
@@ -324,5 +325,143 @@ describe("agentSdkAdapter", () => {
       type: "tool",
       status: "cancelled",
     });
+  });
+
+  it("preserves interleaved text and tool order when projecting SDK messages", () => {
+    const messages: CraftingTableUIMessage[] = [
+      {
+        id: "assistant-1",
+        role: "assistant",
+        metadata: { runId: "run-1" },
+        parts: [
+          {
+            id: "text-1",
+            type: "text",
+            text: "第一段",
+            state: "done",
+          },
+          {
+            type: "tool-today_search",
+            toolCallId: "call-1",
+            toolName: "today_search",
+            state: "output-available",
+            input: { query: "今天" },
+            output: {
+              content: [{ type: "text", text: "结果" }],
+              isError: false,
+              truncated: false,
+              encodedBytes: 2,
+            },
+          },
+          {
+            id: "text-2",
+            type: "text",
+            text: "第二段",
+            state: "done",
+          },
+        ],
+      },
+    ];
+
+    const projected = projectAgentUiMessages("session-1", messages);
+
+    expect(
+      projected.parts.map((part) => {
+        if (part.type === "text") {
+          return part.content.text;
+        }
+        return part.type === "tool" ? part.content.toolName : part.type;
+      }),
+    ).toEqual(["第一段", "today_search", "第二段"]);
+  });
+
+  it("restores interleaved text and tools from persisted step positions", () => {
+    const detail = {
+      session: {
+        id: "session-1",
+        title: "交错恢复",
+        createdAt: "2026-12-17T00:00:00.000Z",
+        updatedAt: "2026-12-17T00:00:04.000Z",
+      },
+      messages: [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "complete",
+          activeRunId: "run-1",
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:04.000Z",
+        },
+      ],
+      messageParts: [
+        {
+          id: "text-1",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 1,
+          type: "text",
+          status: "complete",
+          content: { type: "text", text: "第一段" },
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:04.000Z",
+        },
+        {
+          id: "text-2",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 3,
+          type: "text",
+          status: "complete",
+          content: { type: "text", text: "第二段" },
+          createdAt: "2026-12-17T00:00:03.000Z",
+          updatedAt: "2026-12-17T00:00:04.000Z",
+        },
+      ],
+      toolInvocations: [
+        {
+          id: "tool-1",
+          runId: "run-1",
+          stepId: "tool-step-1",
+          stepIndex: 1,
+          assistantMessageId: "assistant-1",
+          providerCallId: "call-1",
+          toolName: "today_search",
+          toolVersion: "1.0.0",
+          arguments: { query: "今天" },
+          result: {
+            content: [{ type: "text", text: "结果" }],
+            isError: false,
+            truncated: false,
+            encodedBytes: 2,
+          },
+          status: "completed",
+          isError: false,
+          truncated: false,
+          encodedBytes: 2,
+          createdAt: "2026-12-17T00:00:01.000Z",
+          updatedAt: "2026-12-17T00:00:02.000Z",
+        },
+      ],
+      activeRun: null,
+      nextMessageCursor: null,
+    } satisfies AgentSessionDetail;
+
+    const uiMessages = agentSessionDetailToUiMessages(detail);
+
+    expect(
+      uiMessages[0].parts.map((part) => {
+        if (part.type === "text") {
+          return part.text;
+        }
+        if (part.type === "reasoning") {
+          return part.type;
+        }
+        return typeof part.toolName === "string"
+          ? part.toolName
+          : part.type;
+      }),
+    ).toEqual(["第一段", "today_search", "第二段"]);
   });
 });

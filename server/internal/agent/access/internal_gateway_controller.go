@@ -546,6 +546,7 @@ type internalCompleteModelStepRequest struct {
 	RunID     string `json:"runId"`
 	StepID    string `json:"stepId"`
 	Status    string `json:"status"`
+	Text      string `json:"text"`
 	ErrorCode string `json:"errorCode"`
 }
 
@@ -566,6 +567,7 @@ func (c *InternalGatewayController) completeModelStep(
 			RunID:     request.RunID,
 			StepID:    request.StepID,
 			Status:    request.Status,
+			Text:      request.Text,
 			ErrorCode: request.ErrorCode,
 		},
 	); err != nil {

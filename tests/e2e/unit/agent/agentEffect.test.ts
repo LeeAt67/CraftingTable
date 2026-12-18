@@ -292,6 +292,114 @@ describe("AgentEffect", () => {
     );
   });
 
+  it("records submitting, accepted, and error phases for generative ui", async () => {
+    const model: AgentSessionClient = {
+      ...createFakeAgentModel(),
+      submitGenerativeUi: vi.fn(),
+    };
+    vi.mocked(model.submitGenerativeUi).mockResolvedValue([
+      { invocationId: "tool-ui-1", status: "accepted" },
+      null,
+    ]);
+    const effect = createAgentEffect(model);
+
+    await effect.submitGenerativeUi({
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-ui-1",
+      action: "submit",
+      values: { topic: "周报" },
+    });
+
+    expect(model.submitGenerativeUi).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invocationId: "tool-ui-1",
+        clientRequestId: expect.any(String),
+      }),
+    );
+    expect(
+      useAgentStore.getState().uiSubmissionsByInvocationId["tool-ui-1"],
+    ).toMatchObject({ phase: "accepted" });
+  });
+
+  it("treats AGENT_UI_ALREADY_SUBMITTED as accepted and keeps one request id", async () => {
+    const conflict = {
+      code: "AGENT_UI_ALREADY_SUBMITTED",
+      kind: "conflict",
+      message: "表单已经提交",
+      retryable: false,
+    } satisfies AgentError;
+    const model: AgentSessionClient = {
+      ...createFakeAgentModel(),
+      submitGenerativeUi: vi.fn(async () => [null, conflict] as const),
+    };
+    const effect = createAgentEffect(model);
+    const input = {
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-ui-1",
+      action: "submit" as const,
+      values: { topic: "周报" },
+    };
+
+    await effect.submitGenerativeUi(input);
+    await effect.submitGenerativeUi(input);
+
+    const calls = vi.mocked(model.submitGenerativeUi).mock.calls;
+    expect(calls[0]?.[0].clientRequestId).toBe(
+      calls[1]?.[0].clientRequestId,
+    );
+    expect(
+      useAgentStore.getState().uiSubmissionsByInvocationId["tool-ui-1"],
+    ).toMatchObject({
+      phase: "accepted",
+      error: { code: "AGENT_UI_ALREADY_SUBMITTED" },
+    });
+  });
+
+  it("reuses one client request id after a generative ui network failure", async () => {
+    const model: AgentSessionClient = {
+      ...createFakeAgentModel(),
+      submitGenerativeUi: vi.fn(),
+    };
+    vi.mocked(model.submitGenerativeUi)
+      .mockResolvedValueOnce([
+        null,
+        {
+          code: "NETWORK_ERROR",
+          kind: "network",
+          message: "offline",
+          retryable: true,
+        },
+      ])
+      .mockResolvedValueOnce([
+        { invocationId: "tool-ui-1", status: "accepted" },
+        null,
+      ]);
+    const effect = createAgentEffect(model);
+    const input = {
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-ui-1",
+      action: "submit" as const,
+      values: { topic: "周报" },
+    };
+
+    await effect.submitGenerativeUi(input);
+    expect(
+      useAgentStore.getState().uiSubmissionsByInvocationId["tool-ui-1"],
+    ).toMatchObject({ phase: "error" });
+
+    await effect.submitGenerativeUi(input);
+    const calls = vi.mocked(model.submitGenerativeUi).mock.calls;
+    expect(calls[0]?.[0].clientRequestId).toBe(
+      calls[1]?.[0].clientRequestId,
+    );
+    expect(
+      useAgentStore.getState().uiSubmissionsByInvocationId["tool-ui-1"],
+    ).toMatchObject({ phase: "accepted" });
+  });
+
   it("reuses one session effect for components using the same model", async () => {
     const model = createFakeAgentModel();
     const listSessions = vi.spyOn(model, "listSessions");

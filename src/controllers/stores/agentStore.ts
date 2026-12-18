@@ -4,6 +4,7 @@ import type {
   AgentMessage,
   AgentMessagePart,
   AgentSession,
+  AgentToolPart,
   AgentToolInvocation,
 } from "@/models/agentContracts";
 import { toolInvocationToPart } from "@/models/agentToolParts";
@@ -11,6 +12,12 @@ import { toolInvocationToPart } from "@/models/agentToolParts";
 export type AgentSendPhase = "idle" | "submitting" | "streaming" | "error";
 
 export type QuestionSubmissionState = {
+  phase: "submitting" | "accepted" | "error";
+  clientRequestId: string;
+  error?: AgentError;
+};
+
+export type UiSubmissionState = {
   phase: "submitting" | "accepted" | "error";
   clientRequestId: string;
   error?: AgentError;
@@ -27,6 +34,7 @@ type AgentState = {
     string,
     QuestionSubmissionState
   >;
+  uiSubmissionsByInvocationId: Record<string, UiSubmissionState>;
   error: AgentError | null;
 };
 
@@ -54,6 +62,10 @@ type AgentActions = {
     invocationId: string,
     submission?: QuestionSubmissionState,
   ) => void;
+  setUiSubmission: (
+    invocationId: string,
+    submission?: UiSubmissionState,
+  ) => void;
   setError: (error: AgentError | null) => void;
 };
 
@@ -65,6 +77,7 @@ export const initialAgentState: AgentState = {
   sendPhase: "idle",
   liveRun: null,
   questionSubmissionsByInvocationId: {},
+  uiSubmissionsByInvocationId: {},
   error: null,
 };
 
@@ -94,15 +107,69 @@ export const useAgentStore = create<AgentState & AgentActions>()((set) => ({
   ) =>
     set((state) => {
       const partsByMessageId = { ...state.partsByMessageId };
-      const restoredToolParts = toolInvocations.map(toolInvocationToPart);
       for (const message of messages) {
+        const messageParts = parts.filter(
+          (part) => part.messageId === message.id,
+        );
+        const nextIndex =
+          messageParts.reduce(
+            (highest, part) => Math.max(highest, part.index),
+            -1,
+          ) + 1;
+        const toolPartsByCallId = new Map<string, AgentToolPart>();
+        const nonToolParts: AgentMessagePart[] = [];
+        for (const part of messageParts) {
+          if (part.type === "tool") {
+            toolPartsByCallId.set(part.content.providerCallId, part);
+          } else {
+            nonToolParts.push(part);
+          }
+        }
+        let restoredToolIndex = nextIndex;
+        toolInvocations
+          .filter(
+            (invocation) => invocation.assistantMessageId === message.id,
+          )
+          .sort(
+            (left, right) => {
+              if (
+                typeof left.stepIndex === "number" &&
+                typeof right.stepIndex === "number"
+              ) {
+                return (
+                  left.stepIndex - right.stepIndex ||
+                  left.createdAt.localeCompare(right.createdAt) ||
+                  left.id.localeCompare(right.id)
+                );
+              }
+              return (
+                left.createdAt.localeCompare(right.createdAt) ||
+                left.id.localeCompare(right.id)
+              );
+            },
+          )
+          .forEach((invocation) => {
+            const restored = toolInvocationToPart(
+              invocation,
+              restoredToolIndex,
+            );
+            const existing = toolPartsByCallId.get(
+              restored.content.providerCallId,
+            );
+            if (existing) {
+              restored.index = existing.index;
+            } else {
+              restoredToolIndex += 1;
+            }
+            toolPartsByCallId.set(
+              restored.content.providerCallId,
+              restored,
+            );
+          });
         partsByMessageId[message.id] = [
-          ...parts.filter((part) => part.messageId === message.id),
-          ...restoredToolParts.filter(
-            (part) => part.messageId === message.id,
-          ),
-        ]
-          .sort((left, right) => left.index - right.index);
+          ...nonToolParts,
+          ...toolPartsByCallId.values(),
+        ].sort((left, right) => left.index - right.index);
       }
       return {
         messagesBySessionId: {
@@ -187,6 +254,16 @@ export const useAgentStore = create<AgentState & AgentActions>()((set) => ({
         delete next[invocationId];
       }
       return { questionSubmissionsByInvocationId: next };
+    }),
+  setUiSubmission: (invocationId, submission) =>
+    set((state) => {
+      const next = { ...state.uiSubmissionsByInvocationId };
+      if (submission) {
+        next[invocationId] = submission;
+      } else {
+        delete next[invocationId];
+      }
+      return { uiSubmissionsByInvocationId: next };
     }),
   setError: (error) => set({ error }),
 }));

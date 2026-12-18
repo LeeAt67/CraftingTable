@@ -148,10 +148,211 @@ const questions = [
   },
 ];
 
+const generativeUiDisplay = {
+  version: "1",
+  mode: "display",
+  title: "收入与计划概览",
+  description: "以下为示例数据，用于验证受控声明式卡片。",
+  blocks: [
+    {
+      kind: "metric",
+      id: "income-expense",
+      title: "本月收支",
+      metrics: [
+        {
+          id: "monthly-income",
+          label: "本月收入",
+          value: "¥18,000",
+          delta: "较上月 +8%",
+        },
+        {
+          id: "monthly-expense",
+          label: "本月支出",
+          value: "¥9,500",
+          delta: "较上月 -3%",
+        },
+      ],
+    },
+    {
+      kind: "comparison",
+      id: "plan-comparison",
+      title: "计划比较",
+      items: [
+        { id: "stable", label: "稳健方案", value: "优先保留结余" },
+        { id: "growth", label: "增长方案", value: "增加投入" },
+      ],
+    },
+    {
+      kind: "bar_chart",
+      id: "monthly-income-chart",
+      title: "月收入",
+      points: [
+        { id: "salary", label: "工资", value: 12000 },
+        { id: "side-business", label: "副业", value: 4000 },
+        { id: "other", label: "其他", value: 2000 },
+      ],
+    },
+    {
+      kind: "quiz",
+      id: "income-quiz",
+      title: "小测验",
+      text: "收入大于支出。",
+      options: [
+        { id: "true", label: "正确", isCorrect: true },
+        { id: "false", label: "错误" },
+      ],
+    },
+  ],
+  actions: [
+    {
+      kind: "send_prompt",
+      id: "further-planning",
+      label: "进一步规划",
+      prompt: "请进一步规划收入与支出",
+    },
+  ],
+};
+
+const generativeUiLocalInteraction = {
+  version: "1",
+  mode: "display",
+  title: "按月收入概览",
+  description: "以下月份数据已包含在卡片中，可本地切换。",
+  blocks: [
+    {
+      kind: "tabs",
+      id: "monthly-income-tabs",
+      title: "选择月份",
+      caption: "切换只更新当前卡片，不会发送消息。",
+      views: [
+        {
+          id: "may",
+          label: "5 月",
+          title: "5 月收入",
+          text: "5 月收入保持稳定。",
+          metrics: [
+            {
+              id: "may-income",
+              label: "总收入",
+              value: "¥12.8 万",
+              delta: "+6.2%",
+            },
+          ],
+          points: [
+            { id: "may-salary", label: "工资", value: 10 },
+            { id: "may-side", label: "副业", value: 2.8 },
+          ],
+        },
+        {
+          id: "june",
+          label: "6 月",
+          title: "6 月收入",
+          text: "6 月副业收入提升。",
+          metrics: [
+            {
+              id: "june-income",
+              label: "总收入",
+              value: "¥14.2 万",
+              delta: "+10.9%",
+            },
+          ],
+          points: [
+            { id: "june-salary", label: "工资", value: 10 },
+            { id: "june-side", label: "副业", value: 4.2 },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+const generativeUiForm = {
+  version: "1",
+  mode: "form",
+  title: "创建周报",
+  description: "填写后继续当前 Agent 运行",
+  fields: [
+    {
+      type: "text",
+      id: "topic",
+      label: "主题",
+      required: true,
+      maxLength: 50,
+    },
+    {
+      type: "number",
+      id: "days",
+      label: "天数",
+      required: true,
+      min: 1,
+      max: 7,
+    },
+    {
+      type: "select",
+      id: "channel",
+      label: "渠道",
+      required: true,
+      options: [
+        { id: "web", label: "网页" },
+        { id: "email", label: "邮件" },
+      ],
+    },
+    {
+      type: "multiselect",
+      id: "topics",
+      label: "关注主题",
+      required: true,
+      options: [
+        { id: "work", label: "工作" },
+        { id: "life", label: "生活" },
+      ],
+    },
+    {
+      type: "toggle",
+      id: "notify",
+      label: "发送总结",
+    },
+  ],
+  submitLabel: "提交周报",
+  skipLabel: "稍后填写",
+  allowSkip: true,
+};
+
+function latestToolMessage(messages) {
+  let lastUserIndex = -1;
+  messages.forEach((message, index) => {
+    if (message.role === "user") {
+      lastUserIndex = index;
+    }
+  });
+  for (let index = messages.length - 1; index > lastUserIndex; index -= 1) {
+    if (messages[index]?.role === "tool") {
+      return messages[index];
+    }
+  }
+  return null;
+}
+
+function toolNameForMessage(messages, toolMessage) {
+  if (!toolMessage || typeof toolMessage.tool_call_id !== "string") {
+    return "";
+  }
+  for (const message of [...messages].reverse()) {
+    if (message.role !== "assistant" || !Array.isArray(message.tool_calls)) {
+      continue;
+    }
+    const call = message.tool_calls.find(
+      (candidate) => candidate.id === toolMessage.tool_call_id,
+    );
+    if (call && typeof call.function?.name === "string") {
+      return call.function.name;
+    }
+  }
+  return "";
+}
+
 function latestToolOutcome(messages) {
-  const toolMessage = [...messages]
-    .reverse()
-    .find((message) => message.role === "tool");
+  const toolMessage = latestToolMessage(messages);
   if (!toolMessage || typeof toolMessage.content !== "string") {
     return null;
   }
@@ -170,6 +371,19 @@ function latestToolOutcome(messages) {
     typeof parsed.result === "object" && parsed.result !== null
       ? parsed.result
       : parsed;
+  const toolName = toolNameForMessage(messages, toolMessage);
+  if (
+    toolName === "render_ui" &&
+    (candidate.status === "displayed" ||
+      candidate.status === "submitted" ||
+      candidate.status === "skipped")
+  ) {
+    return {
+      toolName,
+      status: candidate.status,
+      fields: Array.isArray(candidate.fields) ? candidate.fields : [],
+    };
+  }
   if (candidate.status === "skipped") {
     return { status: "skipped" };
   }
@@ -186,6 +400,16 @@ function latestToolOutcome(messages) {
 }
 
 function finalReply(outcome) {
+  if (outcome.toolName === "render_ui") {
+    if (outcome.status === "displayed") {
+      return "已生成收入概览卡片。";
+    }
+    if (outcome.status === "skipped") {
+      return "已跳过表单。";
+    }
+    const topic = outcome.fields.find((field) => field.id === "topic");
+    return `已收到表单：${typeof topic?.value === "string" ? topic.value : "已提交"}`;
+  }
   if (outcome.status === "skipped") {
     return "已跳过问题。";
   }
@@ -293,6 +517,26 @@ const server = createServer((request, response) => {
 
     if (prompt.includes("Markdown 渲染验收")) {
       streamChunks(response, markdownChunks);
+      return;
+    }
+
+    if (prompt.includes("生成式UI卡片测试")) {
+      streamToolCall(response, "render_ui", generativeUiDisplay);
+      return;
+    }
+
+    if (prompt.includes("生成式UI本地交互测试")) {
+      streamToolCall(response, "render_ui", generativeUiLocalInteraction);
+      return;
+    }
+
+    if (prompt.includes("生成式UI表单测试")) {
+      streamToolCall(response, "render_ui", generativeUiForm);
+      return;
+    }
+
+    if (prompt.includes("进一步规划")) {
+      streamChunks(response, ["已收到卡片动作：进一步规划。"]);
       return;
     }
 

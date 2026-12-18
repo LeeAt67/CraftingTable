@@ -75,6 +75,7 @@ function createTool(options: {
 class RecordingStore implements AgentRunStore {
   readonly log: AgentRunStoreCall[] = [];
   failStartTool = false;
+  finishRunInput?: Parameters<AgentRunStore["finishRun"]>[0];
 
   async createRun(input: Parameters<AgentRunStore["createRun"]>[0]) {
     this.log.push("createRun");
@@ -105,6 +106,7 @@ class RecordingStore implements AgentRunStore {
   }
 
   async finishRun(input: Parameters<AgentRunStore["finishRun"]>[0]) {
+    this.finishRunInput = input;
     this.log.push(`finishRun:${input.status}`);
   }
 }
@@ -205,6 +207,46 @@ describe("agent core", () => {
     expect(eventData(events, "run-finish")).toMatchObject({
       status: "completed",
     });
+  });
+
+  it("preserves paragraph boundaries between model step texts", async () => {
+    const model = createModel([
+      [
+        { type: "text-delta", text: "第一段说明" },
+        {
+          type: "tool-call",
+          providerCallId: "provider-call-1",
+          toolName: "today_search",
+          arguments: {},
+        },
+        { type: "finish", finishReason: "tool-calls" },
+      ],
+      [
+        { type: "text-delta", text: "第二段总结" },
+        { type: "finish", finishReason: "stop" },
+      ],
+    ]);
+    const store = new RecordingStore();
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry().register(createTool()),
+      store,
+    });
+
+    await collect(
+      core.run(
+        {
+          sessionId: "session-1",
+          runId: "run-1",
+          userMessage: "整理结果",
+        },
+        { signal: new AbortController().signal },
+      ),
+    );
+
+    expect(store.finishRunInput?.assistantText).toBe(
+      "第一段说明\n\n第二段总结",
+    );
   });
 
   it("injects the persisted invocation identity into ToolContext", async () => {
@@ -669,7 +711,11 @@ describe("agent core", () => {
 
     expect(eventData(events, "run-finish")).toMatchObject({
       status: "failed",
-      error: { code: "RUNTIME_MAX_STEPS" },
+      error: {
+        code: "RUNTIME_MAX_STEPS",
+        message: "本次请求需要的处理步骤过多，请重试或拆分请求",
+        details: { maxSteps: 1 },
+      },
     });
 
     const toolBudgetModel = createModel([
@@ -707,7 +753,11 @@ describe("agent core", () => {
 
     expect(eventData(toolBudgetEvents, "run-finish")).toMatchObject({
       status: "failed",
-      error: { code: "RUNTIME_MAX_TOOL_CALLS" },
+      error: {
+        code: "RUNTIME_MAX_TOOL_CALLS",
+        message: "本次请求需要的工具调用过多，请重试或拆分请求",
+        details: { maxToolCalls: 1 },
+      },
     });
   });
 

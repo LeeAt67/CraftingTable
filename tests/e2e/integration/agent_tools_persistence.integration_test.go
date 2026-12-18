@@ -89,6 +89,109 @@ func TestCompleteAgentModelStepPersistsTerminalStatusAndErrorCode(t *testing.T) 
 	}
 }
 
+func TestAgentModelStepTextsAndToolStepsPreserveSourceOrder(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "interleaved-parts.sqlite")
+	db, err := testkit.OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	execution := createPersistenceTestRun(t, db, "interleaved-parts")
+
+	if err := db.CompleteAgentModelStep(
+		ctx,
+		testkit.CompleteAgentModelStepRecord{
+			RunID:  execution.Run.ID,
+			StepID: execution.ModelStepID,
+			Status: "completed",
+			Text:   "第一段",
+		},
+	); err != nil {
+		t.Fatalf("complete first model step: %v", err)
+	}
+	toolStep, err := db.CreateAgentToolCall(
+		ctx,
+		testkit.BeginAgentToolCallRecord{
+			InvocationID:   "interleaved-tool",
+			RunID:          execution.Run.ID,
+			ParentStepID:   execution.ModelStepID,
+			ProviderCallID: "interleaved-call",
+			ToolName:       "today_search",
+			ToolVersion:    "1.0.0",
+			Arguments:      json.RawMessage(`{"query":"今天"}`),
+		},
+	)
+	if err != nil {
+		t.Fatalf("create interleaved tool call: %v", err)
+	}
+	secondModelStep, err := db.CreateAgentModelStep(
+		ctx,
+		testkit.CreateAgentModelStepRecord{RunID: execution.Run.ID},
+	)
+	if err != nil {
+		t.Fatalf("create second model step: %v", err)
+	}
+	if err := db.CompleteAgentModelStep(
+		ctx,
+		testkit.CompleteAgentModelStepRecord{
+			RunID:  execution.Run.ID,
+			StepID: secondModelStep.ID,
+			Status: "completed",
+			Text:   "第二段",
+		},
+	); err != nil {
+		t.Fatalf("complete second model step: %v", err)
+	}
+	if err := db.FinalizeAgentRun(
+		ctx,
+		testkit.FinalizeAgentRunInput{
+			RunID:              execution.Run.ID,
+			Status:             testkit.RunCompleted,
+			AssistantPartID:    execution.AssistantPartID,
+			AssistantText:      "第一段\n\n第二段",
+			ReasoningPartID:    execution.ReasoningPartID,
+			MessageStatus:      testkit.MessageComplete,
+			PartStatus:         testkit.PartComplete,
+			TerminalEventType:  "run.completed",
+			CompletedEventType: "run.completed",
+		},
+	); err != nil {
+		t.Fatalf("finalize interleaved run: %v", err)
+	}
+
+	detail, err := db.GetAgentSession(ctx, execution.Run.SessionID)
+	if err != nil {
+		t.Fatalf("get session detail: %v", err)
+	}
+	texts := make([]string, 0, 2)
+	indexes := make([]int, 0, 2)
+	for _, part := range detail.MessageParts {
+		if part.Type != "text" ||
+			part.MessageID != execution.Run.AssistantMessageID {
+			continue
+		}
+		texts = append(texts, part.Text)
+		indexes = append(indexes, part.Index)
+	}
+	if len(texts) != 2 || texts[0] != "第一段" || texts[1] != "第二段" {
+		t.Fatalf("text parts = %#v, want first/second segment", texts)
+	}
+	if indexes[0] != 1 || indexes[1] != secondModelStep.Index+1 {
+		t.Fatalf("text part indexes = %#v", indexes)
+	}
+	if len(detail.ToolInvocations) != 1 {
+		t.Fatalf("tool invocations = %d, want 1", len(detail.ToolInvocations))
+	}
+	if detail.ToolInvocations[0].StepIndex != toolStep.Index {
+		t.Fatalf(
+			"tool step index = %d, want %d",
+			detail.ToolInvocations[0].StepIndex,
+			toolStep.Index,
+		)
+	}
+}
+
 func TestMigration005AddsToolStepsAndInvocations(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "tool-migration.sqlite")

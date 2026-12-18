@@ -129,6 +129,19 @@ function runtimeError(
   };
 }
 
+function joinModelStepText(current: string, next: string): string {
+  if (!current) {
+    return next;
+  }
+  if (!next) {
+    return current;
+  }
+  const trailingNewlines = current.match(/\n+$/)?.[0].length ?? 0;
+  const leadingNewlines = next.match(/^\n+/)?.[0].length ?? 0;
+  const existingNewlines = trailingNewlines + leadingNewlines;
+  return `${current}${"\n".repeat(Math.max(0, 2 - existingNewlines))}${next}`;
+}
+
 function skillError(error: SkillError): AgentError {
   return {
     code: error.code,
@@ -727,7 +740,7 @@ async function* executeRun(
           : { toolCalls: modelResult.toolCalls }),
       });
     }
-    assistantText += modelResult.text;
+    assistantText = joinModelStepText(assistantText, modelResult.text);
     reasoningText += modelResult.reasoning;
 
     for (const toolCall of modelResult.toolCalls) {
@@ -1103,7 +1116,8 @@ async function* executeRun(
             status: "failed",
             error: runtimeError(
               "RUNTIME_MAX_STEPS",
-              `Run exceeded maxSteps=${options.policies.maxSteps}`,
+              "本次请求需要的处理步骤过多，请重试或拆分请求",
+              { maxSteps: options.policies.maxSteps },
             ),
           };
           currentStepFailure = terminal.error;
@@ -1113,7 +1127,8 @@ async function* executeRun(
             status: "failed",
             error: runtimeError(
               "RUNTIME_MAX_TOOL_CALLS",
-              `Run exceeded maxToolCalls=${options.policies.maxToolCalls}`,
+              "本次请求需要的工具调用过多，请重试或拆分请求",
+              { maxToolCalls: options.policies.maxToolCalls },
             ),
           };
           currentStepFailure = terminal.error;

@@ -621,18 +621,55 @@ func (s *SQLiteStore) FinalizeAgentRun(
 		if err != nil {
 			return err
 		}
+		var populatedTextParts int
+		if err := tx.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM agent_message_parts
+			 WHERE run_id = ? AND type = 'text'
+			   AND TRIM(text_content) <> ''`,
+			input.RunID,
+		).Scan(&populatedTextParts); err != nil {
+			return fmt.Errorf("count finalized assistant parts: %w", err)
+		}
+		if populatedTextParts == 0 {
+			if _, err := tx.ExecContext(
+				ctx,
+				`UPDATE agent_message_parts
+				 SET text_content = ?, updated_at = ?
+				 WHERE id = ?`,
+				input.AssistantText,
+				now,
+				input.AssistantPartID,
+			); err != nil {
+				return fmt.Errorf("finalize fallback assistant part: %w", err)
+			}
+		} else if populatedTextParts == 1 && input.AssistantText != "" {
+			if _, err := tx.ExecContext(
+				ctx,
+				`UPDATE agent_message_parts
+				 SET text_content = ?, updated_at = ?
+				 WHERE run_id = ? AND type = 'text'
+				   AND TRIM(text_content) <> ''`,
+				input.AssistantText,
+				now,
+				input.RunID,
+			); err != nil {
+				return fmt.Errorf("finalize single assistant part: %w", err)
+			}
+		}
 		if _, err := tx.ExecContext(
 			ctx,
 			`UPDATE agent_message_parts
-			 SET text_content = ?, status = ?, error_json = ?, updated_at = ?
-			 WHERE id = ?`,
-			input.AssistantText,
+			 SET status = ?, error_json = CASE WHEN id = ? THEN ? ELSE error_json END,
+			     updated_at = ?
+			 WHERE run_id = ? AND type = 'text'`,
 			input.PartStatus,
+			input.AssistantPartID,
 			errorJSON,
 			now,
-			input.AssistantPartID,
+			input.RunID,
 		); err != nil {
-			return fmt.Errorf("finalize assistant part: %w", err)
+			return fmt.Errorf("finalize assistant parts: %w", err)
 		}
 		if input.ReasoningPartID != "" {
 			var reasoningMessageID string
@@ -1258,7 +1295,9 @@ func (s *SQLiteStore) getRunExecution(
 	err = s.db.QueryRowContext(
 		ctx,
 		`SELECT id FROM agent_message_parts
-		 WHERE message_id = ? AND run_id = ? AND type = 'text'`,
+		 WHERE message_id = ? AND run_id = ? AND type = 'text'
+		 ORDER BY part_index
+		 LIMIT 1`,
 		run.AssistantMessageID,
 		run.ID,
 	).Scan(&assistantPartID)
@@ -1888,18 +1927,18 @@ func contextMessages(
 			part,
 		)
 	}
-	textFor := func(messageID string) string {
+	textFor := func(messageID string, separator string) string {
 		messageParts := partsByMessageID[messageID]
 		sort.SliceStable(messageParts, func(i, j int) bool {
 			return messageParts[i].Index < messageParts[j].Index
 		})
-		var text strings.Builder
+		texts := make([]string, 0, len(messageParts))
 		for _, part := range messageParts {
 			if part.Type == domain.PartText {
-				text.WriteString(part.Text)
+				texts = append(texts, part.Text)
 			}
 		}
-		return text.String()
+		return strings.Join(texts, separator)
 	}
 
 	type completeTurn struct {
@@ -1920,8 +1959,8 @@ func contextMessages(
 			user.Status != domain.MessageComplete {
 			continue
 		}
-		userText := textFor(user.ID)
-		assistantText := textFor(assistant.ID)
+		userText := textFor(user.ID, "\n")
+		assistantText := textFor(assistant.ID, "\n\n")
 		if strings.TrimSpace(userText) == "" ||
 			strings.TrimSpace(assistantText) == "" {
 			continue
@@ -1944,7 +1983,7 @@ func contextMessages(
 	result := make([]domain.ContextMessage, 0, maxMessages)
 	totalRunes := 0
 	if found {
-		currentText := textFor(currentUser.ID)
+		currentText := textFor(currentUser.ID, "\n")
 		if strings.TrimSpace(currentText) != "" {
 			result = append(result, domain.ContextMessage{
 				Role:    string(domain.MessageUser),

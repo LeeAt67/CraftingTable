@@ -9,6 +9,7 @@ import {
   createTodayRuntimeTools,
 } from "./tools/today";
 import { createAskQuestionTool } from "./tools/askQuestion";
+import { createRenderUiTool } from "./tools/renderUi";
 
 async function main() {
   const config = loadGatewayConfig();
@@ -27,10 +28,11 @@ async function main() {
     instructions,
     ...(modelPort
       ? {
-          createCore: ({ runStore, questionBroker }) => {
+          createCore: ({ runStore, questionBroker, uiBroker }) => {
             const tools = new ToolRegistry([
               ...baseTools.list(),
               createAskQuestionTool(questionBroker),
+              createRenderUiTool(uiBroker),
             ]);
             return createAgentCore({
               model: modelPort,

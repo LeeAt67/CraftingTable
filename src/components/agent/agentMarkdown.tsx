@@ -12,6 +12,7 @@ import {
   agentMarkdownRehypePlugins,
   agentMarkdownRemarkPlugins,
   completeStreamingMarkdown,
+  normalizeLegacyAdjacentBold,
   safeAgentMarkdownUrl,
 } from "@/components/agent/agentMarkdownPolicy";
 import { useDeferredStreamingText } from "@/components/agent/useDeferredStreamingText";
@@ -91,7 +92,9 @@ const AgentMarkdownContent = memo(function AgentMarkdownContent({
       urlTransform={safeAgentMarkdownUrl}
       components={agentMarkdownComponents}
     >
-      {streamMarkdown ? completeStreamingMarkdown(text) : text}
+      {streamMarkdown
+        ? completeStreamingMarkdown(normalizeLegacyAdjacentBold(text))
+        : normalizeLegacyAdjacentBold(text)}
     </Markdown>
   );
 });

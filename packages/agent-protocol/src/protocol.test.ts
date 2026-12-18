@@ -75,6 +75,7 @@ describe("agent protocol", () => {
       isError: false,
       truncated: false,
       encodedBytes: 13,
+      stepIndex: 2,
     };
 
     expect(ToolInvocationRecordSchema.parse(invocation)).toEqual(invocation);

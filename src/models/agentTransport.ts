@@ -7,6 +7,7 @@ import {
   type AgentSessionDetail,
 } from "@/models/agentContracts";
 import type { AnswerAgentQuestionRequest } from "@/models/agentQuestion";
+import type { GenerativeUiSubmissionRequest } from "@craftingtable/agent-protocol";
 
 export type AgentFetch = (
   input: RequestInfo | URL,
@@ -127,6 +128,18 @@ export async function answerAgentQuestion(input: {
 }) {
   return postJSON<{ invocationId: string; status: "accepted" }>(
     `${input.gatewayBaseUrl}/question/answer`,
+    input.request,
+    input.fetchImpl,
+  );
+}
+
+export async function submitAgentGenerativeUi(input: {
+  gatewayBaseUrl: string;
+  request: GenerativeUiSubmissionRequest;
+  fetchImpl: AgentFetch;
+}) {
+  return postJSON<{ invocationId: string; status: "accepted" }>(
+    `${input.gatewayBaseUrl}/ui/submit`,
     input.request,
     input.fetchImpl,
   );

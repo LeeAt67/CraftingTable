@@ -12,56 +12,77 @@ const skill = {
 } as const;
 
 describe("prepareAgentStep", () => {
-  it("exposes only loadSkill and ask_question before activation", () => {
+  it("keeps interactive builtins visible before a skill is loaded", () => {
     const plan = prepareAgentStep({
       stepIndex: 0,
       baseInstructions: "You are CraftingTable.",
-      toolNames: ["ask_question", "today_search"],
+      toolNames: ["ask_question", "render_ui", "today_search"],
       skills: [skill],
       activeSkills: [],
       maxActiveSkills: 1,
     });
 
-    expect(plan.activeToolNames).toEqual(["ask_question", "loadSkill"]);
+    expect(plan.activeToolNames).toEqual([
+      "ask_question",
+      "loadSkill",
+      "render_ui",
+    ]);
     expect(plan.instructions).toContain("Available Skills:");
     expect(plan.instructions).not.toContain("Use today_search.");
   });
 
-  it("exposes only allowed tools after activation", () => {
+  it("keeps interactive builtins visible after a skill is active", () => {
     const plan = prepareAgentStep({
       stepIndex: 1,
-      toolNames: ["ask_question", "today_search", "calendar_write"],
+      toolNames: [
+        "ask_question",
+        "render_ui",
+        "today_search",
+        "calendar_write",
+      ],
       skills: [skill],
       activeSkills: [skill],
       maxActiveSkills: 1,
     });
 
-    expect(plan.activeToolNames).toEqual(["ask_question", "today_search"]);
+    expect(plan.activeToolNames).toEqual([
+      "ask_question",
+      "render_ui",
+      "today_search",
+    ]);
   });
 
   it("treats maxActiveSkills zero as no-Skill mode", () => {
     const plan = prepareAgentStep({
       stepIndex: 0,
-      toolNames: ["ask_question", "today_search"],
+      toolNames: ["ask_question", "render_ui", "today_search"],
       skills: [skill],
       activeSkills: [],
       maxActiveSkills: 0,
     });
 
-    expect(plan.activeToolNames).toEqual(["ask_question", "today_search"]);
+    expect(plan.activeToolNames).toEqual([
+      "ask_question",
+      "render_ui",
+      "today_search",
+    ]);
     expect(plan.instructions).toBeUndefined();
   });
 
   it("treats disabled-only Skills as no-Skill mode", () => {
     const plan = prepareAgentStep({
       stepIndex: 0,
-      toolNames: ["ask_question", "today_search"],
+      toolNames: ["ask_question", "render_ui", "today_search"],
       skills: [{ ...skill, enabled: false }],
       activeSkills: [],
       maxActiveSkills: 1,
     });
 
-    expect(plan.activeToolNames).toEqual(["ask_question", "today_search"]);
+    expect(plan.activeToolNames).toEqual([
+      "ask_question",
+      "render_ui",
+      "today_search",
+    ]);
     expect(plan.instructions).toBeUndefined();
   });
 });
