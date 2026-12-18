@@ -167,6 +167,7 @@
 | AG-14 | Agent 回复正文与 Reasoning 支持安全 Markdown 渲染，覆盖标题、列表、代码块和数学公式 | P2 | 已实现 | [渲染调研](./research/2026-12-04-agent-content-rendering-research.md)；[Reasoning 展示交付说明 §7](./handoffs/2026-11-05-craftingtable-agent-reasoning-handoff.md)；[设计](./superpowers/specs/2026-12-05-craftingtable-agent-content-rendering-design.md)；[实施计划](./superpowers/plans/2026-12-05-craftingtable-agent-content-rendering.md)；采用 `react-markdown + remend` |
 | AG-15 | 增加阻塞式 `ask_question` 工具，支持单选、多选、文本、自定义答案、跳过、刷新恢复与停止 | P1 | 已实现 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md)、[实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) |
 | AG-16 | 保留自研 Agent Core 与 `ModelPort`，参考 Vercel AI SDK 源码改造显式停止条件、步骤级动态工具暴露、Skill catalog、标准 `loadSkill` 与确定性工具输入修复 | P0 | 已实现 | [源码对齐与工具调用硬化设计 §4-§10](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md#4-目标机制)、[实施计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) |
+| AG-17 | 设计 Agent 长期记忆架构：以原始事件和事实为事实源，支持画像、行为、偏好与经验的分层蒸馏、图谱索引、可追溯检索、纠正和失效 | P1 | 提案 | 待补；先补记忆分类、事件与事实模型、图谱索引、混合检索、写入治理、隐私与遗忘机制设计 |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -214,8 +215,11 @@
 | K-01 | 文档检索从 `LIKE` 子串升级为可扩展检索 | P1 | 提案 | [调研 §5 K-T1、§6.4](./research/2026-11-06-knowledge-base-research.md)；触发条件为文档数 > 500 或检索 p95 > 300 ms 或出现"同义不同词"的真实检索失败；第一步用 PostgreSQL `tsvector` + `pg_trgm`，不引入向量 |
 | K-02 | Agent 知识操作的作用域锚定与审批分层 | P0 | 提案 | [调研 §3.1、§6.1](./research/2026-11-06-knowledge-base-research.md)；参考项目 ADR-0012 记录了「选中一句 → 删掉整篇」的真实事故，五条铁律可作为 AG-03 的硬约束 |
 | K-03 | 文档失效内部链接检测 | P2 | 提案 | [调研 §6.5](./research/2026-11-06-knowledge-base-research.md)；扫描 `doc_nodes.content` 的内部链接，比对目标存在性，成本约一人天 |
+| K-04 | 构建个人知识库：支持资料采集、结构化整理、检索，并可作为 Agent 上下文使用 | P1 | 提案 | [独立知识库服务设计](./superpowers/specs/2026-12-18-craftingtable-knowledge-base-service-design.md)；[旧调研 §7](./research/2026-11-06-knowledge-base-research.md) 记录了此前暂缓结论，已被本条新需求取代 |
 
-**K-01 的边界说明**：这条需求不是"做知识库"，只是"检索不被文档规模卡死"。知识库（蒸馏页、图谱、外部数据源同步）在调研 §7 中被明确列为不吸收项，任一触发条件成立前都不进入设计。
+**K-01 的边界说明**：这条需求不是"做知识库"，只是"检索不被文档规模卡死"。
+
+**K-04 的范围变更**：2026-12-13 用户明确提出"构建知识库"，取代旧调研 §7 的暂缓结论。K-04 目前只登记产品意图，知识库的边界（蒸馏页、图谱、外部数据源同步等）、数据模型、检索方案和 Agent 接入方式都要在实施前用新的调研与设计确认。
 
 **与 AG-03 的关系**：K-02 是 AG-03 的前置约束，不是并列项。AG-03 设计工具审批时必须先确定作用域判定规则，否则写工具一上线就会重复参考项目的事故。
 
@@ -274,7 +278,8 @@
 - [参考项目 Coordinator 架构借鉴笔记](./research/2026-11-07-reference-project-coordinator-decomposition.md)：中心调度与执行面的职责边界、可借鉴机制和本地拆分顺序
 - [SQLite 迁移 PostgreSQL 条件调研](./research/2026-11-06-sqlite-to-postgresql-migration-conditions.md)：D-01 的触发条件、量化门槛与前置条件
 - [测试策略调研](./research/2026-11-06-testing-strategy.md)：Q-05、Q-06 的边界覆盖方法、框架组织、书写规范与正确性验证
-- [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md)：K 系列的触发条件，以及参考项目 wiki 的可借鉴与不借鉴项
+- [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md)：K-01 至 K-03 的触发条件，以及参考项目 wiki 的可借鉴与不借鉴项；"当前不做知识库"属于历史结论，K-04 已作为新提案登记
+- [独立知识库服务设计](./superpowers/specs/2026-12-18-craftingtable-knowledge-base-service-design.md)：K-04；定义来源权威边界、可扩展 SourceConnector、PostgreSQL tsvector + pgvector + RRF 混合 RAG、异步索引与降级、Agent 只读工具和云文件系统接入边界
 - [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md)：Agent 现有契约
 - [工程化设计规范](./superpowers/specs/2026-11-05-craftingtable-engineering-design.md)：SDD 流程与边界规则
 - [Agent 架构图](./architecture/README.md)
