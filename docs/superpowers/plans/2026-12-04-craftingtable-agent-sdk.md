@@ -29,7 +29,7 @@
 - `onStepEnd` 只结束 Model Step；Run 终态只由 Gateway 的 UI Message Stream `onEnd` 提交。
 - Part ID 由 Go 按 `runId` 重新读取并校验，任何进程内 `runId -> partId` 索引都不是事实源。
 - 首版不实现 MCP Client、Market、Subagent、Handoff、Multi-Agent、文件编辑、Bash 或 TUI。
-- Mico 只读参考；不得修改或启动 Mico。
+- 外部参考实现只读；不得修改或启动该参考仓库。
 - 不重置、覆盖或丢弃当前工作区已有改动。
 - PowerShell 中统一用 `& 'D:\nodejs\pnpm.cmd' <command>`。
 

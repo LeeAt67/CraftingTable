@@ -22,16 +22,16 @@ CraftingTable 已有 Tool Registry、参数校验、超时、工具 Step 持久�
   -> 模型给出最终回答
 ```
 
-## 2. Mico 参考边界
+## 2. 外部参考边界
 
-参考 `repos/mico` 后只吸收四个设计结论：
+参考外部实现后只吸收四个设计结论：
 
 1. Skill 是有版本、来源和说明的能力单元，不等同于一段临时 Prompt。
 2. Agent 与 Skill 的绑定需要在执行前解析成稳定快照。
 3. 工具调用必须有可审计记录，失败和超时也要保留。
 4. 已加载能力必须在 Run 内生效，不能泄漏到其他 Run 或 Session。
 
-本期不引入 Mico 的 Market Skill、Workspace Skill、TaskQueue、包文件、脚本执行、远程安装、依赖图和自动升级。CraftingTable 继续使用启动时静态注册、运行期不可变的 Skill 集合。
+本期不引入外部参考实现的 Market Skill、Workspace Skill、TaskQueue、包文件、脚本执行、远程安装、依赖图和自动升级。CraftingTable 继续使用启动时静态注册、运行期不可变的 Skill 集合。
 
 ## 3. 领域模型
 

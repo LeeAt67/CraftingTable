@@ -28,9 +28,9 @@
   挂在参考项目宿主的 /wiki 路由，remote name = 参考项目_wiki
         ↓ HTTP
 参考项目（宿主，Next.js + Go）：BFF、鉴权、工作区设置、成员同步
-        ↓ X5 签名内部协议
-mi-knowledge-service（Java，8085）：文档 / 目录 / 检索 / 图谱
-mi-knowledge-collab（Java，8086）：实时协同编辑
+        ↓ 内部签名协议
+知识库服务（Java，8085）：文档 / 目录 / 检索 / 图谱
+知识协作服务（Java，8086）：实时协同编辑
 ```
 
 依据：`docs/wiki-subapp-dev-guide.md` 明确写了「知识库的 wiki 页面代码不在本仓（参考项目），而在独立仓库 `参考项目-wiki`」，并列出四个仓库的分工与端口。`server/internal/参考项目/knowledgeplatform/` 里有 `java_authorization_live_test.go`、`java_compatibility_live_test.go`，印证对端是 Java 服务。
