@@ -25,8 +25,6 @@ func validAgentIdentifier(value string) bool {
 	return trimmed != "" && utf8.RuneCountInString(trimmed) <= agentMaxIdentifier
 }
 
-// validTerminalToolStatus accepts an omitted status for older callers and
-// otherwise only known terminal tool statuses.
 func validTerminalToolStatus(value string) bool {
 	switch strings.TrimSpace(value) {
 	case "", "completed", "failed", "cancelled", "interrupted":

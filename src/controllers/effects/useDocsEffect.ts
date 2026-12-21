@@ -22,11 +22,7 @@ const CONTENT_SAVE_DELAY = 400;
 const TITLE_SAVE_DELAY = 600;
 const SEARCH_DELAY = 300;
 
-/**
- * 把底层异常转换成中文提示。
- * 浏览器在断网或连接被拒时抛出 `TypeError: Failed to fetch`，
- * 直接展示英文原文会让用户看不懂发生了什么。
- */
+/** 把断网等底层异常转换成用户可读的中文提示。 */
 function messageOf(error: unknown) {
   if (!(error instanceof Error)) {
     return "操作失败，请重试";
@@ -159,7 +155,7 @@ export function createDocsEffect(
   const applyContentChange = (id: string, content: string) => {
     useDocsStore.getState().setDraftContent(content);
     if ([...content].length > MAX_CONTENT_RUNES) {
-      // 超限内容不入队保存：每 400ms 发一次注定 400 的请求毫无意义。
+      // 超限内容不入队保存，避免持续发送注定被拒绝的请求。
       pendingSave = null;
       if (contentTimer) {
         clearTimeout(contentTimer);

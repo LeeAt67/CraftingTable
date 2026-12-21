@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// 把仓库 skills/ 目录下的所有 skill 安装到 agent 运行时。
-// 支持用户级（全局，跨仓库生效）与项目级（只在本仓库生效）。
-// 幂等：按目录内容哈希比对，已是最新时不写盘。
 
 import fs from "node:fs";
 import os from "node:os";

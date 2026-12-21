@@ -45,7 +45,7 @@ async function responseError(
       return parsed.data.error;
     }
   } catch {
-    // Keep the stable fallback for non-JSON error responses.
+    // 非 JSON 错误响应继续使用稳定的兜底文案。
   }
   return fallback;
 }

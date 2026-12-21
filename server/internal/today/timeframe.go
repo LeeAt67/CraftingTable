@@ -5,26 +5,20 @@ import (
 	"time"
 )
 
-// timestampLayout 是固定宽度的 UTC 格式。
-// SQLite 的 TEXT 列使用 BINARY collation，只有固定宽度才能保证字符串排序等于时间排序。
+// 固定宽度 UTC 才能让 SQLite TEXT 的 BINARY collation 排序等价于时间排序。
 const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 const dateLayout = "2006-01-02"
 
-// DayRange 是本地自然日换算成的 UTC 区间，Start 含端点，End 不含端点。
 type DayRange struct {
 	Start string
 	End   string
 }
 
-// FormatTimestamp 把时间转成固定 3 位小数的 UTC 文本。
 func FormatTimestamp(value time.Time) string {
 	return value.UTC().Format(timestampLayout)
 }
 
-// ResolveDayRange 把 date（YYYY-MM-DD）和 IANA 时区解析为 UTC 区间。
-// date 为空时取 now 在该时区的当天；timezone 为空时使用 now 所在时区。
-// 第二个返回值非空表示参数不合法，可直接作为用户提示。
 func ResolveDayRange(date, timezone string, now time.Time) (DayRange, string) {
 	location := now.Location()
 	if value := strings.TrimSpace(timezone); value != "" {
@@ -53,8 +47,6 @@ func ResolveDayRange(date, timezone string, now time.Time) (DayRange, string) {
 	}, ""
 }
 
-// NormalizeTimestamp 校验 ISO 8601 时间并转为固定宽度 UTC。
-// nil 或空白表示没有时间，返回 nil。
 func NormalizeTimestamp(value *string) (*string, string) {
 	raw := trimmedValue(value)
 	if raw == "" {
@@ -68,7 +60,6 @@ func NormalizeTimestamp(value *string) (*string, string) {
 	return &normalized, ""
 }
 
-// NormalizeOptionalTimestamp 用于更新请求：nil 表示不修改，空白表示清空。
 func NormalizeOptionalTimestamp(value *string) (*string, string) {
 	if value == nil {
 		return nil, ""
@@ -80,7 +71,6 @@ func NormalizeOptionalTimestamp(value *string) (*string, string) {
 	return NormalizeTimestamp(value)
 }
 
-// TimeRangeProblem 返回时间范围的中文问题描述，合法时返回空字符串。
 func TimeRangeProblem(startAt, endAt *string) string {
 	start := trimmedValue(startAt)
 	end := trimmedValue(endAt)

@@ -1,5 +1,4 @@
-// Package testkit exposes the persistence boundary to integration tests
-// without making implementation packages public.
+// Package testkit 向集成测试暴露持久化边界，同时不把实现包变成公开 API。
 package testkit
 
 import (

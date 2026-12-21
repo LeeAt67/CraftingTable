@@ -30,7 +30,7 @@ export function QuickCapture({ open, onOpenChange, onCreate }: Props) {
       setTitle("");
       onOpenChange(false);
     } catch {
-      // The Effect already reports the error through Toast.
+      // Effect 已经通过 Toast 报告错误。
     } finally {
       setPending(false);
     }

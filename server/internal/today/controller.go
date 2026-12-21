@@ -16,18 +16,15 @@ const (
 	maxDescriptionRunes = 2000
 )
 
-// Controller 将今日领域用例适配为 HTTP。
 type Controller struct {
 	repository Repository
 	logger     *slog.Logger
 }
 
-// NewController 创建今日 HTTP Controller。
 func NewController(repository Repository, logger *slog.Logger) *Controller {
 	return &Controller{repository: repository, logger: logger}
 }
 
-// Register 注册今日模块的全部 HTTP 路由。
 func (c *Controller) Register(router *httpapi.Router) {
 	router.Handle("GET /api/v1/today", c.listToday)
 	router.Handle("GET /api/v1/categories", c.listCategories)

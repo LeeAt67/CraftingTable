@@ -4,8 +4,7 @@ import { afterEach } from "vitest";
 
 afterEach(cleanup);
 
-// Node 26's fetch rejects jsdom's AbortSignal realm. Keep Request available to
-// browser-oriented tests while leaving native Node environments untouched.
+// Node 26 的 fetch 不接受 jsdom 的 AbortSignal realm；保留浏览器测试需要的 Request，同时不改变原生 Node 环境。
 const NativeRequest = globalThis.Request;
 if (typeof window !== "undefined" && NativeRequest) {
   const CompatibleRequest = class extends NativeRequest {

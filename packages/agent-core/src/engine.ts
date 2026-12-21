@@ -404,7 +404,6 @@ async function* runModelStep(options: {
           },
         });
       } catch {
-        // Trace is best-effort and must not affect the Run.
       }
     }
   }
@@ -449,7 +448,6 @@ async function* terminalEvents(options: {
     try {
       options.trace?.record(createTraceEvent(errorEvent, "run.error"));
     } catch {
-      // Trace is best-effort.
     }
     yield errorEvent;
   }
@@ -485,7 +483,6 @@ async function* terminalEvents(options: {
         createTraceEvent(persistenceEvent, "run.persistence-error"),
       );
     } catch {
-      // Trace is best-effort.
     }
     yield persistenceEvent;
   }
@@ -500,7 +497,6 @@ async function* terminalEvents(options: {
   try {
     options.trace?.record(createTraceEvent(finishEvent, "run.finish"));
   } catch {
-    // Trace is best-effort.
   }
   yield finishEvent;
   return terminal;
@@ -609,7 +605,6 @@ async function* executeRun(
   try {
     options.trace?.record(createTraceEvent(runStart, "run.start"));
   } catch {
-    // Trace is best-effort.
   }
   yield runStart;
 
@@ -675,7 +670,6 @@ async function* executeRun(
     try {
       options.trace?.record(createTraceEvent(stepStart, "step.start"));
     } catch {
-      // Trace is best-effort.
     }
     yield stepStart;
 
@@ -769,7 +763,6 @@ async function* executeRun(
             createTraceEvent(skillStart, "skill.load.start"),
           );
         } catch {
-          // Trace is best-effort.
         }
         yield skillStart;
 
@@ -828,7 +821,6 @@ async function* executeRun(
               createTraceEvent(errorEvent, "skill.load.error"),
             );
           } catch {
-            // Trace is best-effort.
           }
           yield errorEvent;
           conversation.push({
@@ -858,7 +850,6 @@ async function* executeRun(
             createTraceEvent(loadedEvent, "skill.loaded"),
           );
         } catch {
-          // Trace is best-effort.
         }
         yield loadedEvent;
         conversation.push({
@@ -904,7 +895,6 @@ async function* executeRun(
             },
           });
         } catch {
-          // Trace is best-effort.
         }
       }
       const skillMetadata = resolveSkillMetadata(
@@ -956,7 +946,6 @@ async function* executeRun(
       try {
         options.trace?.record(createTraceEvent(toolStart, "tool.start"));
       } catch {
-        // Trace is best-effort.
       }
       yield toolStart;
 
@@ -1034,7 +1023,6 @@ async function* executeRun(
             createTraceEvent(errorEvent, "tool.error"),
           );
         } catch {
-          // Trace is best-effort.
         }
         yield errorEvent;
       } else {
@@ -1053,7 +1041,6 @@ async function* executeRun(
             createTraceEvent(resultEvent, "tool.result"),
           );
         } catch {
-          // Trace is best-effort.
         }
         yield resultEvent;
       }
@@ -1198,7 +1185,6 @@ async function* executeRun(
           ),
         );
       } catch {
-        // Trace is best-effort.
       }
       yield stepEvent;
       currentStep = undefined;

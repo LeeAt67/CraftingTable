@@ -1,4 +1,3 @@
-// Command craftingtabled 启动 CraftingTable 本地 Go 服务。
 package main
 
 import (

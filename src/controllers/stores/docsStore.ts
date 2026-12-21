@@ -17,10 +17,8 @@ type DocsState = {
   draftTitle: string;
   draftContent: string;
   saveStatus: SaveStatus;
-  /** 目录树加载状态，与当前文档的加载状态相互独立。 */
   phase: DocsPhase;
   errorMessage: string | null;
-  /** 当前文档加载状态；切换文档时用它驱动骨架屏。 */
   nodePhase: NodePhase;
   nodeErrorMessage: string | null;
   searchQuery: string;

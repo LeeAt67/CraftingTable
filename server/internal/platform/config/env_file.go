@@ -1,4 +1,3 @@
-// Package config 负责读取本地运行配置。
 package config
 
 import (
@@ -8,9 +7,6 @@ import (
 	"strings"
 )
 
-// LoadEnvFile 读取简单的 KEY=VALUE 环境文件，不修改进程环境。
-//
-// 调用方只应写入当前进程尚未定义的变量，确保显式环境变量优先于文件配置。
 func LoadEnvFile(path string) (map[string]string, error) {
 	file, err := os.Open(path)
 	if err != nil {

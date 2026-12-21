@@ -94,7 +94,7 @@ export class AgentStoreRunAdapter implements AgentRunStore {
   }
 
   async createRun(): Promise<void> {
-    // The Gateway creates the Run first so the HTTP response can expose its ID.
+    // Run 已由 Gateway 提前创建，以便 HTTP 响应立即返回 runId。
   }
 
   async startStep(input: StartAgentStepRecord): Promise<void> {

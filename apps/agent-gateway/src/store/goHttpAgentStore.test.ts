@@ -294,6 +294,7 @@ describe("GoHttpAgentStore", () => {
       skillVersion: "1.0.0",
       arguments: { query: "today" },
     });
+    // 保留的映射已被前一次完成消费；后续完成应回退到调用方提供的 stepId。
     await store.completeToolInvocation(completion);
 
     expect(createBodies).toEqual([
@@ -320,8 +321,6 @@ describe("GoHttpAgentStore", () => {
       },
     ]);
 
-    // The retained mapping is consumed, so a later completion falls back to
-    // the step id supplied by the caller.
     await store.completeToolInvocation(completion);
 
     expect(completeBodies).toHaveLength(2);

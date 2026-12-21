@@ -24,7 +24,6 @@ SELECT
 const selectDocNodeWithContent = selectDocNode + `,
   content`
 
-// ListTree 返回全量未删除节点摘要，文件夹优先。
 func (s *SQLiteStore) ListTree(ctx context.Context) ([]docs.NodeSummary, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
@@ -52,7 +51,6 @@ ORDER BY CASE kind WHEN 'folder' THEN 0 ELSE 1 END, sort_order, updated_at DESC,
 	return nodes, nil
 }
 
-// GetNode 返回单个未删除节点。
 func (s *SQLiteStore) GetNode(ctx context.Context, id string) (docs.Node, error) {
 	row := s.db.QueryRowContext(
 		ctx,
@@ -71,7 +69,6 @@ WHERE id = ? AND deleted_at IS NULL`,
 	return node, nil
 }
 
-// CreateNode 创建节点；相同 clientRequestId 返回已存在节点。
 func (s *SQLiteStore) CreateNode(
 	ctx context.Context,
 	input docs.CreateNodeInput,
@@ -117,7 +114,6 @@ func (s *SQLiteStore) CreateNode(
 	return s.GetNode(ctx, id)
 }
 
-// RenameNode 更新标题并返回节点摘要。
 func (s *SQLiteStore) RenameNode(
 	ctx context.Context,
 	input docs.RenameNodeInput,
@@ -130,7 +126,6 @@ func (s *SQLiteStore) RenameNode(
 	)
 }
 
-// MoveNode 更新父节点并返回节点摘要。
 func (s *SQLiteStore) MoveNode(
 	ctx context.Context,
 	input docs.MoveNodeInput,
@@ -143,7 +138,6 @@ func (s *SQLiteStore) MoveNode(
 	)
 }
 
-// SaveContent 保存正文并返回新的更新时间。
 func (s *SQLiteStore) SaveContent(
 	ctx context.Context,
 	input docs.SaveContentInput,
@@ -171,7 +165,6 @@ func (s *SQLiteStore) SaveContent(
 	return now, nil
 }
 
-// SoftDelete 在单个事务内递归软删除节点与子孙。
 func (s *SQLiteStore) SoftDelete(
 	ctx context.Context,
 	id string,
@@ -238,7 +231,6 @@ func (s *SQLiteStore) SoftDelete(
 	return identifiers, nil
 }
 
-// AncestorIDs 返回从直接父节点到根的 id 列表。
 func (s *SQLiteStore) AncestorIDs(
 	ctx context.Context,
 	id string,

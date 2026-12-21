@@ -109,7 +109,7 @@ export class RunManager {
         run.journal.append(value);
       }
     } catch {
-      // The main response remains authoritative; journal failures stay local.
+      // 主响应是权威结果；日志写入失败只留在本地处理。
     } finally {
       run.journal.close();
       reader.releaseLock();

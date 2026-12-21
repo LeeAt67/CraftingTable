@@ -1,4 +1,3 @@
-// Package store 提供 CraftingTable 的基础设施持久化实现。
 package store
 
 import (
@@ -37,12 +36,10 @@ SELECT
   updated_at
 FROM items`
 
-// SQLiteStore 是面向本地优先版本的 SQLite Repository 实现。
 type SQLiteStore struct {
 	db *sql.DB
 }
 
-// OpenSQLite 打开数据库、执行初始化迁移并验证连接。
 func OpenSQLite(ctx context.Context, filename string) (*SQLiteStore, error) {
 	db, err := sql.Open("sqlite", filename)
 	if err != nil {
@@ -75,8 +72,7 @@ func OpenSQLite(ctx context.Context, filename string) (*SQLiteStore, error) {
 	return &SQLiteStore{db: db}, nil
 }
 
-// verifyItemTimestamps 确认迁移没有把任何时间列写成 NULL。
-// strftime 对无法解析的输入返回 NULL，这里把它视为迁移失败而不是静默丢数据。
+// strftime 对无法解析的时间返回 NULL；迁移验证遇到这类值必须失败，不能静默丢数据。
 func verifyItemTimestamps(ctx context.Context, db *sql.DB) error {
 	for _, column := range []string{
 		"created_at",
@@ -189,7 +185,6 @@ func applyMigration(
 	return nil
 }
 
-// MigrationContent returns one embedded migration body for upgrade tests.
 func MigrationContent(name string) (string, error) {
 	body, err := migrationFiles.ReadFile("migrations/" + name)
 	if err != nil {
@@ -198,7 +193,6 @@ func MigrationContent(name string) (string, error) {
 	return string(body), nil
 }
 
-// MigrationChecksum returns the recorded SHA-256 of one embedded migration.
 func MigrationChecksum(name string) (string, error) {
 	body, err := MigrationContent(name)
 	if err != nil {
@@ -208,12 +202,10 @@ func MigrationChecksum(name string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Close 关闭数据库连接。
 func (s *SQLiteStore) Close() error {
 	return s.db.Close()
 }
 
-// ListToday 返回指定 UTC 区间内开始或创建的条目，已删除条目不会返回。
 func (s *SQLiteStore) ListToday(
 	ctx context.Context,
 	startAt string,
@@ -252,7 +244,6 @@ ORDER BY start_at IS NULL, start_at, created_at`,
 	return items, nil
 }
 
-// ListCategories 返回按名称排序的分类。
 func (s *SQLiteStore) ListCategories(ctx context.Context) ([]today.Category, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
@@ -277,7 +268,6 @@ func (s *SQLiteStore) ListCategories(ctx context.Context) ([]today.Category, err
 	return categories, nil
 }
 
-// GetItem returns one non-deleted item by ID for read-only Agent access.
 func (s *SQLiteStore) GetItem(
 	ctx context.Context,
 	id string,
@@ -285,7 +275,6 @@ func (s *SQLiteStore) GetItem(
 	return s.getItem(ctx, id)
 }
 
-// CreateItem 创建一个任务；带开始时间时状态为 planned。
 func (s *SQLiteStore) CreateItem(
 	ctx context.Context,
 	input today.CreateItemInput,
@@ -321,8 +310,6 @@ func (s *SQLiteStore) CreateItem(
 	return s.getItem(ctx, id)
 }
 
-// UpdateItem 更新可编辑字段并返回最新条目。
-// startAt 或 endAt 传入空字符串表示清空该时间。
 func (s *SQLiteStore) UpdateItem(
 	ctx context.Context,
 	input today.UpdateItemInput,
@@ -384,7 +371,6 @@ func (s *SQLiteStore) UpdateItem(
 	return s.getItem(ctx, input.ID)
 }
 
-// CompleteItem 将任务标记为完成。
 func (s *SQLiteStore) CompleteItem(
 	ctx context.Context,
 	id string,
@@ -408,7 +394,7 @@ func (s *SQLiteStore) CompleteItem(
 	return s.getItem(ctx, id)
 }
 
-// UncompleteItem 恢复任务；有开始时间时为 planned，否则为 unplanned。
+// 有开始时间的任务恢复为 planned，否则恢复为 unplanned。
 func (s *SQLiteStore) UncompleteItem(
 	ctx context.Context,
 	id string,
@@ -433,7 +419,6 @@ func (s *SQLiteStore) UncompleteItem(
 	return s.getItem(ctx, id)
 }
 
-// DeleteItem 为条目写入删除墓碑；重复删除返回首次的 DeletedAt。
 func (s *SQLiteStore) DeleteItem(
 	ctx context.Context,
 	id string,
@@ -459,7 +444,7 @@ func (s *SQLiteStore) DeleteItem(
 		return today.DeletedItem{ID: id, DeletedAt: deletedAt}, nil
 	}
 
-	// 条件更新没有命中：要么已删除（幂等返回首次墓碑），要么从未存在。
+	// 条件更新未命中时，要么是已删除条目（幂等返回首次墓碑），要么从未存在。
 	var existing string
 	err = s.db.QueryRowContext(
 		ctx,
@@ -475,7 +460,6 @@ func (s *SQLiteStore) DeleteItem(
 	return today.DeletedItem{ID: id, DeletedAt: existing}, nil
 }
 
-// RestoreItem 清除删除墓碑；未删除的条目原样返回。
 func (s *SQLiteStore) RestoreItem(
 	ctx context.Context,
 	id string,
@@ -553,7 +537,6 @@ func scanItem(scanner rowScanner) (today.Item, error) {
 	return item, nil
 }
 
-// nullableValue 把 nil 写成 SQL NULL。
 func nullableValue(value *string) any {
 	if value == nil {
 		return nil
@@ -561,13 +544,11 @@ func nullableValue(value *string) any {
 	return *value
 }
 
-// normalizeTimestamp 返回固定宽度 UTC 时间；nil 与空白表示没有时间。
 func normalizeTimestamp(value *string) *string {
 	normalized, _ := today.NormalizeTimestamp(value)
 	return normalized
 }
 
-// normalizedBound 把查询边界规范化为与列相同的固定宽度格式。
 func normalizedBound(value string) string {
 	normalized := value
 	if result, message := today.NormalizeTimestamp(&value); message == "" {
@@ -580,7 +561,6 @@ func normalizedBound(value string) string {
 	return normalized
 }
 
-// nullableTimestamp 把空时间写成 SQL NULL，而不是空字符串。
 func nullableTimestamp(value *string) any {
 	if value == nil || strings.TrimSpace(*value) == "" {
 		return nil

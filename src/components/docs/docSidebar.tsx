@@ -32,7 +32,7 @@ export function DocSidebar({ embedded = false }: { embedded?: boolean }) {
   const [dialog, setDialog] = useState<DocDialogState>({ type: "none" });
 
   useEffect(() => {
-    // 已有数据时不重复请求；加载失败后允许在重新挂载时自动重试。
+    // 已有数据时不重复请求；加载失败后允许重新挂载时自动重试。
     const { phase } = useDocsStore.getState();
     if (phase === "idle" || phase === "error") {
       void effect.loadTree();

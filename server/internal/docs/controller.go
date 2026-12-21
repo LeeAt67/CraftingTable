@@ -10,13 +10,11 @@ import (
 	"github.com/leeat/craftingtable/server/internal/platform/httpapi"
 )
 
-// Controller 将文档领域用例适配为 HTTP。
 type Controller struct {
 	service *Service
 	logger  *slog.Logger
 }
 
-// NewController 创建文档 HTTP Controller。
 func NewController(repository Repository, logger *slog.Logger) *Controller {
 	return &Controller{
 		service: NewService(repository),
@@ -24,7 +22,6 @@ func NewController(repository Repository, logger *slog.Logger) *Controller {
 	}
 }
 
-// Register 注册文档模块的全部 HTTP 路由。
 func (c *Controller) Register(router *httpapi.Router) {
 	router.Handle("GET /api/v1/docs/tree", c.listTree)
 	router.Handle("GET /api/v1/docs/item", c.getNode)

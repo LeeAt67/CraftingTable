@@ -8,7 +8,6 @@ import (
 	"github.com/leeat/craftingtable/server/internal/docs"
 )
 
-// Search 返回标题命中的节点，并附带祖先路径。
 func (s *SQLiteStore) Search(
 	ctx context.Context,
 	input docs.SearchInput,

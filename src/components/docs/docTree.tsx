@@ -44,7 +44,7 @@ export const buildTree = (nodes: DocNodeSummary[]): DocTreeIndex => {
   };
 };
 
-/** 节点自身及其全部后代 id，用于避免把文件夹移动到自己的子树里。 */
+/** 收集节点自身及全部后代 id，用于阻止把文件夹移动到自己的子树。 */
 export const collectSubtreeIds = (nodes: DocNodeSummary[], id: string) => {
   const ids = new Set<string>([id]);
   let grew = true;

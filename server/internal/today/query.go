@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// SearchInput describes the Agent-facing Today search filters.
 type SearchInput struct {
 	Query      string
 	Status     ItemStatus
@@ -13,7 +12,6 @@ type SearchInput struct {
 	Limit      int
 }
 
-// SearchResult is the reduced item shape returned to the Agent.
 type SearchResult struct {
 	ID          string     `json:"id"`
 	Title       string     `json:"title"`
@@ -24,7 +22,6 @@ type SearchResult struct {
 	CompletedAt *string    `json:"completedAt,omitempty"`
 }
 
-// CategorySummary aggregates items in one category.
 type CategorySummary struct {
 	CategoryID string `json:"categoryId"`
 	Name       string `json:"name"`
@@ -32,7 +29,6 @@ type CategorySummary struct {
 	Done       int    `json:"done"`
 }
 
-// Summary is the Agent-facing Today aggregate.
 type Summary struct {
 	Total            int               `json:"total"`
 	Done             int               `json:"done"`
@@ -43,7 +39,6 @@ type Summary struct {
 	Categories       []CategorySummary `json:"categories"`
 }
 
-// SearchItems applies the approved filters and reduces result size.
 func SearchItems(items []Item, input SearchInput) []SearchResult {
 	query := strings.ToLower(strings.TrimSpace(input.Query))
 	status := input.Status
@@ -100,7 +95,6 @@ func cloneStringPointer(value *string) *string {
 	return &cloned
 }
 
-// SummarizeItems calculates status, schedule, and category aggregates.
 func SummarizeItems(items []Item, categories []Category) Summary {
 	summary := Summary{
 		Total:      len(items),

@@ -959,7 +959,6 @@ func (s *SQLiteStore) GetAgentRun(
 	return getRunRecord(ctx, s.db, runID)
 }
 
-// GetAgentRunExecution resolves all durable IDs needed to execute one Run.
 func (s *SQLiteStore) GetAgentRunExecution(
 	ctx context.Context,
 	runID string,
@@ -967,7 +966,6 @@ func (s *SQLiteStore) GetAgentRunExecution(
 	return s.getRunExecution(ctx, runID)
 }
 
-// UpdateAgentRunParts persists cumulative text without finalizing the Run.
 func (s *SQLiteStore) UpdateAgentRunParts(
 	ctx context.Context,
 	input core.UpdateAgentRunPartsRecord,
@@ -1529,9 +1527,8 @@ func getActiveRun(
 	if err != nil {
 		return nil, fmt.Errorf("load active agent run: %w", err)
 	}
+	// 持久化 RunEvent 序号与进程内实时 SSE 游标相互独立；只有本进程拥有 Run 时才叠加 journal 游标。
 	active.Status = domain.RunStatus(status)
-	// Durable RunEvent sequences and live SSE cursors are independent.
-	// The service overlays the journal cursor when this process owns the Run.
 	active.LastSequence = 0
 	return &active, nil
 }

@@ -81,7 +81,7 @@ export const apiDocsModel: DocsModel = {
     if (cursor) {
       params.set("cursor", cursor);
     }
-    // URLSearchParams 把空格编码成 "+"，统一成 "%20" 便于代理与日志排查。
+    // URLSearchParams 把空格编码成 "+"；统一为 "%20"，便于代理与日志处理。
     const query = params.toString().replace(/\+/g, "%20");
     return request<DocSearchPage>(`/docs/search?${query}`, { signal });
   },

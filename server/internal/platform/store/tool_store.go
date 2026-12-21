@@ -14,7 +14,6 @@ import (
 	"github.com/leeat/craftingtable/server/internal/agent/domain"
 )
 
-// CreateAgentModelStep starts one additional model step.
 func (s *SQLiteStore) CreateAgentModelStep(
 	ctx context.Context,
 	input core.CreateAgentModelStepRecord,
@@ -58,7 +57,6 @@ func (s *SQLiteStore) CreateAgentModelStep(
 	return step, err
 }
 
-// CompleteAgentModelStep marks one model step terminal.
 func (s *SQLiteStore) CompleteAgentModelStep(
 	ctx context.Context,
 	input core.CompleteAgentModelStepRecord,
@@ -158,7 +156,6 @@ func (s *SQLiteStore) CompleteAgentModelStep(
 	})
 }
 
-// CreateAgentToolCall creates a tool Step and invocation atomically.
 func (s *SQLiteStore) CreateAgentToolCall(
 	ctx context.Context,
 	input core.BeginAgentToolCallRecord,
@@ -254,7 +251,6 @@ func (s *SQLiteStore) CreateAgentToolCall(
 	return step, err
 }
 
-// CompleteAgentToolCall commits the result and terminal Step together.
 func (s *SQLiteStore) CompleteAgentToolCall(
 	ctx context.Context,
 	input core.CompleteAgentToolCallRecord,
@@ -327,7 +323,7 @@ func (s *SQLiteStore) CompleteAgentToolCall(
 	})
 }
 
-// validToolTerminalStatus allows an omitted status for older callers.
+// 兼容旧调用方允许省略 status；提供时只接受已知终态。
 func validToolTerminalStatus(requested string) bool {
 	switch requested {
 	case "", "completed", "failed", "cancelled", "interrupted":
@@ -336,8 +332,7 @@ func validToolTerminalStatus(requested string) bool {
 	return false
 }
 
-// toolTerminalStatus prefers the requested terminal status and falls back to
-// the result-derived status used by callers that omit it.
+// 显式 status 优先；省略时根据结果是否出错推导。
 func toolTerminalStatus(requested string, isError bool) string {
 	if requested != "" {
 		return requested

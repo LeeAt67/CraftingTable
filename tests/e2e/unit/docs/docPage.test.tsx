@@ -80,8 +80,8 @@ describe("DocPage", () => {
   });
 
   it("shows a skeleton instead of the previous document while loading", async () => {
-    // 上一篇文档还留在 store 中，模拟从 A 切到 B、B 尚未返回的时刻。
     useDocsStore.getState().setActiveNode(document);
+    // 上一篇文档还留在 store 中，模拟从 A 切到 B、B 尚未返回的时刻。
     useDocsStore.setState({
       nodePhase: "loading",
       nodeErrorMessage: null,

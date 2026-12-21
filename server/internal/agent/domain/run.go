@@ -43,7 +43,6 @@ type RunExecution struct {
 	Replayed        bool
 }
 
-// StepKind identifies a model or tool step.
 type StepKind string
 
 const (
@@ -51,7 +50,6 @@ const (
 	StepTool  StepKind = "tool"
 )
 
-// AgentStep is one durable step in a Run.
 type AgentStep struct {
 	ID           string
 	RunID        string
@@ -64,7 +62,6 @@ type AgentStep struct {
 	FinishedAt   *string
 }
 
-// ToolInvocation is the durable UI-facing audit record for one tool call.
 type ToolInvocation struct {
 	ID                 string          `json:"id"`
 	RunID              string          `json:"runId"`

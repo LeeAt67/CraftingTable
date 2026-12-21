@@ -9,13 +9,11 @@ import (
 	"time"
 )
 
-// Router 组合 API 路由和通用 HTTP 中间件。
 type Router struct {
 	mux    *http.ServeMux
 	logger *slog.Logger
 }
 
-// NewRouter 创建带健康检查的 HTTP 路由。
 func NewRouter(logger *slog.Logger) *Router {
 	router := &Router{
 		mux:    http.NewServeMux(),
@@ -27,12 +25,10 @@ func NewRouter(logger *slog.Logger) *Router {
 	return router
 }
 
-// Handle 注册一个业务路由。
 func (r *Router) Handle(pattern string, handler http.HandlerFunc) {
 	r.mux.HandleFunc(pattern, handler)
 }
 
-// Handler 返回完成中间件组装后的处理器。
 func (r *Router) Handler() http.Handler {
 	var handler http.Handler = r.mux
 	handler = r.recoverPanics(handler)

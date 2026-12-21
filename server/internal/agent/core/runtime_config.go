@@ -2,7 +2,6 @@ package core
 
 import "time"
 
-// RuntimeConfig owns execution limits that are independent of transport.
 type RuntimeConfig struct {
 	MaxRunDuration     time.Duration
 	IdleTimeout        time.Duration
