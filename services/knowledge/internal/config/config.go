@@ -12,6 +12,8 @@ import (
 const (
 	embeddingNone             = "none"
 	embeddingOpenAICompatible = "openai_compatible"
+	rerankNone                = "none"
+	rerankHTTP                = "http"
 )
 
 type Config struct {
@@ -31,10 +33,19 @@ type Config struct {
 	EmbeddingIndexTimeout   time.Duration
 	EmbeddingQueryTimeout   time.Duration
 	EmbeddingMaxConcurrency int
+	RerankProvider          string
+	RerankBaseURL           string
+	RerankAPIKey            string
+	RerankModel             string
+	RerankTimeout           time.Duration
 }
 
 func (c Config) EmbeddingEnabled() bool {
 	return c.EmbeddingProvider != embeddingNone
+}
+
+func (c Config) RerankEnabled() bool {
+	return c.RerankProvider != rerankNone
 }
 
 func Load(lookup func(string) string) (Config, error) {
@@ -76,6 +87,13 @@ func Load(lookup func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("KNOWLEDGE_EMBEDDING_MAX_CONCURRENCY: %w", err)
 	}
+	rerankTimeout, err := durationValue(
+		lookup("KNOWLEDGE_RERANK_TIMEOUT"),
+		3*time.Second,
+	)
+	if err != nil {
+		return Config{}, fmt.Errorf("KNOWLEDGE_RERANK_TIMEOUT: %w", err)
+	}
 
 	databaseURL := strings.TrimSpace(lookup("KNOWLEDGE_DATABASE_URL"))
 	if databaseURL == "" {
@@ -106,6 +124,13 @@ func Load(lookup func(string) string) (Config, error) {
 	if provider != embeddingNone && provider != embeddingOpenAICompatible {
 		return Config{}, errors.New("KNOWLEDGE_EMBEDDING_PROVIDER must be none or openai_compatible")
 	}
+	rerankProvider := strings.TrimSpace(lookup("KNOWLEDGE_RERANK_PROVIDER"))
+	if rerankProvider == "" {
+		rerankProvider = rerankNone
+	}
+	if rerankProvider != rerankNone && rerankProvider != rerankHTTP {
+		return Config{}, errors.New("KNOWLEDGE_RERANK_PROVIDER must be none or http")
+	}
 
 	config := Config{
 		Port:                    port,
@@ -124,6 +149,11 @@ func Load(lookup func(string) string) (Config, error) {
 		EmbeddingIndexTimeout:   indexTimeout,
 		EmbeddingQueryTimeout:   queryTimeout,
 		EmbeddingMaxConcurrency: maxConcurrency,
+		RerankProvider:          rerankProvider,
+		RerankBaseURL:           strings.TrimSpace(lookup("KNOWLEDGE_RERANK_BASE_URL")),
+		RerankAPIKey:            strings.TrimSpace(lookup("KNOWLEDGE_RERANK_API_KEY")),
+		RerankModel:             strings.TrimSpace(lookup("KNOWLEDGE_RERANK_MODEL")),
+		RerankTimeout:           rerankTimeout,
 	}
 	if provider == embeddingOpenAICompatible {
 		if config.EmbeddingBaseURL == "" ||
@@ -141,6 +171,20 @@ func Load(lookup func(string) string) (Config, error) {
 		config.EmbeddingAPIKey = ""
 		config.EmbeddingModel = ""
 		config.EmbeddingDimensions = 0
+	}
+	if rerankProvider == rerankHTTP {
+		if config.RerankBaseURL == "" || config.RerankModel == "" {
+			return Config{}, errors.New(
+				"KNOWLEDGE_RERANK_BASE_URL and KNOWLEDGE_RERANK_MODEL are required when rerank is enabled",
+			)
+		}
+		if err := validateRerankURL(config.RerankBaseURL); err != nil {
+			return Config{}, fmt.Errorf("KNOWLEDGE_RERANK_BASE_URL: %w", err)
+		}
+	} else {
+		config.RerankBaseURL = ""
+		config.RerankAPIKey = ""
+		config.RerankModel = ""
 	}
 	return config, nil
 }
@@ -195,6 +239,21 @@ func validateHTTPURL(raw string) error {
 		return errors.New("must not contain credentials")
 	}
 	return nil
+}
+
+func validateRerankURL(raw string) error {
+	if err := validateHTTPURL(raw); err != nil {
+		return err
+	}
+	parsed, _ := url.Parse(raw)
+	if strings.EqualFold(parsed.Scheme, "https") {
+		return nil
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+		return nil
+	}
+	return errors.New("remote rerank endpoint requires HTTPS")
 }
 
 func integerValue(raw string, fallback, minimum, maximum int) (int, error) {

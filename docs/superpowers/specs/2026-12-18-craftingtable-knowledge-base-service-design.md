@@ -35,7 +35,7 @@ K-04 要补的是“资料成为可检索知识，并能给 Agent 提供 RAG 证
 
 - 不做新的知识文档编辑器，不迁移 `doc_nodes`，不让知识服务成为正文的另一份权威。
 - 不做 LLM 蒸馏、实体抽取、知识图谱、自动摘要，也不在知识服务里再调用一个生成模型回答用户；生成由现有 Agent 完成。
-- 首版不做 cross-encoder reranker，也不做多模态图片/音视频 Embedding。
+- 基础检索不依赖 cross-encoder reranker；显式配置可选 HTTP reranker，失败时保留本地排序。首版不做多模态图片/音视频 Embedding。
 - 首版实际落地的来源只有 Documents，包含通过 Documents 导入的 Markdown；云文件系统接入先固定 connector 契约和测试替身，具体云厂商 SDK 不在首批实现里。
 - 不接 Git、会议、网页抓取或任意本地目录的递归扫描。
 - 不做多知识库、多租户、成员权限、协同编辑和跨工作区隔离。
@@ -501,6 +501,11 @@ Agent Gateway 还注册只读工具 `knowledge_list`，与 `knowledge_search` �
 | `KNOWLEDGE_EMBEDDING_INDEX_TIMEOUT` | `30s` |
 | `KNOWLEDGE_EMBEDDING_QUERY_TIMEOUT` | `3s` |
 | `KNOWLEDGE_EMBEDDING_MAX_CONCURRENCY` | `2` |
+| `KNOWLEDGE_RERANK_PROVIDER` | `none`，允许 `none` 或 `http` |
+| `KNOWLEDGE_RERANK_BASE_URL` | 启用 reranker 时必填 |
+| `KNOWLEDGE_RERANK_API_KEY` | 远程 provider 需要鉴权时必填，不回显、不入库 |
+| `KNOWLEDGE_RERANK_MODEL` | 启用 reranker 时必填 |
+| `KNOWLEDGE_RERANK_TIMEOUT` | `3s` |
 
 `craftingtabled` 和 `agent-gateway` 通过 `KNOWLEDGE_SERVICE_URL`（默认 `http://127.0.0.1:3003`）和 `KNOWLEDGE_INTERNAL_TOKEN` 调用知识服务，请求带 `Authorization: Bearer`。知识服务拉取 Documents 时带 `X-CraftingTable-Internal-Token`。浏览器没有这些配置。
 
@@ -584,7 +589,7 @@ Embedding 默认关闭。`KNOWLEDGE_EMBEDDING_PROVIDER=none` 时，知识服务�
 
 ## 12. 后续扩展位
 
-- 增加 reranker 时只作用于融合后的候选集，保留全文、向量、RRF 的原始可复现结果，且 reranker 失败不能破坏基础混合检索。
+- Reranker 由 K-10 作为可选 HTTP provider 接入，只重排通过质量层的融合候选；失败保留本地顺序并返回 `RERANK_UNAVAILABLE`，调用方取消继续传播。详见 [知识检索 Rerank 设计](./2026-12-22-craftingtable-knowledge-rerank-design.md)。
 - 数据规模超过精确扫描阈值后，为激活 profile 和固定维度增加 `pgvector` HNSW 表达式或部分索引；不能改变搜索 API 或让索引缺失改变正确性。
 - 接入真实云文件系统时只新增 connector、凭证配置和契约测试，不修改搜索 API、chunk、Embedding、BFF 搜索或 Agent 工具契约。
 - 新增蒸馏页、实体和图谱时，作为独立派生层和独立任务，不能替代原文层。

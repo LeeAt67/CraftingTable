@@ -229,3 +229,28 @@ func TestQualityLowConfidenceUsesHeadAnchorsAndThreshold(t *testing.T) {
 		t.Fatal("head containing threshold-passing relevance marked low confidence")
 	}
 }
+
+func TestQualitySeparatesEligibleCandidatesFromLimitTruncation(t *testing.T) {
+	policy := DefaultQualityPolicy()
+	terms := retrieval.NewQueryTerms(retrieval.NormalizeTokens("供应链管理"))
+	base := []fusedCandidate{
+		qualityCandidate("A", "a-body-1", "制度汇编", "供应链管理 库存", nil),
+		qualityCandidate("B", "b-body", "制度汇编", "供应链管理 周转", nil),
+		qualityCandidate("A", "a-body-2", "制度汇编", "供应链管理 计划", nil),
+		qualityCandidate("C", "c-noise", "无关", "无关内容", func(candidate *fusedCandidate) {
+			candidate.fromText = false
+			withVector(0.30)(candidate)
+		}),
+	}
+	eligible := policy.eligibleCandidates(terms, base)
+	if want := []string{"a-body-1", "b-body", "a-body-2"}; !equalStrings(selectedChunkIDs(eligible), want) {
+		t.Fatalf("eligible = %#v, want %#v", selectedChunkIDs(eligible), want)
+	}
+	selected, lowConfidence := policy.selectWithinLimit(terms, eligible, 2)
+	if want := []string{"a-body-1", "b-body"}; !equalStrings(selectedChunkIDs(selected), want) {
+		t.Fatalf("selected = %#v, want %#v", selectedChunkIDs(selected), want)
+	}
+	if lowConfidence {
+		t.Fatal("strong head marked low confidence")
+	}
+}

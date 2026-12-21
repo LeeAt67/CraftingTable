@@ -24,6 +24,7 @@ import (
 	"github.com/leeat/craftingtable/services/knowledge/internal/connectordoc"
 	"github.com/leeat/craftingtable/services/knowledge/internal/embedding"
 	"github.com/leeat/craftingtable/services/knowledge/internal/httpapi"
+	"github.com/leeat/craftingtable/services/knowledge/internal/rerank"
 	"github.com/leeat/craftingtable/services/knowledge/internal/store"
 )
 
@@ -91,6 +92,18 @@ func run() error {
 		provider = adapter
 		profile = adapter.Profile()
 	}
+	var reranker rerank.Provider
+	if cfg.RerankEnabled() {
+		adapter, err := rerank.NewHTTP(rerank.HTTPConfig{
+			BaseURL: cfg.RerankBaseURL,
+			APIKey:  cfg.RerankAPIKey,
+			Model:   cfg.RerankModel,
+		})
+		if err != nil {
+			return fmt.Errorf("configure rerank provider: %w", err)
+		}
+		reranker = adapter
+	}
 
 	documents := connectordoc.New(cfg.DocumentsURL, cfg.DocumentsToken, nil)
 	registry := connector.NewRegistry(documents)
@@ -119,6 +132,8 @@ func run() error {
 		Profile:      profile,
 		Configured:   cfg.EmbeddingEnabled(),
 		QueryTimeout: cfg.EmbeddingQueryTimeout,
+		Reranker:     reranker,
+		RerankTimeout: cfg.RerankTimeout,
 	})
 	service := app.NewService(app.ServiceConfig{
 		Store:            database,

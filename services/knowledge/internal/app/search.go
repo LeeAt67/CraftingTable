@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/leeat/craftingtable/services/knowledge/internal/domain"
 	"github.com/leeat/craftingtable/services/knowledge/internal/embedding"
+	"github.com/leeat/craftingtable/services/knowledge/internal/rerank"
 	"github.com/leeat/craftingtable/services/knowledge/internal/retrieval"
 	"github.com/leeat/craftingtable/services/knowledge/internal/store"
 )
@@ -24,6 +26,7 @@ const (
 	longQueryAndTokenCount  = 2
 	fallbackPairCount       = 3
 	fallbackCandidateCap    = 500
+	rerankCandidateWindow   = 20
 )
 
 var (
@@ -40,21 +43,25 @@ type SearchStore interface {
 }
 
 type SearcherConfig struct {
-	Store        SearchStore
-	Provider     embedding.Provider
-	Profile      embedding.Profile
-	Configured   bool
-	QueryTimeout time.Duration
-	Quality      *QualityPolicy
+	Store         SearchStore
+	Provider      embedding.Provider
+	Profile       embedding.Profile
+	Configured    bool
+	QueryTimeout  time.Duration
+	Quality       *QualityPolicy
+	Reranker      rerank.Provider
+	RerankTimeout time.Duration
 }
 
 type Searcher struct {
-	store        SearchStore
-	provider     embedding.Provider
-	profile      embedding.Profile
-	configured   bool
-	queryTimeout time.Duration
-	quality      QualityPolicy
+	store         SearchStore
+	provider      embedding.Provider
+	profile       embedding.Profile
+	configured    bool
+	queryTimeout  time.Duration
+	quality       QualityPolicy
+	reranker      rerank.Provider
+	rerankTimeout time.Duration
 }
 
 func NewSearcher(config SearcherConfig) *Searcher {
@@ -66,13 +73,19 @@ func NewSearcher(config SearcherConfig) *Searcher {
 	if config.Quality != nil {
 		quality = *config.Quality
 	}
+	rerankTimeout := config.RerankTimeout
+	if rerankTimeout <= 0 {
+		rerankTimeout = 3 * time.Second
+	}
 	return &Searcher{
-		store:        config.Store,
-		provider:     config.Provider,
-		profile:      config.Profile,
-		configured:   config.Configured,
-		queryTimeout: timeout,
-		quality:      quality,
+		store:         config.Store,
+		provider:      config.Provider,
+		profile:       config.Profile,
+		configured:    config.Configured,
+		queryTimeout:  timeout,
+		quality:       quality,
+		reranker:      config.Reranker,
+		rerankTimeout: rerankTimeout,
 	}
 }
 
@@ -147,7 +160,21 @@ func (s *Searcher) Search(
 		if err != nil {
 			return domain.SearchResult{}, err
 		}
-		s.finishTextOnly(&result, coverage, textCandidates, terms, query, limit)
+		rerankUnavailable, err := s.finishTextOnly(
+			ctx,
+			&result,
+			coverage,
+			textCandidates,
+			terms,
+			query,
+			limit,
+		)
+		if err != nil {
+			return domain.SearchResult{}, err
+		}
+		if rerankUnavailable {
+			result.Warnings = append(result.Warnings, rerankUnavailableWarning())
+		}
 		return result, nil
 	}
 	vectorEnabled := s.configured &&
@@ -159,7 +186,21 @@ func (s *Searcher) Search(
 		if err != nil {
 			return domain.SearchResult{}, err
 		}
-		s.finishTextOnly(&result, coverage, textCandidates, terms, query, limit)
+		rerankUnavailable, err := s.finishTextOnly(
+			ctx,
+			&result,
+			coverage,
+			textCandidates,
+			terms,
+			query,
+			limit,
+		)
+		if err != nil {
+			return domain.SearchResult{}, err
+		}
+		if rerankUnavailable {
+			result.Warnings = append(result.Warnings, rerankUnavailableWarning())
+		}
 		result.Warnings = append(result.Warnings, domain.Warning{
 			Code:    "SEMANTIC_NOT_CONFIGURED",
 			Message: "Embedding 未配置，当前仅执行关键词检索",
@@ -215,7 +256,21 @@ func (s *Searcher) Search(
 	textCandidates := textOutcome.candidates
 	if vectorOutcome.degraded {
 		coverage.Semantic.State = "unavailable"
-		s.finishTextOnly(&result, coverage, textCandidates, terms, query, limit)
+		rerankUnavailable, err := s.finishTextOnly(
+			ctx,
+			&result,
+			coverage,
+			textCandidates,
+			terms,
+			query,
+			limit,
+		)
+		if err != nil {
+			return domain.SearchResult{}, err
+		}
+		if rerankUnavailable {
+			result.Warnings = append(result.Warnings, rerankUnavailableWarning())
+		}
 		result.Warnings = append(result.Warnings, domain.Warning{
 			Code:    "SEMANTIC_UNAVAILABLE",
 			Message: "语义检索暂时不可用，当前仅返回关键词结果",
@@ -224,7 +279,21 @@ func (s *Searcher) Search(
 	}
 	fused := fuseCandidates(textCandidates, vectorOutcome.candidates)
 	result.RetrievalMode = "hybrid"
-	result.Items, result.LowConfidence = s.qualityItems(fused, terms, query, limit)
+	items, lowConfidence, rerankUnavailable, err := s.qualityItems(
+		ctx,
+		fused,
+		terms,
+		query,
+		limit,
+	)
+	if err != nil {
+		return domain.SearchResult{}, err
+	}
+	result.Items = items
+	result.LowConfidence = lowConfidence
+	if rerankUnavailable {
+		result.Warnings = append(result.Warnings, rerankUnavailableWarning())
+	}
 	if coverage.State == "partial" {
 		result.Warnings = append(result.Warnings, indexPartialWarning())
 	}
@@ -296,24 +365,32 @@ func (s *Searcher) vectorRecall(
 }
 
 func (s *Searcher) finishTextOnly(
+	ctx context.Context,
 	result *domain.SearchResult,
 	coverage domain.Coverage,
 	textCandidates []store.Candidate,
 	terms retrieval.QueryTerms,
 	query string,
 	limit int,
-) {
+) (bool, error) {
 	result.Coverage = coverage
 	result.RetrievalMode = "text"
-	result.Items, result.LowConfidence = s.qualityItems(
+	items, lowConfidence, rerankUnavailable, err := s.qualityItems(
+		ctx,
 		textFusedCandidates(textCandidates),
 		terms,
 		query,
 		limit,
 	)
+	if err != nil {
+		return false, err
+	}
+	result.Items = items
+	result.LowConfidence = lowConfidence
 	if coverage.State == "partial" {
 		result.Warnings = append(result.Warnings, indexPartialWarning())
 	}
+	return rerankUnavailable, nil
 }
 
 func (s *Searcher) textCandidates(
@@ -539,19 +616,89 @@ func textFusedCandidates(candidates []store.Candidate) []fusedCandidate {
 }
 
 func (s *Searcher) qualityItems(
+	ctx context.Context,
 	candidates []fusedCandidate,
 	terms retrieval.QueryTerms,
 	query string,
 	limit int,
-) ([]domain.SearchItem, bool) {
-	selected, lowConfidence := s.quality.selectCandidates(terms, candidates, limit)
+) ([]domain.SearchItem, bool, bool, error) {
+	eligible := s.quality.eligibleCandidates(terms, candidates)
+	eligible, rerankUnavailable, err := s.rerankCandidates(ctx, query, eligible, limit)
+	if err != nil {
+		return nil, false, false, err
+	}
+	selected, lowConfidence := s.quality.selectWithinLimit(terms, eligible, limit)
 	items := make([]domain.SearchItem, 0, len(selected))
 	for _, candidate := range selected {
 		item := candidate.fused.candidate.Item
 		item.Snippet = makeSnippet(item, terms, query, candidate.fused.fromText)
 		items = append(items, item)
 	}
-	return items, lowConfidence
+	return items, lowConfidence, rerankUnavailable, nil
+}
+
+func (s *Searcher) rerankCandidates(
+	ctx context.Context,
+	query string,
+	eligible []assessedCandidate,
+	limit int,
+) ([]assessedCandidate, bool, error) {
+	if s.reranker == nil || len(eligible) < 2 {
+		return eligible, false, nil
+	}
+	windowSize := max(limit, rerankCandidateWindow)
+	if windowSize > len(eligible) {
+		windowSize = len(eligible)
+	}
+	documents := make([]string, windowSize)
+	for index := 0; index < windowSize; index++ {
+		item := eligible[index].fused.candidate.Item
+		documents[index] = embedding.Input(item.Title, item.HeadingPath, item.Content)
+	}
+	rerankContext := ctx
+	cancel := func() {}
+	if s.rerankTimeout > 0 {
+		rerankContext, cancel = context.WithTimeout(ctx, s.rerankTimeout)
+	}
+	scores, err := s.reranker.Rerank(rerankContext, query, documents)
+	cancel()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+		return eligible, true, nil
+	}
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	if len(scores) != windowSize {
+		return eligible, true, nil
+	}
+	for _, score := range scores {
+		if math.IsNaN(score) || math.IsInf(score, 0) {
+			return eligible, true, nil
+		}
+	}
+	type scoredCandidate struct {
+		candidate assessedCandidate
+		score     float64
+	}
+	window := make([]scoredCandidate, windowSize)
+	for index := 0; index < windowSize; index++ {
+		window[index] = scoredCandidate{
+			candidate: eligible[index],
+			score:     scores[index],
+		}
+	}
+	sort.SliceStable(window, func(left, right int) bool {
+		return window[left].score > window[right].score
+	})
+	ordered := make([]assessedCandidate, 0, len(eligible))
+	for _, entry := range window {
+		ordered = append(ordered, entry.candidate)
+	}
+	ordered = append(ordered, eligible[windowSize:]...)
+	return ordered, false, nil
 }
 
 const snippetLeadRunes = 60
@@ -694,5 +841,12 @@ func indexPartialWarning() domain.Warning {
 	return domain.Warning{
 		Code:    "INDEX_PARTIAL",
 		Message: "部分来源尚未完成索引",
+	}
+}
+
+func rerankUnavailableWarning() domain.Warning {
+	return domain.Warning{
+		Code:    "RERANK_UNAVAILABLE",
+		Message: "重排服务暂不可用，已保留本地排序",
 	}
 }

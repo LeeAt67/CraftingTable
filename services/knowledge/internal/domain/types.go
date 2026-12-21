@@ -8,7 +8,7 @@ import (
 const (
 	IndexVersion     = "1"
 	ChunkerVersion   = "1"
-	RetrievalVersion = "3"
+	RetrievalVersion = "4"
 )
 
 type ConnectorStatus string

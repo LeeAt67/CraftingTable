@@ -208,6 +208,59 @@ describe("knowledge_search tool", () => {
     expect(skill.instructions).toMatch(/insufficient|low confidence/i);
   });
 
+  it("passes rerank fallback warnings through and documents local ordering", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        data: {
+          ...searchResult(),
+          warnings: [
+            {
+              code: "RERANK_UNAVAILABLE",
+              message: "The rerank service is temporarily unavailable.",
+            },
+          ],
+        },
+      }),
+    );
+    const tool = createKnowledgeSearchTool({
+      serviceURL,
+      internalToken,
+      fetchImpl,
+    });
+    const tools = new ToolRegistry([
+      tool,
+      createKnowledgeListTool({
+        serviceURL,
+        internalToken,
+        fetchImpl: vi.fn(),
+      }),
+    ]);
+    const skills = new SkillRegistry();
+    registerKnowledgeRuntimeSkill(skills, tools);
+
+    const result = await executeTool({
+      registry: tools,
+      toolName: "knowledge_search",
+      input: { query: "project plan" },
+      context: { runId: "run-1" },
+      signal: new AbortController().signal,
+    });
+    const skill = skills.get("knowledge") as SkillDefinition;
+
+    expect(result).toMatchObject({
+      isError: false,
+      output: {
+        status: "ok",
+        warnings: [
+          {
+            code: "RERANK_UNAVAILABLE",
+          },
+        ],
+      },
+    });
+    expect(skill.instructions).toMatch(/RERANK_UNAVAILABLE/);
+  });
+
   it("returns a retryable unavailable result for network failures", async () => {
     const tool = createKnowledgeSearchTool({
       serviceURL,

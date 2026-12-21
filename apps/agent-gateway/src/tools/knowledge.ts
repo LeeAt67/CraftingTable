@@ -412,6 +412,7 @@ export function registerKnowledgeRuntimeSkill(
         "When status is unavailable, say the knowledge service is temporarily unavailable. " +
         "When coverage.state is partial, state that the index is incomplete. " +
         "When retrievalMode is text for a hybrid search, state that the result is keyword-only and not a complete semantic search. " +
+        "When warnings include RERANK_UNAVAILABLE, state that the results use the local fallback order. " +
         "When lowConfidence is true, state that the available evidence is insufficient or low confidence and avoid presenting the result as a definitive answer.",
       allowedTools: [KNOWLEDGE_SEARCH_TOOL_NAME, KNOWLEDGE_LIST_TOOL_NAME],
       enabled: true,

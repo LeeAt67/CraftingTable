@@ -100,9 +100,14 @@ func (p QualityPolicy) selectCandidates(
 	base []fusedCandidate,
 	limit int,
 ) ([]assessedCandidate, bool) {
-	if limit < 0 {
-		limit = 0
-	}
+	eligible := p.eligibleCandidates(terms, base)
+	return p.selectWithinLimit(terms, eligible, limit)
+}
+
+func (p QualityPolicy) eligibleCandidates(
+	terms retrieval.QueryTerms,
+	base []fusedCandidate,
+) []assessedCandidate {
 	assessed := make([]assessedCandidate, 0, len(base))
 	for _, candidate := range base {
 		if p.isVectorNoise(candidate) {
@@ -121,13 +126,10 @@ func (p QualityPolicy) selectCandidates(
 		})
 	}
 
-	selected := make([]assessedCandidate, 0, min(limit, len(assessed)))
+	selected := make([]assessedCandidate, 0, len(assessed))
 	seenContent := make(map[string]struct{})
 	perSource := make(map[string]int)
 	for _, candidate := range assessed {
-		if len(selected) >= limit {
-			break
-		}
 		contentKey := ""
 		if p.DedupeExactContent {
 			contentKey = contentFingerprint(candidate.fused.candidate.Item.Content)
@@ -153,6 +155,19 @@ func (p QualityPolicy) selectCandidates(
 		}
 		selected = append(selected, candidate)
 	}
+	return selected
+}
+
+func (p QualityPolicy) selectWithinLimit(
+	terms retrieval.QueryTerms,
+	eligible []assessedCandidate,
+	limit int,
+) ([]assessedCandidate, bool) {
+	if limit < 0 {
+		limit = 0
+	}
+	count := min(limit, len(eligible))
+	selected := append([]assessedCandidate(nil), eligible[:count]...)
 	return selected, p.isLowConfidence(terms, selected)
 }
 

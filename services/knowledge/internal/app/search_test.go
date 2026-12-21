@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/leeat/craftingtable/services/knowledge/internal/domain"
 	"github.com/leeat/craftingtable/services/knowledge/internal/embedding"
+	"github.com/leeat/craftingtable/services/knowledge/internal/rerank"
 	"github.com/leeat/craftingtable/services/knowledge/internal/retrieval"
 	"github.com/leeat/craftingtable/services/knowledge/internal/store"
 )
@@ -59,6 +61,32 @@ type embeddingProviderStub struct {
 	inputs []string
 	vector []float32
 	err    error
+}
+
+type rerankProviderStub struct {
+	calls     int
+	query     string
+	documents []string
+	scores    []float64
+	err       error
+	onCall    func(context.Context, string, []string) ([]float64, error)
+}
+
+func (p *rerankProviderStub) Rerank(
+	ctx context.Context,
+	query string,
+	documents []string,
+) ([]float64, error) {
+	p.calls++
+	p.query = query
+	p.documents = append([]string(nil), documents...)
+	if p.onCall != nil {
+		return p.onCall(ctx, query, documents)
+	}
+	if p.err != nil {
+		return nil, p.err
+	}
+	return append([]float64(nil), p.scores...), nil
 }
 
 func (p *embeddingProviderStub) Embed(_ context.Context, inputs []string) ([][]float32, error) {
@@ -1105,5 +1133,258 @@ func TestSearchVectorOnlySnippetKeepsTitlePrefixAndLeadingWindow(t *testing.T) {
 	}
 	if got := result.Items[0].Snippet; !strings.HasPrefix(got, "架构说明： ") {
 		t.Fatalf("vector snippet = %q", got)
+	}
+}
+
+func TestSearchReranksQualityApprovedCandidatesBeforeTruncation(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{
+			State:    "complete",
+			Semantic: domain.SemanticCoverage{State: "disabled"},
+		},
+		text: []store.Candidate{
+			candidate("a", "chunk-a", 0),
+			candidate("b", "chunk-b", 1),
+			candidate("c", "chunk-c", 2),
+		},
+	}
+	reranker := &rerankProviderStub{scores: []float64{0.1, 0.95, 0.4}}
+	searcher := NewSearcher(SearcherConfig{
+		Store:         fake,
+		Reranker:      reranker,
+		RerankTimeout: time.Second,
+	})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署",
+		Mode:  "text",
+		Limit: 2,
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if reranker.calls != 1 || reranker.query != "部署" || len(reranker.documents) != 3 {
+		t.Fatalf("rerank call = %#v", reranker)
+	}
+	want := []string{"b", "c"}
+	got := make([]string, 0, len(result.Items))
+	for _, item := range result.Items {
+		got = append(got, item.ExternalID)
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("reranked order = %#v, want %#v", got, want)
+	}
+	if hasWarning(result.Warnings, "RERANK_UNAVAILABLE") {
+		t.Fatalf("unexpected rerank warning: %#v", result.Warnings)
+	}
+	if !strings.Contains(reranker.documents[0], "正文内容 部署问题 部署 a") {
+		t.Fatalf("rerank document missing content: %q", reranker.documents[0])
+	}
+}
+
+func TestSearchRerankFailureKeepsLocalOrderAndAddsWarning(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{
+			State:    "complete",
+			Semantic: domain.SemanticCoverage{State: "disabled"},
+		},
+		text: []store.Candidate{
+			candidate("a", "chunk-a", 0),
+			candidate("b", "chunk-b", 1),
+		},
+	}
+	reranker := &rerankProviderStub{err: rerank.ErrUnavailable}
+	searcher := NewSearcher(SearcherConfig{
+		Store:         fake,
+		Reranker:      reranker,
+		RerankTimeout: time.Second,
+	})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 2 || result.Items[0].ExternalID != "a" ||
+		result.Items[1].ExternalID != "b" {
+		t.Fatalf("local order was not preserved: %#v", result.Items)
+	}
+	if !hasWarning(result.Warnings, "RERANK_UNAVAILABLE") {
+		t.Fatalf("missing rerank warning: %#v", result.Warnings)
+	}
+}
+
+func TestSearchRerankPropagatesCallerCancellation(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{
+			State:    "complete",
+			Semantic: domain.SemanticCoverage{State: "disabled"},
+		},
+		text: []store.Candidate{
+			candidate("a", "chunk-a", 0),
+			candidate("b", "chunk-b", 1),
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	reranker := &rerankProviderStub{
+		onCall: func(context.Context, string, []string) ([]float64, error) {
+			cancel()
+			return nil, ctx.Err()
+		},
+	}
+	searcher := NewSearcher(SearcherConfig{
+		Store:         fake,
+		Reranker:      reranker,
+		RerankTimeout: time.Second,
+	})
+	_, err := searcher.Search(ctx, domain.SearchRequest{Query: "部署", Mode: "text"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if reranker.calls != 1 {
+		t.Fatalf("rerank calls = %d", reranker.calls)
+	}
+}
+
+func TestSearchWithoutRerankerDoesNotCallOrWarn(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{
+			State:    "complete",
+			Semantic: domain.SemanticCoverage{State: "disabled"},
+		},
+		text: []store.Candidate{
+			candidate("a", "chunk-a", 0),
+			candidate("b", "chunk-b", 1),
+		},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake, Reranker: nil})
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 2 || hasWarning(result.Warnings, "RERANK_UNAVAILABLE") {
+		t.Fatalf("disabled reranker changed result: %#v", result)
+	}
+}
+
+func TestSearchRerankSeesOnlyQualityApprovedCandidates(t *testing.T) {
+	goodOne := candidate("good-1", "chunk-good-1", 0)
+	goodOne.Item.Title = "Muse 会议议程"
+	goodOne.Item.Content = "Muse 主动智能架构评审"
+	goodTwo := candidate("good-2", "chunk-good-2", 1)
+	goodTwo.Item.Title = "Muse 项目记录"
+	goodTwo.Item.Content = "Muse 架构演进计划"
+	bad := candidate("bad", "chunk-bad", 2)
+	bad.Item.Title = "普通文档"
+	bad.Item.Content = "无关正文"
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{
+			State:    "complete",
+			Semantic: domain.SemanticCoverage{State: "disabled"},
+		},
+		text: []store.Candidate{goodOne, bad, goodTwo},
+	}
+	reranker := &rerankProviderStub{scores: []float64{0.2, 0.9}}
+	searcher := NewSearcher(SearcherConfig{
+		Store:         fake,
+		Reranker:      reranker,
+		RerankTimeout: time.Second,
+	})
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "Muse",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(reranker.documents) != 2 {
+		t.Fatalf("rerank documents = %#v, want only quality-approved candidates", reranker.documents)
+	}
+	for _, document := range reranker.documents {
+		if strings.Contains(document, "无关正文") {
+			t.Fatalf("rejected candidate entered rerank: %q", document)
+		}
+	}
+	if len(result.Items) != 2 || result.Items[0].ExternalID != "good-2" {
+		t.Fatalf("reranked items = %#v", result.Items)
+	}
+}
+
+func TestSearchRerankKeepsLocalOrderForEqualScores(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{
+			State:    "complete",
+			Semantic: domain.SemanticCoverage{State: "disabled"},
+		},
+		text: []store.Candidate{
+			candidate("a", "chunk-a", 0),
+			candidate("b", "chunk-b", 1),
+			candidate("c", "chunk-c", 2),
+		},
+	}
+	reranker := &rerankProviderStub{scores: []float64{0.5, 0.5, 0.5}}
+	searcher := NewSearcher(SearcherConfig{
+		Store:         fake,
+		Reranker:      reranker,
+		RerankTimeout: time.Second,
+	})
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署",
+		Mode:  "text",
+		Limit: 3,
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	got := make([]string, 0, len(result.Items))
+	for _, item := range result.Items {
+		got = append(got, item.ExternalID)
+	}
+	if want := []string{"a", "b", "c"}; !equalStrings(got, want) {
+		t.Fatalf("equal-score order = %#v, want %#v", got, want)
+	}
+}
+
+func TestSearchRerankWindowIsBoundedBeforeLimitTruncation(t *testing.T) {
+	text := make([]store.Candidate, 0, 25)
+	for index := 0; index < 25; index++ {
+		id := fmt.Sprintf("doc-%02d", index)
+		text = append(text, candidate(id, "chunk-"+id, index))
+	}
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{
+			State:    "complete",
+			Semantic: domain.SemanticCoverage{State: "disabled"},
+		},
+		text: text,
+	}
+	scores := make([]float64, 20)
+	for index := range scores {
+		scores[index] = float64(index) / 100
+	}
+	reranker := &rerankProviderStub{scores: scores}
+	searcher := NewSearcher(SearcherConfig{
+		Store:         fake,
+		Reranker:      reranker,
+		RerankTimeout: time.Second,
+	})
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署",
+		Mode:  "text",
+		Limit: 2,
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(reranker.documents) != 20 {
+		t.Fatalf("rerank window = %d, want 20", len(reranker.documents))
+	}
+	if len(result.Items) != 2 || result.Items[0].ExternalID != "doc-19" {
+		t.Fatalf("reranked top results = %#v", result.Items)
 	}
 }
