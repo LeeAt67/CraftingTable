@@ -387,11 +387,11 @@ Embedding 是跨文档复用的内容缓存，不和某次 chunk 行强绑定：
 
 混合召回规则：
 
-1. 文本通道对当前 `indexed_version` 的 chunks 查询 `search_tsv tsvector`。查询词经过同一套 Go 中文规范化，主路按全词 AND 生成受控 `tsquery`（超过 15 个词元时选最多 2 个锚点优先词元做 AND）；主路命中不足预算时按“锚点 AND → 相邻二元组 AND+OR”分级兜底，多个阶段结果按 chunk ID 去重。查询始终由规范化词元构造并转义引号，用户输入不能注入操作符；全文排序使用 `ts_rank_cd` 和标题、标题层级、路径、正文的权重，详细查询阶梯见 [RAG 检索质量设计](./2026-12-21-craftingtable-knowledge-rag-quality-design.md) §6。
+1. 文本通道对当前 `indexed_version` 的 chunks 查询 `search_tsv tsvector`。查询词先经查询侧问句短语归一化（索引侧分词不变），再按加权词元生成受控 `tsquery` 主路（不超过 15 个词元时全部加权词元 AND；超过 15 个时选最多 2 个锚点优先词元做 AND）；主路命中不足预算时按“锚点 AND → 相邻二元组 AND+OR”分级兜底，严格阶段全零时才有一次受控 OR 末级兜底，多个阶段结果按 chunk ID 去重并继续由质量层过滤。查询始终由规范化词元构造并转义引号，用户输入不能注入操作符；全文排序使用 `ts_rank_cd` 和标题、标题层级、路径、正文的权重，详细规则见 [RAG 检索质量设计](./2026-12-21-craftingtable-knowledge-rag-quality-design.md) §6 与 [问句召回与片段定位设计](./2026-12-21-craftingtable-knowledge-lexical-recall-design.md) §3-§4。
 2. 向量通道用当前 `embedding_profile` 将 query 向量化，在 PostgreSQL 中通过 `pgvector` 的 cosine 距离操作符 `<=>` 对当前 chunks 的向量排序。查询必须过滤激活的 `embedding_profile`、`dimensions` 和当前可检索 chunks；返回维度不符、删除来源或旧 revision 的向量都不能被召回。
 3. 两路各自取得 `max(limit * 4, 50)` 个候选，使用 `score = sum(1 / (60 + rank))` 的 RRF 融合，rank 从 1 开始。初始版本两路等权，RRF 参数与融合实现包含在 `retrieval_version` 中，改变时递增版本。兜底查询一次最多读取 500 行候选，但最终进入融合的文本候选仍截断到 `max(limit * 4, 50)`，不会挤占向量通道预算。
 4. 同一个 chunk 在两路同时命中时只保留一个结果，合并两路 RRF 贡献。内部保留是否被文本路命中、是否被向量路命中及向量相似度，用于降级识别、质量判断和后续评测，不向消费方暴露原始分数。总同分时先按来源 `externalId`，再按 chunk 序号稳定排序。
-5. 片段和最终的稳定排序都由 Go 生成，不从数据库高亮标记或 provider 响应反推正文。只有空白字符的 query 按 400 处理；仅由标点组成、没有任何可检索内容的 query 返回成功空结果，不调用 Embedding provider。
+5. 片段和最终的稳定排序都由 Go 生成，不从数据库高亮标记或 provider 响应反推正文。文本命中时 snippet 先匹配完整 query，否则围绕加权查询词覆盖最高的 240 字符窗口截取；不超过 240 字符的 chunk 完整返回；纯向量命中的 snippet 保持标题前缀加开头窗口。只有空白字符的 query 按 400 处理；仅由标点或问句填充短语组成、没有任何可检索内容的 query 返回成功空结果，不调用 Embedding provider。详细规则见 [问句召回与片段定位设计](./2026-12-21-craftingtable-knowledge-lexical-recall-design.md) §5。
 6. 查询向量化有独立的短超时预算。超时、网络错误或 provider 限流时，已经完成的全文结果照常返回，并附带 `SEMANTIC_UNAVAILABLE`；不能因为可选语义通道失败而丢失关键词结果。向量数据库查询失败或全文数据库查询失败仍按 503 处理，不伪装成降级结果。
 7. `mode=hybrid` 且 Embedding 可用时，全文召回与“查询向量化 + 向量召回”并发执行，两者之间没有数据依赖；`mode=text` 或未配置 Embedding 时不启动向量任务，也不调用 provider。
 8. 融合之后统一执行质量控制：纯向量噪声过滤、低相关过滤、稳定分档重排、完全相同正文去重、每来源最多保留 2 个 chunk，并据此计算 `lowConfidence`。详细规则见 [RAG 检索质量设计](./2026-12-21-craftingtable-knowledge-rag-quality-design.md) §5。

@@ -55,6 +55,43 @@ func TestNormalizeTokensSingleHanAndMixedTerms(t *testing.T) {
 	}
 }
 
+func TestNormalizeQueryTokensReplacesQuestionAndRequestFillers(t *testing.T) {
+	tests := []struct {
+		input string
+		want  []string
+	}{
+		{
+			input: "请介绍一下部署失败的原因",
+			want:  []string{"部署", "署失", "失败", "败的", "的原", "原因"},
+		},
+		{
+			input: "为什么部署会失败",
+			want:  []string{"部署", "署会", "会失", "失败"},
+		},
+		{
+			input: "怎么排查部署失败",
+			want:  []string{"排查", "查部", "部署", "署失", "失败"},
+		},
+		{
+			input: "请问 Knowledge Base 如何搜索？",
+			want:  []string{"knowledge", "base", "搜索"},
+		},
+		{
+			input: "产品介绍",
+			want:  []string{"产品", "品介", "介绍"},
+		},
+		{
+			input: "请问一下",
+			want:  []string{},
+		},
+	}
+	for _, test := range tests {
+		if got := NormalizeQueryTokens(test.input); !reflect.DeepEqual(got, test.want) {
+			t.Fatalf("NormalizeQueryTokens(%q) = %#v, want %#v", test.input, got, test.want)
+		}
+	}
+}
+
 func TestBuildTSQueryProducesOnlyControlledLexemes(t *testing.T) {
 	got := BuildTSQuery([]string{"foo", "bar", "数据"})
 	want := "'foo' | 'bar' | '数据'"

@@ -220,6 +220,8 @@
 | K-05 | 知识检索增加质量控制、结果限流去重和低置信判定 | P1 | 已实现 | [RAG 检索质量设计 §5](./superpowers/specs/2026-12-21-craftingtable-knowledge-rag-quality-design.md) |
 | K-06 | 全文检索改为受控 AND 主路与分级兜底召回 | P1 | 已实现 | [RAG 检索质量设计 §6](./superpowers/specs/2026-12-21-craftingtable-knowledge-rag-quality-design.md) |
 | K-07 | 混合检索并行执行全文召回与查询向量化向量召回 | P1 | 已实现 | [RAG 检索质量设计 §7](./superpowers/specs/2026-12-21-craftingtable-knowledge-rag-quality-design.md) |
+| K-08 | 自然语言问句检索稳健性：清理问句填充短语、AND 主路只使用加权词元、严格阶段全零时才有受控 OR 末级兜底 | P1 | 已实现 | [问句召回与片段定位设计 §3-§4](./superpowers/specs/2026-12-21-craftingtable-knowledge-lexical-recall-design.md) |
+| K-09 | 文本命中片段围绕加权词法覆盖最高的窗口截取，短 chunk 完整返回 | P2 | 已实现 | [问句召回与片段定位设计 §5](./superpowers/specs/2026-12-21-craftingtable-knowledge-lexical-recall-design.md) |
 
 **K-01 的边界说明**：这条需求不是"做知识库"，只是"检索不被文档规模卡死"。
 
@@ -250,6 +252,8 @@
 | [独立知识库服务实施计划](./superpowers/plans/2026-12-18-craftingtable-knowledge-base-service.md) | 计划 | K-04 | 已交付 |
 | [RAG 检索质量设计](./superpowers/specs/2026-12-21-craftingtable-knowledge-rag-quality-design.md) | 设计 | K-05、K-06、K-07 | 已实现 |
 | [RAG 检索质量实施计划](./superpowers/plans/2026-12-21-craftingtable-knowledge-rag-quality.md) | 计划 | K-05、K-06、K-07 | 已交付 |
+| [问句召回与片段定位设计](./superpowers/specs/2026-12-21-craftingtable-knowledge-lexical-recall-design.md) | 设计 | K-08、K-09 | 已实现 |
+| [问句召回与片段定位实施计划](./superpowers/plans/2026-12-21-craftingtable-knowledge-lexical-recall.md) | 计划 | K-08、K-09 | 已交付 |
 | [工作台布局与主题统一](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md) | 设计 | N-01、N-03、N-06、S-01、S-02 | 已实施 |
 | [主导航品牌图标](./superpowers/specs/2026-12-03-craftingtable-navigation-brand-mark.md) | 设计 | N-05 | 已实施 |
 | [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md) | 设计 | AG 系列的现有基线 | 已确认 |

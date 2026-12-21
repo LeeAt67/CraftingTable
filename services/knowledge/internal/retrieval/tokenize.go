@@ -26,6 +26,21 @@ var genericASCII = map[string]struct{}{
 	"http": {}, "https": {}, "www": {}, "com": {},
 }
 
+// queryFillers are interrogative and request-framing phrases removed before
+// query tokenization. Phrases are grouped longest-first so a shorter filler
+// cannot split a longer one.
+var queryFillers = []string{
+	"请介绍一下", "请告诉我",
+	"麻烦帮我", "可不可以", "我想知道", "我想了解",
+	"介绍一下", "说明一下", "解释一下", "总结一下", "整理一下",
+	"为什么", "怎么样", "怎么办", "能不能", "有没有",
+	"麻烦你", "想知道", "想了解", "告诉我", "介绍下",
+	"请介绍", "请说明", "请解释", "请总结", "请整理", "请帮我",
+	"查一下", "找一下", "看一下", "搜一下",
+	"请问", "帮我", "为何", "怎么", "怎样", "如何", "什么",
+	"哪些", "哪个", "哪里", "哪儿", "是否", "能否", "可否", "多少", "一下",
+}
+
 // NormalizeText applies the same deterministic normalization used for query tokens.
 func NormalizeText(input string) string {
 	return cases.Fold().String(norm.NFKC.String(input))
@@ -86,6 +101,18 @@ func NormalizeTokens(input string) []string {
 	flushHan()
 	flushWord()
 	return tokens
+}
+
+// NormalizeQueryTokens removes common interrogative and request-framing
+// phrases before tokenization. It is used only for query analysis; indexing
+// keeps NormalizeTokens so stored full-text and embedding semantics do not
+// change.
+func NormalizeQueryTokens(input string) []string {
+	normalized := NormalizeText(input)
+	for _, filler := range queryFillers {
+		normalized = strings.ReplaceAll(normalized, filler, " ")
+	}
+	return NormalizeTokens(normalized)
 }
 
 // QueryTerms is the deterministic discrimination profile derived from normalized tokens.

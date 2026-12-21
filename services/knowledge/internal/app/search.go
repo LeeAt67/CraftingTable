@@ -121,7 +121,7 @@ func (s *Searcher) Search(
 	if err != nil {
 		return domain.SearchResult{}, err
 	}
-	terms := retrieval.NewQueryTerms(retrieval.NormalizeTokens(query))
+	terms := retrieval.NewQueryTerms(retrieval.NormalizeQueryTokens(query))
 	result := domain.SearchResult{
 		Query:         query,
 		RequestedMode: mode,
@@ -323,9 +323,14 @@ func (s *Searcher) textCandidates(
 	candidateLimit int,
 ) ([]store.Candidate, error) {
 	tokens := terms.Tokens()
-	primaryTokens := tokens
+	weightedTokens := terms.WeightedTokens()
+	primarySource := weightedTokens
+	if len(primarySource) == 0 {
+		primarySource = tokens
+	}
+	primaryTokens := primarySource
 	if len(tokens) > longQueryTokenThreshold {
-		selected := retrieval.SelectAndTokens(tokens, longQueryAndTokenCount)
+		selected := retrieval.SelectAndTokens(primarySource, longQueryAndTokenCount)
 		if len(selected) > 0 {
 			primaryTokens = selected
 		}
@@ -361,7 +366,7 @@ func (s *Searcher) textCandidates(
 	}
 
 	if len(merged) < candidateLimit {
-		pairTokens := terms.WeightedTokens()
+		pairTokens := weightedTokens
 		if len(pairTokens) < 2 {
 			pairTokens = tokens
 		}
@@ -379,6 +384,27 @@ func (s *Searcher) textCandidates(
 			}
 			fallbackHits = orderFallbackCandidates(fallbackHits, terms)
 			merged = appendUniqueTextCandidates(merged, fallbackHits, candidateLimit)
+		}
+	}
+	if len(merged) == 0 {
+		orTokens := weightedTokens
+		if len(orTokens) == 0 {
+			orTokens = tokens
+		}
+		orQuery := retrieval.BuildTSQuery(orTokens)
+		if _, attempted := triedQueries[orQuery]; !attempted && orQuery != "" {
+			triedQueries[orQuery] = struct{}{}
+			orHits, err := s.runTextQuery(
+				ctx,
+				orQuery,
+				connectorID,
+				fallbackCandidateCap,
+			)
+			if err != nil {
+				return nil, err
+			}
+			orHits = orderFallbackCandidates(orHits, terms)
+			merged = appendUniqueTextCandidates(merged, orHits, candidateLimit)
 		}
 	}
 	return merged, nil
@@ -522,35 +548,34 @@ func (s *Searcher) qualityItems(
 	items := make([]domain.SearchItem, 0, len(selected))
 	for _, candidate := range selected {
 		item := candidate.fused.candidate.Item
-		item.Snippet = makeSnippet(item, query, candidate.fused.fromText)
+		item.Snippet = makeSnippet(item, terms, query, candidate.fused.fromText)
 		items = append(items, item)
 	}
 	return items, lowConfidence
 }
 
-func makeSnippet(item domain.SearchItem, query string, textHit bool) string {
+const snippetLeadRunes = 60
+
+func makeSnippet(
+	item domain.SearchItem,
+	terms retrieval.QueryTerms,
+	query string,
+	textHit bool,
+) string {
 	content := strings.Join(strings.Fields(item.Content), " ")
 	if content == "" {
 		return ""
 	}
 	runes := []rune(content)
 	start := 0
-	if textHit {
-		if byteIndex := strings.Index(
-			strings.ToLower(content),
-			strings.ToLower(strings.Join(strings.Fields(query), " ")),
-		); byteIndex >= 0 {
-			matchRune := utf8.RuneCountInString(content[:byteIndex])
-			start = matchRune - 60
-			if start < 0 {
-				start = 0
-			}
+	end := len(runes)
+	if len(runes) > snippetRunes {
+		if textHit {
+			start = snippetFocusStart(content, terms, query)
 		}
-	}
-	end := start + snippetRunes
-	if end > len(runes) {
-		end = len(runes)
-		if len(runes) > snippetRunes {
+		end = start + snippetRunes
+		if end > len(runes) {
+			end = len(runes)
 			start = len(runes) - snippetRunes
 		}
 	}
@@ -565,6 +590,104 @@ func makeSnippet(item domain.SearchItem, query string, textHit bool) string {
 		snippet += "..."
 	}
 	return snippet
+}
+
+func snippetFocusStart(
+	content string,
+	terms retrieval.QueryTerms,
+	query string,
+) int {
+	runes := []rune(content)
+	maxStart := len(runes) - snippetRunes
+	if maxStart <= 0 {
+		return 0
+	}
+	lowerRunes := []rune(strings.ToLower(content))
+	if len(lowerRunes) != len(runes) {
+		return 0
+	}
+	clampStart := func(index int) int {
+		start := index - snippetLeadRunes
+		if start < 0 {
+			return 0
+		}
+		if start > maxStart {
+			return maxStart
+		}
+		return start
+	}
+	phrase := []rune(strings.ToLower(strings.Join(strings.Fields(query), " ")))
+	if len(phrase) > 0 {
+		if index := runeIndex(lowerRunes, phrase); index >= 0 {
+			return clampStart(index)
+		}
+	}
+	weighted := terms.WeightedTokens()
+	candidates := []int{0}
+	seenStart := map[int]struct{}{0: {}}
+	for _, token := range weighted {
+		tokenRunes := []rune(token)
+		for _, index := range runeIndexes(lowerRunes, tokenRunes, 4) {
+			start := clampStart(index)
+			if _, exists := seenStart[start]; exists {
+				continue
+			}
+			seenStart[start] = struct{}{}
+			candidates = append(candidates, start)
+		}
+	}
+	if len(candidates) == 1 {
+		return 0
+	}
+	bestStart := 0
+	bestScore := -1.0
+	for _, start := range candidates {
+		window := lowerRunes[start : start+snippetRunes]
+		score := 0.0
+		for _, token := range weighted {
+			if runeIndex(window, []rune(token)) >= 0 {
+				score += retrieval.TokenWeight(token)
+			}
+		}
+		if score > bestScore || (score == bestScore && start < bestStart) {
+			bestScore = score
+			bestStart = start
+		}
+	}
+	return bestStart
+}
+
+func runeIndex(haystack []rune, needle []rune) int {
+	indexes := runeIndexes(haystack, needle, 1)
+	if len(indexes) == 0 {
+		return -1
+	}
+	return indexes[0]
+}
+
+func runeIndexes(haystack []rune, needle []rune, limit int) []int {
+	if len(needle) == 0 || len(needle) > len(haystack) || limit <= 0 {
+		return nil
+	}
+	found := make([]int, 0, limit)
+	for index := 0; index+len(needle) <= len(haystack); index++ {
+		matched := true
+		for offset := range needle {
+			if haystack[index+offset] != needle[offset] {
+				matched = false
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		found = append(found, index)
+		if len(found) >= limit {
+			break
+		}
+		index += len(needle) - 1
+	}
+	return found
 }
 
 func indexPartialWarning() domain.Warning {

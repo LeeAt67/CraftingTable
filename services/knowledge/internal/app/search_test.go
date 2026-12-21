@@ -466,7 +466,7 @@ func TestSearchShortQueryUsesControlledAndAsPrimary(t *testing.T) {
 
 func TestSearchLongQuerySelectsAnchorPrioritizedAndTerms(t *testing.T) {
 	query := "请帮我整理一下供应链管理库存周转预测算法的历史方案和目前进展以及后续优化计划 Muse 架构评审"
-	tokens := retrieval.NormalizeTokens(query)
+	tokens := retrieval.NormalizeQueryTokens(query)
 	if len(tokens) <= 15 {
 		t.Fatalf("test query has only %d tokens: %#v", len(tokens), tokens)
 	}
@@ -888,4 +888,222 @@ func hasWarning(warnings []domain.Warning, code string) bool {
 		}
 	}
 	return false
+}
+
+func TestSearchNaturalLanguageQuestionUsesWeightedAndPrimary(t *testing.T) {
+	doc := candidate("deploy", "chunk-deploy", 0)
+	doc.Item.Title = "部署故障排查手册"
+	doc.Item.HeadingPath = []string{"部署故障排查"}
+	doc.Item.Content = "部署失败最常见的原因是数据库连接池耗尽。"
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		text:     []store.Candidate{doc},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "请介绍一下部署失败的原因",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(fake.textInputs) != 2 {
+		t.Fatalf("text calls = %#v", fake.textInputs)
+	}
+	want := "'部署' & '署失' & '失败'"
+	if got := fake.textInputs[0].TSQuery; got != want {
+		t.Fatalf("primary query = %q, want %q", got, want)
+	}
+	weighted := retrieval.NewQueryTerms(retrieval.NormalizeQueryTokens("请介绍一下部署失败的原因")).WeightedTokens()
+	if got := fake.textInputs[1].TSQuery; got == retrieval.BuildTSQuery(weighted) {
+		t.Fatalf("OR last resort ran after a strict hit: %#v", fake.textInputs)
+	}
+	if len(result.Items) != 1 || result.LowConfidence {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestSearchQuestionFallsBackToControlledOrOnlyWhenStrictStagesAreEmpty(t *testing.T) {
+	doc := candidate("deploy", "chunk-deploy", 0)
+	doc.Item.Title = "部署故障排查手册"
+	doc.Item.HeadingPath = []string{"部署故障排查"}
+	doc.Item.Content = "部署失败最常见的原因是数据库连接池耗尽。"
+	fake := &searchStoreStub{
+		coverage:      domain.Coverage{State: "complete"},
+		textResponses: [][]store.Candidate{{}, {}, {doc}},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "为什么部署会失败",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(fake.textInputs) != 3 {
+		t.Fatalf("text calls = %#v", fake.textInputs)
+	}
+	want := "'部署' | '署会' | '会失' | '失败'"
+	if got := fake.textInputs[2].TSQuery; got != want || fake.textInputs[2].Limit != 500 {
+		t.Fatalf("last resort input = %#v", fake.textInputs[2])
+	}
+	if len(result.Items) != 1 || result.LowConfidence {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestSearchOrLastResortStillAppliesQualityFloor(t *testing.T) {
+	weak := candidate("weak", "chunk-weak", 0)
+	weak.Item.Title = "团建通知"
+	weak.Item.HeadingPath = []string{"活动"}
+	weak.Item.Content = "周五下午部署一场团建活动安排"
+	fake := &searchStoreStub{
+		coverage:      domain.Coverage{State: "complete"},
+		textResponses: [][]store.Candidate{{}, {}, {weak}},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "为什么部署会失败",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 0 || !result.LowConfidence {
+		t.Fatalf("weak OR candidate survived: %#v", result)
+	}
+}
+
+func TestSearchOrLastResortSkippedWhenStrictStageReturnsRows(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage:      domain.Coverage{State: "complete"},
+		textResponses: [][]store.Candidate{{candidate("deploy", "chunk-deploy", 0)}},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	if _, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "为什么部署会失败",
+		Mode:  "text",
+	}); err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	weighted := retrieval.NewQueryTerms(retrieval.NormalizeQueryTokens("为什么部署会失败")).WeightedTokens()
+	if len(fake.textInputs) != 2 {
+		t.Fatalf("OR stage ran after a strict hit: %#v", fake.textInputs)
+	}
+	for _, input := range fake.textInputs {
+		if input.TSQuery == retrieval.BuildTSQuery(weighted) {
+			t.Fatalf("OR stage ran after a strict hit: %#v", fake.textInputs)
+		}
+	}
+}
+
+func TestSearchFillerOnlyQueryReturnsEmptyWithoutStoreOrProvider(t *testing.T) {
+	fake := &searchStoreStub{coverage: domain.Coverage{State: "complete"}}
+	provider := &embeddingProviderStub{vector: []float32{0.1, 0.2}}
+	searcher := NewSearcher(SearcherConfig{
+		Store:      fake,
+		Provider:   provider,
+		Profile:    embedding.Profile{ID: "profile-1", Dimensions: 2},
+		Configured: true,
+	})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "请问一下",
+		Mode:  "hybrid",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(fake.textInputs) != 0 || provider.calls != 0 || !result.LowConfidence {
+		t.Fatalf("filler result = %#v, calls = %#v/%d", result, fake.textInputs, provider.calls)
+	}
+}
+
+func TestSearchSnippetFocusesOnBestWeightedWindow(t *testing.T) {
+	doc := candidate("long", "chunk-long", 0)
+	doc.Item.Title = "运维手册"
+	doc.Item.HeadingPath = []string{"部署故障排查"}
+	doc.Item.Content = strings.Repeat("背景说明", 100) + "部署失败时先检查数据库连接池，并确认重试策略。" + strings.Repeat("补充", 80)
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		text:     []store.Candidate{doc},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署失败怎么排查",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("items = %#v", result.Items)
+	}
+	snippet := result.Items[0].Snippet
+	if !strings.Contains(snippet, "部署失败") {
+		t.Fatalf("snippet did not focus on match: %q", snippet)
+	}
+	if !strings.HasPrefix(snippet, "...") || !strings.HasSuffix(snippet, "...") {
+		t.Fatalf("expected ellipses on both sides: %q", snippet)
+	}
+}
+
+func TestSearchShortChunkSnippetIsReturnedWhole(t *testing.T) {
+	doc := candidate("short", "chunk-short", 0)
+	doc.Item.Title = "部署记录"
+	doc.Item.HeadingPath = []string{"排查"}
+	doc.Item.Content = strings.Repeat("甲", 80) + "部署失败时先检查端口。"
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		text:     []store.Candidate{doc},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署失败",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if got := result.Items[0].Snippet; got != doc.Item.Content {
+		t.Fatalf("short snippet = %q, want whole content", got)
+	}
+}
+
+func TestSearchVectorOnlySnippetKeepsTitlePrefixAndLeadingWindow(t *testing.T) {
+	doc := candidate("vector", "chunk-vector", 0)
+	doc.Item.Title = "架构说明"
+	doc.Item.Content = "系统由三个服务组成。"
+	doc.VectorSimilarity = 0.8
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		vector:   []store.Candidate{doc},
+	}
+	provider := &embeddingProviderStub{vector: []float32{0.1, 0.2}}
+	searcher := NewSearcher(SearcherConfig{
+		Store:      fake,
+		Provider:   provider,
+		Profile:    embedding.Profile{ID: "profile-1", Dimensions: 2},
+		Configured: true,
+	})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "系统组成",
+		Mode:  "hybrid",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("items = %#v", result.Items)
+	}
+	if got := result.Items[0].Snippet; !strings.HasPrefix(got, "架构说明： ") {
+		t.Fatalf("vector snippet = %q", got)
+	}
 }
