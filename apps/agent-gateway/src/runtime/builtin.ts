@@ -14,12 +14,14 @@ import type {
 } from "@craftingtable/agent-core";
 import type { AgentEvent } from "@craftingtable/agent-protocol";
 import type { QuestionBroker } from "../questions/broker";
+import type { UiBroker } from "../ui/broker";
 
 export type BuiltinCoreContext = {
   run: CreateRunResult;
   runStore: AgentRunStore;
   signal: AbortSignal;
   questionBroker: QuestionBroker;
+  uiBroker: UiBroker;
 };
 
 export type BuiltinCoreFactory = (context: BuiltinCoreContext) => AgentCore;
@@ -28,6 +30,8 @@ export class AgentStoreRunAdapter implements AgentRunStore {
   readonly #store: AgentStore;
   readonly #run: CreateRunResult;
   readonly #stepIds = new Map<string, string>();
+  readonly #stepAssistantText = new Map<string, string>();
+  readonly #stepReasoningText = new Map<string, string>();
   #assistantText = "";
   #reasoningText = "";
   #finished = false;
@@ -53,11 +57,23 @@ export class AgentStoreRunAdapter implements AgentRunStore {
       const data = event.data as { text?: unknown };
       if (typeof data.text === "string") {
         this.#assistantText += data.text;
+        if (event.stepId) {
+          this.#stepAssistantText.set(
+            event.stepId,
+            (this.#stepAssistantText.get(event.stepId) ?? "") + data.text,
+          );
+        }
       }
     } else if (event.type === "reasoning-delta") {
       const data = event.data as { text?: unknown };
       if (typeof data.text === "string") {
         this.#reasoningText += data.text;
+        if (event.stepId) {
+          this.#stepReasoningText.set(
+            event.stepId,
+            (this.#stepReasoningText.get(event.stepId) ?? "") + data.text,
+          );
+        }
       }
     } else if (event.type === "run-finish") {
       const data = event.data as {
@@ -102,8 +118,9 @@ export class AgentStoreRunAdapter implements AgentRunStore {
       stepId: persistedStepId,
       stepNumber: input.index,
       status: input.status,
-      text: input.assistantText ?? this.#assistantText,
-      reasoningText: input.reasoningText ?? this.#reasoningText,
+      text: input.assistantText ?? this.#stepAssistantText.get(input.stepId) ?? "",
+      reasoningText:
+        input.reasoningText ?? this.#stepReasoningText.get(input.stepId) ?? "",
       ...(input.finishReason === undefined
         ? {}
         : { finishReason: input.finishReason }),

@@ -132,6 +132,7 @@ export const ToolInvocationRecordSchema = z.object({
   truncated: z.boolean(),
   encodedBytes: z.number().int().nonnegative(),
   errorCode: z.string().min(1).optional(),
+  stepIndex: z.number().int().nonnegative().optional(),
 });
 
 export type ToolInvocationRecord = z.infer<typeof ToolInvocationRecordSchema>;

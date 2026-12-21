@@ -13,6 +13,7 @@ import { ToolRegistry } from "@craftingtable/agent-tools";
 import { createGatewayServer } from "./server";
 import { MemoryAgentStore } from "./store/memoryAgentStore";
 import { createAskQuestionTool } from "./tools/askQuestion";
+import { createRenderUiTool } from "./tools/renderUi";
 
 const servers: Array<{ close: (callback: (error?: Error) => void) => void }> = [];
 
@@ -271,6 +272,44 @@ function askQuestionModel(held: Promise<void>): ModelPort {
   };
 }
 
+function renderUiModel(held: Promise<void>): ModelPort {
+  return {
+    provider: "test",
+    modelId: "render-ui-held",
+    async *stream(request) {
+      const hasToolResult = request.messages.some(
+        (message) => message.role === "tool",
+      );
+      if (!hasToolResult) {
+        yield {
+          type: "tool-call",
+          providerCallId: "provider-render-ui-1",
+          toolName: "render_ui",
+          arguments: {
+            version: "1",
+            mode: "form",
+            title: "创建周报",
+            fields: [
+              {
+                type: "text",
+                id: "topic",
+                label: "主题",
+                required: true,
+              },
+            ],
+            allowSkip: true,
+          },
+        };
+        yield { type: "finish", finishReason: "tool_calls" };
+        return;
+      }
+      await held;
+      yield { type: "text-delta", text: "已收到表单" };
+      yield { type: "finish", finishReason: "stop" };
+    },
+  };
+}
+
 async function startQuestionGateway(
   model: ModelPort,
   store: MemoryAgentStore,
@@ -282,6 +321,26 @@ async function startQuestionGateway(
         tools: new ToolRegistry([createAskQuestionTool(questionBroker)]),
         store: runStore,
       }),
+    store,
+  );
+}
+
+async function startGenerativeUiGateway(
+  model: ModelPort,
+  store: MemoryAgentStore,
+) {
+  return startBuiltinFactoryGateway(
+    ({ runStore, questionBroker, uiBroker }) => {
+      const tools = [
+        createAskQuestionTool(questionBroker),
+        createRenderUiTool(uiBroker),
+      ];
+      return createAgentCore({
+        model,
+        tools: new ToolRegistry(tools),
+        store: runStore,
+      });
+    },
     store,
   );
 }
@@ -800,6 +859,187 @@ describe("Agent Gateway", () => {
       `${baseURL}/api/agent/session/get?sessionId=${created.body.data.session.id}`,
     );
     expect(detail.body.data.messages.at(-1).status).toBe("cancelled");
+  });
+
+  it("submits a generative ui form and resumes the same run", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const store = new MemoryAgentStore();
+    const baseURL = await startGenerativeUiGateway(
+      renderUiModel(held),
+      store,
+    );
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-ui",
+    });
+    const sessionId = created.body.data.session.id;
+    const chat = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId,
+        clientRequestId: "chat-request-ui",
+        messages: [
+          {
+            id: "user-message-ui",
+            role: "user",
+            parts: [{ type: "text", text: "创建一个周报" }],
+          },
+        ],
+      }),
+    });
+    expect(chat.status).toBe(200);
+    const runId = chat.headers.get("x-craftingtable-run-id");
+    expect(runId).toBeTruthy();
+    const chatReader = new SseEventReader(chat.body);
+    const pendingEvents = await chatReader.readUntil("tool-start");
+    const toolStart = pendingEvents.find(
+      (event) => event.type === "tool-start",
+    );
+    expect(toolStart).toMatchObject({
+      type: "tool-start",
+      data: {
+        toolName: "render_ui",
+        arguments: {
+          mode: "form",
+          fields: [{ id: "topic", label: "主题" }],
+        },
+      },
+    });
+    const invocationId = toolInvocationId(pendingEvents);
+    const request = {
+      sessionId,
+      runId,
+      invocationId,
+      clientRequestId: "ui-submit-1",
+      action: "submit",
+      values: { topic: "周报" },
+    };
+
+    const notFound = await postJson(`${baseURL}/api/agent/ui/submit`, {
+      ...request,
+      invocationId: "missing-invocation",
+    });
+    expect(notFound.response.status).toBe(404);
+    expect(notFound.body.error.code).toBe("AGENT_UI_NOT_FOUND");
+
+    const invalid = await postJson(`${baseURL}/api/agent/ui/submit`, {
+      ...request,
+      clientRequestId: "ui-submit-invalid",
+      values: { topic: "" },
+    });
+    expect(invalid.response.status).toBe(400);
+    expect(invalid.body.error.code).toBe("AGENT_UI_INVALID_VALUES");
+
+    const accepted = await postJson(
+      `${baseURL}/api/agent/ui/submit`,
+      request,
+    );
+    expect(accepted.response.status).toBe(200);
+    expect(accepted.body).toEqual({
+      data: { invocationId, status: "accepted" },
+    });
+
+    const acceptedRetry = await postJson(
+      `${baseURL}/api/agent/ui/submit`,
+      request,
+    );
+    expect(acceptedRetry.response.status).toBe(200);
+    expect(acceptedRetry.body).toEqual(accepted.body);
+
+    release();
+    const completedEvents = await chatReader.readUntil("run-finish");
+    expect(completedEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "tool-result",
+          runId,
+          data: expect.objectContaining({
+            invocationId,
+            result: {
+              status: "submitted",
+              fields: [{ id: "topic", label: "主题", value: "周报" }],
+            },
+          }),
+        }),
+        expect.objectContaining({
+          type: "run-finish",
+          runId,
+          data: expect.objectContaining({ status: "completed" }),
+        }),
+      ]),
+    );
+
+    const inactive = await postJson(
+      `${baseURL}/api/agent/ui/submit`,
+      request,
+    );
+    expect(inactive.response.status).toBe(409);
+    expect(inactive.body.error.code).toBe("AGENT_RUN_NOT_ACTIVE");
+  });
+
+  it("returns AGENT_UI_ALREADY_SUBMITTED for a conflicting retry", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const store = new MemoryAgentStore();
+    const baseURL = await startGenerativeUiGateway(
+      renderUiModel(held),
+      store,
+    );
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-ui-conflict",
+    });
+    const sessionId = created.body.data.session.id;
+    const chat = await fetch(`${baseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId,
+        clientRequestId: "chat-request-ui-conflict",
+        messages: [
+          {
+            id: "user-message-ui-conflict",
+            role: "user",
+            parts: [{ type: "text", text: "创建表单" }],
+          },
+        ],
+      }),
+    });
+    const runId = chat.headers.get("x-craftingtable-run-id");
+    expect(runId).toBeTruthy();
+    const chatReader = new SseEventReader(chat.body);
+    const pendingEvents = await chatReader.readUntil("tool-start");
+    const invocationId = toolInvocationId(pendingEvents);
+    const request = {
+      sessionId,
+      runId,
+      invocationId,
+      clientRequestId: "ui-conflict-1",
+      action: "submit",
+      values: { topic: "周报" },
+    };
+
+    expect(
+      (
+        await postJson(`${baseURL}/api/agent/ui/submit`, request)
+      ).response.status,
+    ).toBe(200);
+    const conflict = await postJson(`${baseURL}/api/agent/ui/submit`, {
+      ...request,
+      clientRequestId: "ui-conflict-2",
+    });
+    expect(conflict.response.status).toBe(409);
+    expect(conflict.body.error.code).toBe(
+      "AGENT_UI_ALREADY_SUBMITTED",
+    );
+
+    await postJson(`${baseURL}/api/agent/run/cancel`, { sessionId, runId });
+    release();
+    await chatReader.readUntil("run-finish");
   });
 
   it("answers an active question idempotently and rejects invalid, duplicate, and inactive submissions", async () => {

@@ -9,9 +9,15 @@ import type {
 import { agentModel as defaultAgentModel } from "@/models/agentModel";
 import type { AgentSessionClient } from "@/models/agentModel";
 import type { AnswerAgentQuestionRequest } from "@/models/agentQuestion";
+import type { GenerativeUiSubmissionRequest } from "@craftingtable/agent-protocol";
 
 export type AnswerQuestionActionInput = Omit<
   AnswerAgentQuestionRequest,
+  "clientRequestId"
+>;
+
+export type SubmitGenerativeUiActionInput = Omit<
+  GenerativeUiSubmissionRequest,
   "clientRequestId"
 >;
 
@@ -214,12 +220,51 @@ export function createAgentEffect(
     return result;
   };
 
+  const submitGenerativeUi = async (
+    input: SubmitGenerativeUiActionInput,
+  ) => {
+    const store = useAgentStore.getState();
+    const current = store.uiSubmissionsByInvocationId[input.invocationId];
+    const clientRequestId = current?.clientRequestId ?? createId();
+    store.setUiSubmission(input.invocationId, {
+      phase: "submitting",
+      clientRequestId,
+    });
+    const result = await model.submitGenerativeUi({
+      ...input,
+      clientRequestId,
+    });
+    const [, error] = result;
+    if (error?.code === "AGENT_UI_ALREADY_SUBMITTED") {
+      store.setUiSubmission(input.invocationId, {
+        phase: "accepted",
+        clientRequestId,
+        error,
+      });
+      return result;
+    }
+    if (error) {
+      store.setUiSubmission(input.invocationId, {
+        phase: "error",
+        clientRequestId,
+        error,
+      });
+      return result;
+    }
+    store.setUiSubmission(input.invocationId, {
+      phase: "accepted",
+      clientRequestId,
+    });
+    return result;
+  };
+
   return {
     loadSessions,
     createSession,
     loadSession,
     cancelRun,
     answerQuestion,
+    submitGenerativeUi,
   };
 }
 

@@ -6,6 +6,7 @@ import type {
   AgentRunInput,
 } from "@craftingtable/agent-core";
 import type { ModelMessage } from "@craftingtable/agent-model";
+import { generativeUiSubmissionRequestSchema } from "@craftingtable/agent-protocol";
 import {
   QuestionBroker,
   QuestionBrokerError,
@@ -20,6 +21,7 @@ import {
   createAgentEventStream,
   createSseResponse,
 } from "./runtime/sse";
+import { UiBroker, UiBrokerError } from "./ui/broker";
 
 type GatewayServerOptions = {
   store: AgentStore;
@@ -50,6 +52,7 @@ type CancelRequest = {
 export function createGatewayServer(options: GatewayServerOptions) {
   const manager = new RunManager();
   const questionBroker = new QuestionBroker();
+  const uiBroker = new UiBroker();
   const logger = options.logger ?? console;
 
   return createServer(async (request, response) => {
@@ -152,6 +155,41 @@ export function createGatewayServer(options: GatewayServerOptions) {
           writeJson(response, 200, { data: accepted });
         } catch (error) {
           if (error instanceof QuestionBrokerError) {
+            writeError(response, error.status, error.code, error.message);
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (
+        request.method === "POST" &&
+        url.pathname === "/api/agent/ui/submit"
+      ) {
+        const body = await readJson<unknown>(request);
+        const parsed = generativeUiSubmissionRequestSchema.safeParse(body);
+        if (!parsed.success) {
+          writeError(response, 400, "VALIDATION_ERROR", "表单提交参数无效");
+          return;
+        }
+        const activeRun = manager.get(parsed.data.runId);
+        if (
+          !activeRun ||
+          activeRun.sessionId !== parsed.data.sessionId
+        ) {
+          writeError(
+            response,
+            409,
+            "AGENT_RUN_NOT_ACTIVE",
+            "运行不存在或已结束",
+          );
+          return;
+        }
+        try {
+          const accepted = uiBroker.submit(parsed.data);
+          writeJson(response, 200, { data: accepted });
+        } catch (error) {
+          if (error instanceof UiBrokerError) {
             writeError(response, error.status, error.code, error.message);
             return;
           }
@@ -268,6 +306,7 @@ export function createGatewayServer(options: GatewayServerOptions) {
               runStore: adapter,
               signal: managedRun.abortController.signal,
               questionBroker,
+              uiBroker,
             });
         } catch (error) {
           logger.error("Agent Gateway failed to create builtin runtime", {
@@ -331,6 +370,7 @@ export function createGatewayServer(options: GatewayServerOptions) {
               );
             } finally {
               questionBroker.clearRun(run.runId);
+              uiBroker.clearRun(run.runId);
             }
           },
         });

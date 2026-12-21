@@ -14,6 +14,7 @@ import {
   createKnowledgeSearchTool,
   registerKnowledgeRuntimeSkill,
 } from "./tools/knowledge";
+import { createRenderUiTool } from "./tools/renderUi";
 
 async function main() {
   const config = loadGatewayConfig();
@@ -32,7 +33,7 @@ async function main() {
     instructions,
     ...(modelPort
       ? {
-          createCore: ({ runStore, questionBroker }) => {
+          createCore: ({ runStore, questionBroker, uiBroker }) => {
             const tools = new ToolRegistry([
               ...baseTools.list(),
               createAskQuestionTool(questionBroker),
@@ -44,6 +45,7 @@ async function main() {
                 serviceURL: config.knowledgeServiceURL,
                 internalToken: config.knowledgeInternalToken,
               }),
+              createRenderUiTool(uiBroker),
             ]);
             const skills = createTodayRuntimeSkills(tools);
             registerKnowledgeRuntimeSkill(skills, tools);

@@ -14,6 +14,7 @@ import {
 import {
   useAgentEffect,
   type AnswerQuestionActionInput,
+  type SubmitGenerativeUiActionInput,
 } from "@/controllers/effects/useAgentEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
 import type { AgentError } from "@/models/agentContracts";
@@ -24,6 +25,8 @@ type AgentRunContextValue = {
   stop: () => void;
   retry: () => void;
   answerQuestion: (input: AnswerQuestionActionInput) => void;
+  submitGenerativeUi: (input: SubmitGenerativeUiActionInput) => void;
+  sendPromptAction: (prompt: string) => void;
 };
 
 const AgentRunContext = createContext<AgentRunContextValue | null>(null);
@@ -111,11 +114,19 @@ export function AgentRunProvider({
       if (state.liveRun?.sessionId === sessionId) {
         state.setLiveRun(null);
       }
+      state.setSendPhase("error");
     }
 
     if (run.error) {
-      state.setError(sdkError(run.error));
-      state.setSendPhase("error");
+      const hasInlineError = run.messages.some(
+        (message) =>
+          message.role === "assistant" && Boolean(message.metadata?.error),
+      );
+      if (!hasInlineError) {
+        state.setError(sdkError(run.error));
+      } else if (state.error) {
+        state.setError(null);
+      }
     }
   }, [effect, initialMessages.length, run, sessionId]);
 
@@ -168,9 +179,47 @@ export function AgentRunProvider({
     [effect],
   );
 
+  const submitGenerativeUi = useCallback(
+    (input: SubmitGenerativeUiActionInput) => {
+      void effect.submitGenerativeUi(input);
+    },
+    [effect],
+  );
+
+  const sendPromptAction = useCallback(
+    (rawPrompt: string) => {
+      const prompt = rawPrompt.trim();
+      if (!prompt) {
+        return;
+      }
+      const state = useAgentStore.getState();
+      if (state.sendPhase !== "idle" || state.liveRun !== null) {
+        return;
+      }
+      state.setError(null);
+      state.setSendPhase("submitting");
+      void run.sendMessage({ text: prompt });
+    },
+    [run],
+  );
+
   const value = useMemo(
-    () => ({ sendMessage, stop, retry, answerQuestion }),
-    [answerQuestion, retry, sendMessage, stop],
+    () => ({
+      sendMessage,
+      stop,
+      retry,
+      answerQuestion,
+      submitGenerativeUi,
+      sendPromptAction,
+    }),
+    [
+      answerQuestion,
+      retry,
+      sendMessage,
+      sendPromptAction,
+      stop,
+      submitGenerativeUi,
+    ],
   );
 
   return (

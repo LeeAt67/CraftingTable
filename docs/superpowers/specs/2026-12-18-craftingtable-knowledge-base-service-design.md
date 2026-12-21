@@ -39,7 +39,7 @@ K-04 要补的是“资料成为可检索知识，并能给 Agent 提供 RAG 证
 - 首版实际落地的来源只有 Documents，包含通过 Documents 导入的 Markdown；云文件系统接入先固定 connector 契约和测试替身，具体云厂商 SDK 不在首批实现里。
 - 不接 Git、会议、网页抓取或任意本地目录的递归扫描。
 - 不做多知识库、多租户、成员权限、协同编辑和跨工作区隔离。
-- 不做 Agent 写知识库、纠错流、审批流或自动记忆。Agent 长期记忆属于 AG-17，与本服务分开。
+- 不做 Agent 写知识库、纠错流、审批流或自动记忆。Agent 长期记忆属于 AG-19，与本服务分开。
 - 不改变 Agent Run、ToolInvocation、SSE、MessagePart 或数据库迁移语义。
 
 ### 2.3 反目标
@@ -591,4 +591,4 @@ Embedding 默认关闭。`KNOWLEDGE_EMBEDDING_PROVIDER=none` 时，知识服务�
 - 新增 PDF、Office、HTML 或 OCR 时通过 Extractor adapter 接入，沿用 revision、chunk 和引用契约。
 - Git、对象存储或其他外部资料源通过新的 SourceConnector 接入，沿用增量扫描、删除传播、任务和引用契约。
 - 多用户或工作区隔离必须显式加入身份和范围字段，不能从模型输入猜测。
-- Agent 长期记忆是 AG-17，不把用户画像、行为或偏好混入文档知识库。
+- Agent 长期记忆是 AG-19，不把用户画像、行为或偏好混入文档知识库。

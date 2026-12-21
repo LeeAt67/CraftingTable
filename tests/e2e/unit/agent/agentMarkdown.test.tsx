@@ -73,6 +73,21 @@ describe("AgentMarkdown", () => {
     expect(screen.getByText("**仍是原文")).toBeVisible();
   });
 
+  it("separates adjacent bold blocks from legacy multistep text", () => {
+    render(
+      <AgentMarkdown
+        text="**示例 1：信息展示****示例 2：输入表单**收到结果"
+        status="complete"
+        variant="answer"
+      />,
+    );
+
+    expect(screen.getByText("示例 1：信息展示").tagName).toBe("STRONG");
+    expect(screen.getByText("示例 2：输入表单").tagName).toBe("STRONG");
+    expect(screen.getByText(/收到结果/)).toBeVisible();
+    expect(screen.queryByText(/\*\*/)).not.toBeInTheDocument();
+  });
+
   it("completes unfinished syntax only while streaming", () => {
     vi.stubGlobal(
       "requestAnimationFrame",

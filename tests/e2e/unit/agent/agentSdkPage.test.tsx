@@ -12,6 +12,10 @@ import {
   useAgentStore,
 } from "@/controllers/stores/agentStore";
 import { AgentMessageList } from "@/components/agent/agentMessageList";
+import {
+  AgentRunProvider,
+  useAgentRunActions,
+} from "@/controllers/AgentRunProvider";
 import AgentPage from "@/pages/agent";
 import { routes } from "@/router";
 import type { CraftingTableUIMessage } from "@craftingtable/agent-react";
@@ -23,6 +27,7 @@ const effect = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   retryLastMessage: vi.fn(),
   answerQuestion: vi.fn(),
+  submitGenerativeUi: vi.fn(),
   cancelRun: vi.fn(async () => [{ runId: "run-1", status: "cancelled" }, null] as const),
 }));
 
@@ -40,16 +45,23 @@ vi.mock("@/components/agent/agentMessageList", async (importOriginal) => {
 const sdk = vi.hoisted(() => {
   let messages: CraftingTableUIMessage[] = [];
   let status = "ready";
-  let snapshot = { messages, status };
+  let error: Error | null = null;
+  let snapshot: {
+    messages: CraftingTableUIMessage[];
+    status: string;
+    error: Error | null;
+  } = { messages, status, error };
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((listener) => listener());
   const publish = (
     nextMessages: CraftingTableUIMessage[],
     nextStatus: string,
+    nextError: Error | null = error,
   ) => {
     messages = nextMessages;
     status = nextStatus;
-    snapshot = { messages, status };
+    error = nextError;
+    snapshot = { messages, status, error };
     emit();
   };
   return {
@@ -66,8 +78,11 @@ const sdk = vi.hoisted(() => {
     setStatus: (next: string) => {
       publish(messages, next);
     },
+    setError: (next: Error | null) => {
+      publish(messages, status, next);
+    },
     reset: () => {
-      publish([], "ready");
+      publish([], "ready", null);
     },
     sendMessage: vi.fn(async ({ text }: { text: string }) => {
       const nextMessages: CraftingTableUIMessage[] = [
@@ -107,7 +122,7 @@ vi.mock("@craftingtable/agent-react", async (importOriginal) => {
       return {
         messages: snapshot.messages,
         status: snapshot.status,
-        error: undefined,
+        error: snapshot.error,
         sendMessage: sdk.sendMessage,
         stop: sdk.stop,
         regenerate: sdk.regenerate,
@@ -289,6 +304,100 @@ describe("Agent SDK page", () => {
     expect(effect.answerQuestion).toHaveBeenCalledWith(input);
   });
 
+  it("wires generative ui submissions and card actions through the run provider", async () => {
+    useAgentStore.getState().setSendPhase("idle");
+    useAgentStore.getState().setLiveRun(null);
+    useAgentStore.getState().setSessionMessages("session-1", [
+      {
+        id: "user-1",
+        sessionId: "session-1",
+        seq: 1,
+        role: "user",
+        status: "complete",
+        createdAt: "2026-11-05T00:00:00.000Z",
+        updatedAt: "2026-11-05T00:00:00.000Z",
+      },
+    ]);
+
+    await renderAgentPage();
+
+    const lastProps = await waitFor(() => {
+      const props = vi.mocked(AgentMessageList).mock.calls.at(-1)?.[0];
+      expect(props?.onSubmitGenerativeUi).toEqual(expect.any(Function));
+      expect(props?.onSendPrompt).toEqual(expect.any(Function));
+      return props;
+    });
+    const input = {
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-ui-1",
+      action: "submit" as const,
+      values: { topic: "周报" },
+    };
+
+    act(() => lastProps?.onSubmitGenerativeUi?.(input));
+    expect(effect.submitGenerativeUi).toHaveBeenCalledWith(input);
+
+    act(() => lastProps?.onSendPrompt?.("进一步规划"));
+    expect(sdk.sendMessage).toHaveBeenCalledWith({ text: "进一步规划" });
+  });
+
+  it("does not send a prompt action while a run is active", async () => {
+    useAgentStore.getState().setSendPhase("streaming");
+    useAgentStore.getState().setLiveRun({
+      sessionId: "session-1",
+      runId: "run-1",
+    });
+
+    function PromptActionProbe() {
+      const actions = useAgentRunActions();
+      return (
+        <button
+          type="button"
+          onClick={() => actions.sendPromptAction("进一步规划")}
+        >
+          发送卡片动作
+        </button>
+      );
+    }
+
+    render(
+      <AgentRunProvider sessionId="session-1">
+        <PromptActionProbe />
+      </AgentRunProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "发送卡片动作" }));
+
+    expect(sdk.sendMessage).not.toHaveBeenCalled();
+    expect(useAgentStore.getState().sendPhase).toBe("streaming");
+  });
+
+  it("sends a prompt action only when idle without a live run", async () => {
+    useAgentStore.getState().setSendPhase("idle");
+    useAgentStore.getState().setLiveRun(null);
+
+    function PromptActionProbe() {
+      const actions = useAgentRunActions();
+      return (
+        <button
+          type="button"
+          onClick={() => actions.sendPromptAction("进一步规划")}
+        >
+          发送卡片动作
+        </button>
+      );
+    }
+
+    render(
+      <AgentRunProvider sessionId="session-1">
+        <PromptActionProbe />
+      </AgentRunProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "发送卡片动作" }));
+
+    expect(sdk.sendMessage).toHaveBeenCalledWith({ text: "进一步规划" });
+  });
+
   it("clears the blocking run when the SDK stream fails", async () => {
     await renderAgentPage();
     act(() => {
@@ -316,6 +425,76 @@ describe("Agent SDK page", () => {
     await waitFor(() => {
       expect(useAgentStore.getState().liveRun).toBeNull();
     });
+  });
+
+  it("does not duplicate a persisted run error in the global banner", async () => {
+    await renderAgentPage();
+
+    act(() => {
+      sdk.setMessages([
+        {
+          id: "assistant-1",
+          role: "assistant",
+          metadata: {
+            runId: "run-1",
+            agentStatus: "failed",
+            error: {
+              code: "RUNTIME_MAX_STEPS",
+              kind: "server",
+              message: "Run exceeded maxSteps=4",
+              retryable: false,
+            },
+          },
+          parts: [{ type: "text", text: "处理中", state: "done" }],
+        },
+      ]);
+      sdk.setStatus("error");
+      sdk.setError(new Error("Run exceeded maxSteps=4"));
+    });
+
+    await waitFor(() => {
+      expect(useAgentStore.getState().sendPhase).toBe("error");
+      expect(useAgentStore.getState().error).toBeNull();
+    });
+  });
+
+  it("does not render the previous session while the routed session loads", async () => {
+    useAgentStore.getState().setActiveSession("session-2");
+    useAgentStore.getState().setSessionMessages(
+      "session-2",
+      [
+        {
+          id: "assistant-2",
+          sessionId: "session-2",
+          seq: 1,
+          role: "assistant",
+          status: "complete",
+          activeRunId: "run-2",
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:01.000Z",
+        },
+      ],
+      [
+        {
+          id: "text-2",
+          messageId: "assistant-2",
+          runId: "run-2",
+          index: 0,
+          type: "text",
+          status: "complete",
+          content: { type: "text", text: "上一个会话消息" },
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:01.000Z",
+        },
+      ],
+    );
+    effect.loadSession.mockImplementation(
+      () => new Promise(() => undefined),
+    );
+
+    await renderAgentPage();
+
+    expect(screen.queryByText("上一个会话消息")).not.toBeInTheDocument();
   });
 
   it("does not mount the agent run outside the agent route", async () => {

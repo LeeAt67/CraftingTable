@@ -33,6 +33,11 @@ function gatewayFetch() {
         data: { invocationId: "tool-1", status: "accepted" },
       });
     }
+    if (url.endsWith("/ui/submit")) {
+      return Response.json({
+        data: { invocationId: "tool-ui-1", status: "accepted" },
+      });
+    }
     return Response.json(
       {
         error: {
@@ -132,6 +137,66 @@ describe("API Agent session model", () => {
         }),
       }),
     );
+  });
+
+  it("posts generative ui submissions through the gateway", async () => {
+    const fetchImpl = gatewayFetch();
+    const model = createApiAgentSessionClient({
+      gatewayBaseUrl: "http://gateway.test/api/agent",
+      fetchImpl,
+    });
+    const request = {
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-ui-1",
+      clientRequestId: "ui-request-1",
+      action: "submit" as const,
+      values: { topic: "周报" },
+    };
+
+    await model.submitGenerativeUi(request);
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://gateway.test/api/agent/ui/submit",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify(request),
+      }),
+    );
+  });
+
+  it("preserves AGENT_UI_ALREADY_SUBMITTED from the gateway", async () => {
+    const fetchImpl = vi.fn<AgentFetch>(async () =>
+      Response.json(
+        {
+          error: {
+            code: "AGENT_UI_ALREADY_SUBMITTED",
+            kind: "conflict",
+            message: "表单已经提交",
+            retryable: false,
+          },
+        },
+        { status: 409 },
+      ),
+    );
+    const model = createApiAgentSessionClient({
+      gatewayBaseUrl: "http://gateway.test/api/agent",
+      fetchImpl,
+    });
+
+    const [data, error] = await model.submitGenerativeUi({
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-ui-1",
+      clientRequestId: "ui-request-2",
+      action: "skip",
+    });
+
+    expect(data).toBeNull();
+    expect(error).toMatchObject({
+      code: "AGENT_UI_ALREADY_SUBMITTED",
+      kind: "conflict",
+    });
   });
 
   it("preserves stable question errors from the gateway", async () => {

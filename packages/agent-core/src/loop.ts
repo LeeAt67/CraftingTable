@@ -3,7 +3,7 @@ import {
   LOAD_SKILL_TOOL_NAME,
   type SkillDefinition,
 } from "@craftingtable/agent-skills";
-import { ASK_QUESTION_TOOL_NAME } from "./builtins/ask-question";
+import { INTERACTIVE_BUILTIN_TOOL_NAMES } from "./builtins/generative-ui";
 import { buildSkillCatalog } from "./skills";
 
 export type AgentStopReason =
@@ -46,8 +46,8 @@ export function prepareAgentStep(input: {
   const enabledSkills = input.skills.filter((skill) => skill.enabled);
   const skillModeEnabled =
     enabledSkills.length > 0 && input.maxActiveSkills > 0;
-  const askQuestionVisible = input.toolNames.includes(
-    ASK_QUESTION_TOOL_NAME,
+  const interactiveBuiltinsVisible = INTERACTIVE_BUILTIN_TOOL_NAMES.filter(
+    (name) => input.toolNames.includes(name),
   );
   const atSkillLimit =
     input.activeSkills.length >= input.maxActiveSkills;
@@ -56,11 +56,11 @@ export function prepareAgentStep(input: {
     ? uniqueSorted(input.toolNames)
     : input.activeSkills.length === 0
       ? uniqueSorted([
-          ...(askQuestionVisible ? [ASK_QUESTION_TOOL_NAME] : []),
+          ...interactiveBuiltinsVisible,
           LOAD_SKILL_TOOL_NAME,
         ])
       : uniqueSorted([
-          ...(askQuestionVisible ? [ASK_QUESTION_TOOL_NAME] : []),
+          ...interactiveBuiltinsVisible,
           ...input.activeSkills.flatMap((skill) => skill.allowedTools),
           ...(!atSkillLimit ? [LOAD_SKILL_TOOL_NAME] : []),
         ]);

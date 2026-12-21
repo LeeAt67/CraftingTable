@@ -12,10 +12,12 @@ import {
   createAgentSession,
   getAgentSession,
   listAgentSessions,
+  submitAgentGenerativeUi,
   type AgentFetch,
 } from "@/models/agentTransport";
 import type { AnswerAgentQuestionRequest } from "@/models/agentQuestion";
 import { createFakeAgentModel } from "@/models/fakeAgentModel";
+import type { GenerativeUiSubmissionRequest } from "@craftingtable/agent-protocol";
 
 export type AgentSessionClient = {
   listSessions: () => Promise<Result<AgentSession[]>>;
@@ -29,6 +31,9 @@ export type AgentSessionClient = {
   }) => Promise<Result<{ runId: string; status: AgentRunStatus }>>;
   answerQuestion: (
     input: AnswerAgentQuestionRequest,
+  ) => Promise<Result<{ invocationId: string; status: "accepted" }>>;
+  submitGenerativeUi: (
+    input: GenerativeUiSubmissionRequest,
   ) => Promise<Result<{ invocationId: string; status: "accepted" }>>;
 };
 
@@ -127,6 +132,24 @@ export function createApiAgentSessionClient(
         return [
           null,
           modelError(cause, "NETWORK_ERROR", "提交问题答案失败"),
+        ];
+      }
+    },
+
+    async submitGenerativeUi(input) {
+      try {
+        return [
+          await submitAgentGenerativeUi({
+            gatewayBaseUrl,
+            request: input,
+            fetchImpl,
+          }),
+          null,
+        ];
+      } catch (cause) {
+        return [
+          null,
+          modelError(cause, "NETWORK_ERROR", "提交表单失败"),
         ];
       }
     },

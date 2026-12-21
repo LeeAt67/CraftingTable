@@ -68,6 +68,23 @@ func (s *SQLiteStore) CompleteAgentModelStep(
 		status = "completed"
 	}
 	return s.withTx(ctx, func(tx *sql.Tx) error {
+		var (
+			assistantMessageID string
+			stepIndex          int
+		)
+		if err := tx.QueryRowContext(
+			ctx,
+			`SELECT ar.assistant_message_id, step.step_index
+			 FROM agent_steps step
+			 JOIN agent_runs ar ON ar.id = step.run_id
+			 WHERE step.id = ? AND step.run_id = ? AND step.kind = 'model'`,
+			input.StepID,
+			input.RunID,
+		).Scan(&assistantMessageID, &stepIndex); errors.Is(err, sql.ErrNoRows) {
+			return core.ErrRunNotFound
+		} else if err != nil {
+			return fmt.Errorf("load model step text target: %w", err)
+		}
 		result, err := tx.ExecContext(
 			ctx,
 			`UPDATE agent_steps
@@ -88,6 +105,54 @@ func (s *SQLiteStore) CompleteAgentModelStep(
 		}
 		if affected != 1 {
 			return core.ErrRunNotFound
+		}
+		if input.Text != "" {
+			partIndex := stepIndex + 1
+			var existingPartID string
+			err := tx.QueryRowContext(
+				ctx,
+				`SELECT id FROM agent_message_parts
+				 WHERE message_id = ? AND run_id = ? AND part_index = ?
+				   AND type = 'text'`,
+				assistantMessageID,
+				input.RunID,
+				partIndex,
+			).Scan(&existingPartID)
+			if errors.Is(err, sql.ErrNoRows) {
+				partID, idErr := newID()
+				if idErr != nil {
+					return fmt.Errorf("create model step text part id: %w", idErr)
+				}
+				now := timestamp()
+				if _, err := tx.ExecContext(
+					ctx,
+					`INSERT INTO agent_message_parts (
+					  id, message_id, run_id, part_index, type, status,
+					  text_content, created_at, updated_at
+					) VALUES (?, ?, ?, ?, 'text', 'streaming', ?, ?, ?)`,
+					partID,
+					assistantMessageID,
+					input.RunID,
+					partIndex,
+					input.Text,
+					now,
+					now,
+				); err != nil {
+					return fmt.Errorf("insert model step text part: %w", err)
+				}
+			} else if err != nil {
+				return fmt.Errorf("load model step text part: %w", err)
+			} else if _, err := tx.ExecContext(
+				ctx,
+				`UPDATE agent_message_parts
+				 SET text_content = ?, updated_at = ?
+				 WHERE id = ?`,
+				input.Text,
+				timestamp(),
+				existingPartID,
+			); err != nil {
+				return fmt.Errorf("update model step text part: %w", err)
+			}
 		}
 		return nil
 	})
@@ -294,6 +359,7 @@ func listToolInvocations(
 		   ti.id,
 		   ti.run_id,
 		   ti.step_id,
+		   step.step_index,
 		   ar.assistant_message_id,
 		   ti.provider_call_id,
 		   ti.tool_name,
@@ -335,6 +401,7 @@ func listToolInvocations(
 			&invocation.ID,
 			&invocation.RunID,
 			&invocation.StepID,
+			&invocation.StepIndex,
 			&invocation.AssistantMessageID,
 			&invocation.ProviderCallID,
 			&invocation.ToolName,

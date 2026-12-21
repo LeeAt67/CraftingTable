@@ -12,7 +12,11 @@ import {
   resetAgentStore,
   useAgentStore,
 } from "@/controllers/stores/agentStore";
-import type { AgentMessage, AgentMessagePart } from "@/models/agentContracts";
+import type {
+  AgentError,
+  AgentMessage,
+  AgentMessagePart,
+} from "@/models/agentContracts";
 
 function failedAssistantWithError(retryable: boolean) {
   const errorPart = {
@@ -226,6 +230,52 @@ describe("AgentMessageList", () => {
     expect(screen.getByText("模型服务请求失败")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps legacy runtime limit errors to user-facing copy", () => {
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "failed",
+          activeRunId: "run-1",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:01.000Z",
+        },
+      ],
+      [
+        {
+          id: "error-1",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "error",
+          status: "failed",
+          content: {
+            type: "error",
+            error: {
+              code: "RUNTIME_MAX_STEPS" as AgentError["code"],
+              kind: "server",
+              message: "Run exceeded maxSteps=4",
+              retryable: false,
+            },
+          },
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:01.000Z",
+        },
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    expect(
+      screen.getByText("本次请求需要的处理步骤过多，请重试或拆分请求"),
+    ).toBeVisible();
+    expect(screen.queryByText(/maxSteps=/)).not.toBeInTheDocument();
   });
 
   it("hides retry when the agent error is not retryable", () => {
@@ -506,6 +556,531 @@ describe("AgentMessageList", () => {
       action: "answer",
       answer: { selectedOptionIds: ["now"] },
     });
+  });
+
+  it("routes render_ui form parts to the generative ui card", async () => {
+    const user = userEvent.setup();
+    const onSubmitGenerativeUi = vi.fn();
+    useAgentStore.getState().setSendPhase("streaming");
+    useAgentStore
+      .getState()
+      .setLiveRun({ sessionId: "session-1", runId: "run-1" });
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "streaming",
+          activeRunId: "run-1",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      [
+        {
+          id: "generative-ui-1",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "tool",
+          status: "streaming",
+          content: {
+            type: "tool",
+            invocationId: "tool-ui-1",
+            providerCallId: "provider-call-1",
+            toolName: "render_ui",
+            toolVersion: "1.0.0",
+            arguments: {
+              version: "1",
+              mode: "form",
+              title: "创建周报",
+              fields: [
+                {
+                  type: "text",
+                  id: "topic",
+                  label: "主题",
+                  required: true,
+                },
+              ],
+            },
+            result: null,
+            truncated: false,
+          },
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+    );
+
+    render(
+      <AgentMessageList
+        sessionId="session-1"
+        onSubmitGenerativeUi={onSubmitGenerativeUi}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("主题"), "周报");
+    await user.click(screen.getByRole("button", { name: "提交" }));
+
+    expect(onSubmitGenerativeUi).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      runId: "run-1",
+      invocationId: "tool-ui-1",
+      action: "submit",
+      values: { topic: "周报" },
+    });
+  });
+
+  it("keeps a submitted form in source order between assistant text parts", () => {
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "complete",
+          activeRunId: "run-1",
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:01.000Z",
+        },
+      ],
+      [
+        {
+          id: "assistant-1-text",
+          messageId: "assistant-1",
+          runId: "run-1",
+            index: 1,
+          type: "text",
+          status: "complete",
+            content: { type: "text", text: "先说明需要哪些信息。" },
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:01.000Z",
+        },
+        {
+          id: "assistant-1-form",
+          messageId: "assistant-1",
+          runId: "run-1",
+            index: 2,
+          type: "tool",
+          status: "complete",
+          content: {
+            type: "tool",
+            invocationId: "tool-ui-1",
+            providerCallId: "provider-call-1",
+            toolName: "render_ui",
+            toolVersion: "1.0.0",
+            arguments: {
+              version: "1",
+              mode: "form",
+              title: "创建周报",
+              fields: [
+                {
+                  type: "text",
+                  id: "topic",
+                  label: "主题",
+                  required: true,
+                },
+              ],
+            },
+            result: {
+              content: [
+                {
+                  type: "json",
+                  json: {
+                    status: "submitted",
+                    fields: [
+                      { id: "topic", label: "主题", value: "本周进展" },
+                    ],
+                  },
+                },
+              ],
+              isError: false,
+              truncated: false,
+              encodedBytes: 0,
+            },
+            truncated: false,
+          },
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:01.000Z",
+        },
+        {
+          id: "assistant-1-continuation",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 3,
+          type: "text",
+          status: "complete",
+          content: { type: "text", text: "已收到表单，正在继续处理。" },
+          createdAt: "2026-12-17T00:00:02.000Z",
+          updatedAt: "2026-12-17T00:00:03.000Z",
+        },
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    const introduction = screen.getByText("先说明需要哪些信息。");
+    const userMessage = screen.getByRole("article", { name: "你的消息" });
+    const continuation = screen.getByText("已收到表单，正在继续处理。");
+    const assistantMessages = screen.getAllByRole("article", {
+      name: "Agent 消息",
+    });
+    expect(assistantMessages).toHaveLength(2);
+    expect(userMessage.parentElement?.closest("article")).toBeNull();
+    expect(userMessage.closest("article")).toBe(userMessage);
+    expect(introduction.closest("article")).toBe(assistantMessages[0]);
+    expect(continuation.closest("article")).toBe(assistantMessages[1]);
+    expect(
+      introduction.compareDocumentPosition(userMessage) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      userMessage.compareDocumentPosition(continuation) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("hides a render_ui failure superseded by a successful retry", () => {
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "complete",
+          activeRunId: "run-1",
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:02.000Z",
+        },
+      ],
+      [
+        {
+          id: "failed-render-ui",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "tool",
+          status: "failed",
+          content: {
+            type: "tool",
+            invocationId: "tool-ui-failed",
+            providerCallId: "provider-call-failed",
+            toolName: "render_ui",
+            toolVersion: "1.0.0",
+            arguments: {
+              mode: "form",
+              title: "新建任务",
+              fields: [],
+            },
+            result: {
+              content: [],
+              isError: true,
+              truncated: false,
+              encodedBytes: 0,
+              error: {
+                code: "TOOL_INVALID_ARGUMENTS",
+                kind: "tool",
+                message: "Invalid arguments for tool render_ui",
+                retryable: false,
+              },
+            },
+            truncated: false,
+          },
+          createdAt: "2026-12-17T00:00:00.000Z",
+          updatedAt: "2026-12-17T00:00:00.500Z",
+        },
+        {
+          id: "successful-render-ui",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 1,
+          type: "tool",
+          status: "complete",
+          content: {
+            type: "tool",
+            invocationId: "tool-ui-success",
+            providerCallId: "provider-call-success",
+            toolName: "render_ui",
+            toolVersion: "1.0.0",
+            arguments: {
+              version: "1",
+              mode: "display",
+              title: "最终结果",
+              blocks: [
+                {
+                  kind: "text",
+                  id: "summary",
+                  text: "表单已创建",
+                },
+              ],
+            },
+            result: {
+              content: [{ type: "json", json: { status: "displayed" } }],
+              isError: false,
+              truncated: false,
+              encodedBytes: 22,
+            },
+            truncated: false,
+          },
+          createdAt: "2026-12-17T00:00:01.000Z",
+          updatedAt: "2026-12-17T00:00:02.000Z",
+        },
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    expect(screen.getByText("最终结果")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /render_ui 执行失败/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps render_ui outside the grouped tool activity", () => {
+    const knowledgeTool: AgentMessagePart = {
+      id: "tool-1",
+      messageId: "assistant-1",
+      runId: "run-1",
+      index: 0,
+      type: "tool",
+      status: "complete",
+      content: {
+        type: "tool",
+        invocationId: "invocation-knowledge",
+        providerCallId: "call-knowledge",
+        toolName: "knowledge_search",
+        toolVersion: "1.0.0",
+        arguments: { query: "部署" },
+        result: null,
+        truncated: false,
+      },
+      createdAt: "2026-12-21T00:00:00.000Z",
+      updatedAt: "2026-12-21T00:00:01.000Z",
+    };
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "complete",
+          activeRunId: "run-1",
+          createdAt: "2026-12-21T00:00:00.000Z",
+          updatedAt: "2026-12-21T00:00:02.000Z",
+        },
+      ],
+      [
+        knowledgeTool,
+        {
+          id: "generative-ui-1",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 1,
+          type: "tool",
+          status: "complete",
+          content: {
+            type: "tool",
+            invocationId: "invocation-render-ui",
+            providerCallId: "call-render-ui",
+            toolName: "render_ui",
+            toolVersion: "1.0.0",
+            arguments: {
+              version: "1",
+              mode: "display",
+              title: "最终结果",
+              blocks: [
+                {
+                  kind: "text",
+                  id: "summary",
+                  text: "表单已创建",
+                },
+              ],
+            },
+            result: {
+              content: [{ type: "json", json: { status: "displayed" } }],
+              isError: false,
+              truncated: false,
+              encodedBytes: 22,
+            },
+            truncated: false,
+          },
+          createdAt: "2026-12-21T00:00:00.000Z",
+          updatedAt: "2026-12-21T00:00:01.000Z",
+        },
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "执行了 1s" }));
+    expect(screen.getByRole("button", { name: /1 个工具调用/ })).toBeVisible();
+    expect(screen.getByText("最终结果")).toBeVisible();
+  });
+
+  it("sends a render_ui display action only while the session is idle", async () => {
+    const user = userEvent.setup();
+    const onSendPrompt = vi.fn();
+    useAgentStore.getState().setSendPhase("idle");
+    useAgentStore.getState().setLiveRun(null);
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "complete",
+          activeRunId: "run-1",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      [
+        {
+          id: "generative-ui-1",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "tool",
+          status: "complete",
+          content: {
+            type: "tool",
+            invocationId: "tool-ui-1",
+            providerCallId: "provider-call-1",
+            toolName: "render_ui",
+            toolVersion: "1.0.0",
+            arguments: {
+              version: "1",
+              mode: "display",
+              title: "收入概览",
+              blocks: [
+                {
+                  kind: "metric",
+                  id: "income",
+                  metrics: [
+                    {
+                      id: "total",
+                      label: "本月收入",
+                      value: "1000",
+                    },
+                  ],
+                },
+              ],
+              actions: [
+                {
+                  kind: "send_prompt",
+                  id: "details",
+                  label: "查看明细",
+                  prompt: "请展开收入明细",
+                },
+              ],
+            },
+            result: {
+              content: [{ type: "json", json: { status: "displayed" } }],
+              isError: false,
+              truncated: false,
+              encodedBytes: 0,
+            },
+            truncated: false,
+          },
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+    );
+
+    const { rerender } = render(
+      <AgentMessageList
+        sessionId="session-1"
+        onSendPrompt={onSendPrompt}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "查看明细" }));
+    expect(onSendPrompt).toHaveBeenCalledWith("请展开收入明细");
+
+    useAgentStore.getState().setSendPhase("streaming");
+    useAgentStore
+      .getState()
+      .setLiveRun({ sessionId: "session-1", runId: "run-1" });
+    rerender(
+      <AgentMessageList
+        sessionId="session-1"
+        onSendPrompt={onSendPrompt}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "查看明细" })).toBeDisabled();
+  });
+
+  it("announces a running generative ui form", () => {
+    useAgentStore.getState().setSendPhase("streaming");
+    useAgentStore
+      .getState()
+      .setLiveRun({ sessionId: "session-1", runId: "run-1" });
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "streaming",
+          activeRunId: "run-1",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      [
+        {
+          id: "generative-ui-1",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "tool",
+          status: "streaming",
+          content: {
+            type: "tool",
+            invocationId: "tool-ui-1",
+            providerCallId: "provider-call-1",
+            toolName: "render_ui",
+            toolVersion: "1.0.0",
+            arguments: {
+              version: "1",
+              mode: "form",
+              title: "等待填写",
+              fields: [
+                {
+                  type: "text",
+                  id: "name",
+                  label: "名称",
+                },
+              ],
+            },
+            result: null,
+            truncated: false,
+          },
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Agent 正在等待你填写表单",
+    );
   });
 
   it("only follows streamed updates while the user is near the bottom", () => {

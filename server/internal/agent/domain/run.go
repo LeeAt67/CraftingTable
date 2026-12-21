@@ -69,6 +69,7 @@ type ToolInvocation struct {
 	ID                 string          `json:"id"`
 	RunID              string          `json:"runId"`
 	StepID             string          `json:"stepId"`
+	StepIndex          int             `json:"stepIndex"`
 	AssistantMessageID string          `json:"assistantMessageId"`
 	ProviderCallID     string          `json:"providerCallId"`
 	ToolName           string          `json:"toolName"`

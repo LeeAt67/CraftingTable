@@ -93,5 +93,12 @@ export function createFakeAgentModel(): AgentSessionClient {
         null,
       ];
     },
+
+    async submitGenerativeUi(input) {
+      return [
+        { invocationId: input.invocationId, status: "accepted" as const },
+        null,
+      ];
+    },
   };
 }

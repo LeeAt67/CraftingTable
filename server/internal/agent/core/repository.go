@@ -94,6 +94,7 @@ type CompleteAgentModelStepRecord struct {
 	RunID     string
 	StepID    string
 	Status    string
+	Text      string
 	ErrorCode string
 }
 

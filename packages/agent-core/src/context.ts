@@ -7,11 +7,12 @@ import {
   type SkillDefinition,
 } from "@craftingtable/agent-skills";
 import type { ToolDefinition } from "@craftingtable/agent-tools";
-import { ASK_QUESTION_TOOL_NAME } from "./builtins/ask-question";
+import { INTERACTIVE_BUILTIN_TOOL_NAMES } from "./builtins/generative-ui";
 import { createSkillLoadModelTool } from "./builtins/skill-load";
 
 type InternalZodDefinition = {
   typeName?: string;
+  description?: string;
   type?: InternalZodSchema;
   innerType?: InternalZodSchema;
   schema?: InternalZodSchema;
@@ -28,29 +29,46 @@ function enumValues(values: readonly unknown[]): string[] {
   return values.filter((value): value is string => typeof value === "string");
 }
 
+function withSchemaDescription(
+  schema: unknown,
+  value: Record<string, unknown>,
+): Record<string, unknown> {
+  const description = (schema as InternalZodSchema)._def?.description;
+  return typeof description === "string"
+    ? { ...value, description }
+    : value;
+}
+
 function zodToJsonSchema(schema: unknown): Record<string, unknown> {
   const definition = (schema as InternalZodSchema)._def;
+  let result: Record<string, unknown>;
   switch (definition?.typeName) {
     case "ZodString":
-      return { type: "string" };
+      result = { type: "string" };
+      break;
     case "ZodNumber":
-      return { type: "number" };
+      result = { type: "number" };
+      break;
     case "ZodBoolean":
-      return { type: "boolean" };
+      result = { type: "boolean" };
+      break;
     case "ZodLiteral":
-      return { const: (definition as InternalZodDefinition & {
+      result = { const: (definition as InternalZodDefinition & {
         value?: unknown;
       }).value };
+      break;
     case "ZodEnum":
-      return { type: "string", enum: enumValues(definition.values ?? []) };
+      result = { type: "string", enum: enumValues(definition.values ?? []) };
+      break;
     case "ZodArray":
-      return {
+      result = {
         type: "array",
         items:
           definition.type === undefined
             ? {}
             : zodToJsonSchema(definition.type),
       };
+      break;
     case "ZodObject": {
       const shape = definition.shape?.() ?? {};
       const properties = Object.fromEntries(
@@ -62,31 +80,36 @@ function zodToJsonSchema(schema: unknown): Record<string, unknown> {
       const required = Object.entries(shape)
         .filter(([, value]) => value._def?.typeName !== "ZodOptional")
         .map(([key]) => key);
-      return {
+      result = {
         type: "object",
         properties,
         required,
         additionalProperties: false,
       };
+      break;
     }
     case "ZodOptional":
     case "ZodNullable":
     case "ZodDefault":
-      return definition.innerType === undefined
+      result = definition.innerType === undefined
         ? {}
         : zodToJsonSchema(definition.innerType);
+      break;
     case "ZodEffects":
-      return definition.schema === undefined
+      result = definition.schema === undefined
         ? {}
         : zodToJsonSchema(definition.schema);
+      break;
     case "ZodDiscriminatedUnion":
     case "ZodUnion":
-      return {
+      result = {
         anyOf: (definition.options ?? []).map(zodToJsonSchema),
       };
+      break;
     default:
-      return {};
+      result = {};
   }
+  return withSchemaDescription(schema, result);
 }
 
 export function toModelToolDefinition(
@@ -107,14 +130,14 @@ export function exposedToolNames(options: {
   if (!options.hasSkills) {
     return options.toolNames;
   }
-  const askQuestionAvailable = options.toolNames.includes(
-    ASK_QUESTION_TOOL_NAME,
+  const interactiveBuiltinsAvailable = INTERACTIVE_BUILTIN_TOOL_NAMES.filter(
+    (name) => options.toolNames.includes(name),
   );
   if (options.activeSkills.length === 0) {
     return Object.freeze(
       [
         LOAD_SKILL_TOOL_NAME,
-        ...(askQuestionAvailable ? [ASK_QUESTION_TOOL_NAME] : []),
+        ...interactiveBuiltinsAvailable,
       ].sort(),
     );
   }
@@ -124,7 +147,7 @@ export function exposedToolNames(options: {
   return Object.freeze(
     [
       ...new Set([
-        ...(askQuestionAvailable ? [ASK_QUESTION_TOOL_NAME] : []),
+        ...interactiveBuiltinsAvailable,
         ...allowed,
       ]),
     ].sort((left, right) => left.localeCompare(right)),

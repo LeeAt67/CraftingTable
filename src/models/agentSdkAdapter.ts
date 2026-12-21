@@ -137,40 +137,97 @@ function persistedMessagesToUi(
           part.runId === message.activeRunId),
     );
     const errorPart = visibleParts.find((part) => part.type === "error");
-    const regularParts: CraftingTableUIMessage["parts"] = [];
+    type OrderedPart = {
+      index: number;
+      order: number;
+      part: CraftingTableUIMessage["parts"][number];
+    };
+    const orderedParts: OrderedPart[] = [];
+    let order = 0;
     for (const part of visibleParts) {
       if (part.type === "text") {
-        regularParts.push({
-          type: "text",
-          text: part.content.text,
-          state:
-            messagePartStatus(message, part) === "streaming"
-              ? "streaming"
-              : "done",
+        orderedParts.push({
+          index: part.index,
+          order,
+          part: {
+            type: "text",
+            text: part.content.text,
+            state:
+              messagePartStatus(message, part) === "streaming"
+                ? "streaming"
+                : "done",
+          },
         });
+        order += 1;
       }
       if (part.type === "reasoning") {
-        regularParts.push({
-          id: part.id,
-          type: "reasoning",
-          text: part.content.text,
-          state:
-            messagePartStatus(message, part) === "streaming"
-              ? "streaming"
-              : "done",
+        orderedParts.push({
+          index: part.index,
+          order,
+          part: {
+            id: part.id,
+            type: "reasoning",
+            text: part.content.text,
+            state:
+              messagePartStatus(message, part) === "streaming"
+                ? "streaming"
+                : "done",
+          },
         });
+        order += 1;
       }
     }
-    const persistedTools = visibleParts
-      .filter((part): part is AgentToolPart => part.type === "tool")
-      .map(toolMessagePartToUiPart);
-    const liveTools = (invocationsByMessage.get(message.id) ?? [])
+    const tools = new Map<
+      string,
+      { index: number; order: number; part: CraftingTableToolPart }
+    >();
+    let fallbackToolIndex =
+      orderedParts.reduce(
+        (highest, entry) => Math.max(highest, entry.index),
+        -1,
+      ) + 1;
+    for (const part of visibleParts) {
+      if (part.type !== "tool") {
+        continue;
+      }
+      const uiPart = toolMessagePartToUiPart(part);
+      tools.set(uiPart.toolCallId, {
+        index: part.index,
+        order,
+        part: uiPart,
+      });
+      order += 1;
+    }
+    for (const invocation of (invocationsByMessage.get(message.id) ?? [])
       .filter(
         (invocation) =>
           !message.activeRunId || invocation.runId === message.activeRunId,
-      )
-      .map(toolInvocationToUiPart);
-    const toolParts = mergeToolParts(persistedTools, liveTools);
+      )) {
+      const uiPart = toolInvocationToUiPart(invocation);
+      const existing = tools.get(uiPart.toolCallId);
+      const index =
+        typeof invocation.stepIndex === "number"
+          ? invocation.stepIndex + 1
+          : (existing?.index ?? fallbackToolIndex++);
+      tools.set(uiPart.toolCallId, {
+        index,
+        order: existing?.order ?? order,
+        part: uiPart,
+      });
+      if (!existing) {
+        order += 1;
+      }
+    }
+    for (const tool of tools.values()) {
+      orderedParts.push({
+        index: tool.index,
+        order: tool.order,
+        part: tool.part,
+      });
+    }
+    orderedParts.sort(
+      (left, right) => left.index - right.index || left.order - right.order,
+    );
     return {
       id: message.id,
       role: message.role,
@@ -181,10 +238,7 @@ function persistedMessagesToUi(
           ? { error: errorPart.content.error }
           : {}),
       },
-      parts: [
-        ...regularParts,
-        ...(toolParts as unknown as CraftingTableUIMessage["parts"]),
-      ],
+      parts: orderedParts.map((entry) => entry.part),
     } satisfies CraftingTableUIMessage;
   });
 }
@@ -360,16 +414,45 @@ export function projectAgentUiMessages(
     };
     projectedMessages.push(projectedMessage);
 
-    const toolCandidates = message.parts.filter(
-      (part) =>
-        part.type === "dynamic-tool" ||
-        (typeof part.type === "string" && part.type.startsWith("tool-")),
-    );
-    const toolParts = mergeToolParts([], toolCandidates);
+    const toolPartsByCallId = new Map<string, CraftingTableToolPart>();
+    for (const part of message.parts) {
+      if (
+        part.type !== "dynamic-tool" &&
+        !(typeof part.type === "string" && part.type.startsWith("tool-"))
+      ) {
+        continue;
+      }
+      const normalized = mergeToolParts([], [part])[0];
+      if (normalized) {
+        toolPartsByCallId.set(normalized.toolCallId, normalized);
+      }
+    }
     const seenToolIds = new Set<string>();
     let projectedIndex = 0;
 
     message.parts.forEach((part) => {
+      if (
+        part.type === "dynamic-tool" ||
+        (typeof part.type === "string" && part.type.startsWith("tool-"))
+      ) {
+        const toolCallId =
+          "toolCallId" in part && typeof part.toolCallId === "string"
+            ? part.toolCallId
+            : null;
+        if (!toolCallId || seenToolIds.has(toolCallId)) {
+          return;
+        }
+        seenToolIds.add(toolCallId);
+        const toolPart = toolPartsByCallId.get(toolCallId);
+        if (!toolPart) {
+          return;
+        }
+        projectedParts.push(
+          projectToolPart(message, toolPart, projectedIndex, timestamp),
+        );
+        projectedIndex += 1;
+        return;
+      }
       if (part.type === "text") {
         projectedParts.push({
           id: `${message.id}:text:${projectedIndex}`,
@@ -409,17 +492,6 @@ export function projectAgentUiMessages(
         projectedIndex += 1;
       }
     });
-
-    for (const part of toolParts) {
-      if (seenToolIds.has(part.toolCallId)) {
-        continue;
-      }
-      seenToolIds.add(part.toolCallId);
-      projectedParts.push(
-        projectToolPart(message, part, projectedIndex, timestamp),
-      );
-      projectedIndex += 1;
-    }
 
     const error = parseAgentError(message.metadata?.error);
     if (error) {

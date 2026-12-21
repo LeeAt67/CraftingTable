@@ -28,12 +28,17 @@ export function toolInvocationPartStatus(
 
 export function toolInvocationToPart(
   invocation: AgentToolInvocation,
+  index = 0,
 ): AgentToolPart {
+  const sourceIndex =
+    typeof invocation.stepIndex === "number"
+      ? invocation.stepIndex + 1
+      : index;
   return {
     id: invocation.id,
     messageId: invocation.assistantMessageId,
     runId: invocation.runId,
-    index: 0,
+    index: sourceIndex,
     type: "tool",
     status: toolInvocationPartStatus(invocation.status),
     content: {
