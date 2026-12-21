@@ -21,6 +21,10 @@ type ConnectorConfig struct {
 	Enabled     bool
 }
 
+type SourceListQuery struct {
+	Limit int
+}
+
 type ConnectorRecord struct {
 	domain.ConnectorSummary
 	ScanCursor        string

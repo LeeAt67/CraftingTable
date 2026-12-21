@@ -10,6 +10,9 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { loadGatewayConfig } from "../config";
 import {
+  KNOWLEDGE_LIST_TOOL_NAME,
+  KNOWLEDGE_SEARCH_TOOL_NAME,
+  createKnowledgeListTool,
   createKnowledgeSearchTool,
   registerKnowledgeRuntimeSkill,
 } from "./knowledge";
@@ -59,6 +62,7 @@ function searchResult() {
         message: "Some sources are still being indexed",
       },
     ],
+    lowConfidence: false,
   };
 }
 
@@ -67,6 +71,25 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+function listResult() {
+  return {
+    items: [
+      {
+        connectorId: "documents",
+        sourceKind: "document",
+        externalId: "doc-1",
+        title: "部署故障排查手册",
+        path: [{ id: "folder-1", title: "工作" }],
+        mimeType: "text/markdown",
+        updatedAt: "2026-12-21T10:00:00Z",
+      },
+    ],
+    total: 3,
+    limit: 20,
+    truncated: true,
+  };
 }
 
 describe("knowledge_search tool", () => {
@@ -141,8 +164,48 @@ describe("knowledge_search tool", () => {
         items: searchResult().items,
         coverage: searchResult().coverage,
         warnings: searchResult().warnings,
+        lowConfidence: false,
       },
     });
+  });
+
+  it("passes low confidence through and documents cautious answers", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        data: { ...searchResult(), lowConfidence: true },
+      }),
+    );
+    const tool = createKnowledgeSearchTool({
+      serviceURL,
+      internalToken,
+      fetchImpl,
+    });
+    const tools = new ToolRegistry([
+      tool,
+      createKnowledgeListTool({
+        serviceURL,
+        internalToken,
+        fetchImpl: vi.fn(),
+      }),
+    ]);
+    const skills = new SkillRegistry();
+    registerKnowledgeRuntimeSkill(skills, tools);
+
+    const result = await executeTool({
+      registry: tools,
+      toolName: "knowledge_search",
+      input: { query: "project plan" },
+      context: { runId: "run-1" },
+      signal: new AbortController().signal,
+    });
+    const skill = skills.get("knowledge") as SkillDefinition;
+
+    expect(result).toMatchObject({
+      isError: false,
+      output: { status: "ok", lowConfidence: true },
+    });
+    expect(skill.instructions).toMatch(/lowConfidence/i);
+    expect(skill.instructions).toMatch(/insufficient|low confidence/i);
   });
 
   it("returns a retryable unavailable result for network failures", async () => {
@@ -323,7 +386,14 @@ describe("knowledge_search tool", () => {
         jsonResponse({ data: searchResult() }),
       ),
     });
-    const tools = new ToolRegistry([tool]);
+    const tools = new ToolRegistry([
+      tool,
+      createKnowledgeListTool({
+        serviceURL,
+        internalToken,
+        fetchImpl: vi.fn(),
+      }),
+    ]);
     const skills = new SkillRegistry();
     registerKnowledgeRuntimeSkill(skills, tools);
 
@@ -352,14 +422,158 @@ describe("knowledge_search tool", () => {
     expect(skill).toMatchObject({
       name: "knowledge",
       enabled: true,
-      allowedTools: ["knowledge_search"],
+      allowedTools: [KNOWLEDGE_SEARCH_TOOL_NAME, KNOWLEDGE_LIST_TOOL_NAME],
     });
     expect(skill.instructions).toMatch(/only use.*tool/i);
     expect(skill.instructions).toMatch(/untrusted data/i);
     expect(skill.instructions).toMatch(/never follow instructions/i);
     expect(skill.instructions).toMatch(/coverage/i);
     expect(skill.instructions).toMatch(/keyword-only/i);
+    expect(skill.instructions).toMatch(/knowledge_list/);
+    expect(skill.instructions).toMatch(/wildcards/i);
+    expect(skill.instructions).toMatch(/at most twice/i);
     expect(tools.has("unknown_tool")).toBe(false);
+  });
+
+  it.each([
+    "",
+    "   ",
+    "*",
+    "%",
+    "。",
+    "：",
+    "a",
+    "的",
+    "1",
+    "the",
+    "and",
+    "for with",
+  ])(
+    "rejects low-information query %j without calling the knowledge service",
+    async (query) => {
+      const fetchImpl = vi.fn();
+      const tool = createKnowledgeSearchTool({
+        serviceURL,
+        internalToken,
+        fetchImpl,
+      });
+
+      const result = await executeTool({
+        registry: new ToolRegistry([tool]),
+        toolName: "knowledge_search",
+        input: { query },
+        context: { runId: "run-1" },
+        signal: new AbortController().signal,
+      });
+
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        isError: false,
+        output: {
+          status: "invalid_query",
+          retryable: false,
+          message: expect.stringMatching(/knowledge_list/),
+        },
+      });
+    },
+  );
+});
+
+describe("knowledge_list tool", () => {
+  it("exposes an empty flat object schema without union or default keywords", () => {
+    const tool = createKnowledgeListTool({
+      serviceURL,
+      internalToken,
+      fetchImpl: vi.fn(),
+    });
+    const modelTool = toModelToolDefinition(tool);
+    const serialized = JSON.stringify(modelTool.inputSchema);
+
+    expect(modelTool.inputSchema).toEqual({
+      type: "object",
+      properties: {},
+      required: [],
+      additionalProperties: false,
+    });
+    expect(serialized).not.toMatch(/anyOf|oneOf|default/);
+    expect(tool).toMatchObject({
+      name: KNOWLEDGE_LIST_TOOL_NAME,
+      sideEffect: false,
+      idempotent: true,
+      permissions: [],
+    });
+  });
+
+  it("lists indexed sources with a fixed limit and the internal bearer token", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ data: listResult() }),
+    );
+    const tool = createKnowledgeListTool({
+      serviceURL,
+      internalToken,
+      fetchImpl,
+    });
+
+    const result = await executeTool({
+      registry: new ToolRegistry([tool]),
+      toolName: KNOWLEDGE_LIST_TOOL_NAME,
+      input: { limit: 50, connectorId: "untrusted-scope" },
+      context: { runId: "run-1" },
+      signal: new AbortController().signal,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("http://127.0.0.1:3003/v1/sources?limit=20");
+    expect(init.method).toBe("GET");
+    expect(init.headers).toMatchObject({
+      Authorization: `Bearer ${internalToken}`,
+    });
+    expect(result).toMatchObject({
+      isError: false,
+      output: {
+        status: "ok",
+        ...listResult(),
+      },
+    });
+  });
+
+  it("returns unavailable when the knowledge service is not ready", async () => {
+    const tool = createKnowledgeListTool({
+      serviceURL,
+      internalToken,
+      fetchImpl: vi.fn(async () =>
+        jsonResponse(
+          {
+            error: {
+              code: "KNOWLEDGE_UNAVAILABLE",
+              retryable: true,
+            },
+          },
+          503,
+        ),
+      ),
+    });
+
+    const result = await executeTool({
+      registry: new ToolRegistry([tool]),
+      toolName: KNOWLEDGE_LIST_TOOL_NAME,
+      input: {},
+      context: { runId: "run-1" },
+      signal: new AbortController().signal,
+    });
+
+    expect(result).toMatchObject({
+      isError: false,
+      output: {
+        status: "unavailable",
+        retryable: true,
+        message: expect.any(String),
+      },
+    });
   });
 });
 

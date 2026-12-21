@@ -5,6 +5,11 @@ import { startAgentConversation } from "../../support/navigation";
 test("Agent keeps its session sidebar at every target width", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#/agent");
+  await page.getByRole("button", { name: "新对话" }).click();
+  await expect(page).toHaveURL(/#\/agent\/.+/);
+
   for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/agent");
@@ -14,6 +19,13 @@ test("Agent keeps its session sidebar at every target width", async ({
     await expect(
       page.getByRole("region", { name: "Agent 会话" }),
     ).toBeVisible();
+    const recentSession = page
+      .getByRole("region", { name: "Agent 会话" })
+      .getByRole("link", { name: "新会话" })
+      .first();
+    await expect(recentSession).toBeVisible();
+    await expect(recentSession.getByText("新会话", { exact: true })).toBeVisible();
+    await expect(recentSession.locator("span").last()).toBeVisible();
     await expectNoHorizontalOverflow(page);
   }
 });

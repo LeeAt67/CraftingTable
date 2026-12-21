@@ -112,6 +112,7 @@ beforeEach(() => {
       },
     },
     warnings: [],
+    lowConfidence: false,
   });
 });
 

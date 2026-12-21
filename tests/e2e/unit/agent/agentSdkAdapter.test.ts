@@ -129,12 +129,16 @@ describe("agentSdkAdapter", () => {
       .setSessionMessages("session-1", projected.messages, projected.parts);
 
     render(createElement(AgentMessageList, { sessionId: "session-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "工具活动" }));
+    fireEvent.click(screen.getByRole("button", { name: /1 个工具调用/ }));
     fireEvent.click(screen.getByRole("button", { name: /today_search/ }));
 
     expect(screen.getAllByRole("button", { name: /today_search/ })).toHaveLength(
       1,
     );
-    expect(screen.getByText("已完成")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /today_search/ }),
+    ).toHaveTextContent("已完成");
     expect(screen.getByText("找到 2 项任务")).toBeVisible();
   });
 

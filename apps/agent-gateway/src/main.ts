@@ -10,6 +10,7 @@ import {
 } from "./tools/today";
 import { createAskQuestionTool } from "./tools/askQuestion";
 import {
+  createKnowledgeListTool,
   createKnowledgeSearchTool,
   registerKnowledgeRuntimeSkill,
 } from "./tools/knowledge";
@@ -36,6 +37,10 @@ async function main() {
               ...baseTools.list(),
               createAskQuestionTool(questionBroker),
               createKnowledgeSearchTool({
+                serviceURL: config.knowledgeServiceURL,
+                internalToken: config.knowledgeInternalToken,
+              }),
+              createKnowledgeListTool({
                 serviceURL: config.knowledgeServiceURL,
                 internalToken: config.knowledgeInternalToken,
               }),

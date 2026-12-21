@@ -124,6 +124,35 @@ func TestPostgresIndexHybridSearchAndDeleteLifecycle(t *testing.T) {
 		t.Fatalf("complete index: %v", err)
 	}
 
+	listed, total, err := store.ListIndexedSources(ctx, SourceListQuery{Limit: 10})
+	if err != nil {
+		t.Fatalf("list indexed sources: %v", err)
+	}
+	if total != 1 || len(listed) != 1 || listed[0].Title != "部署记录" ||
+		len(listed[0].Path) != 1 || listed[0].Path[0].Title != "工作" {
+		t.Fatalf("listed sources = %#v total=%d", listed, total)
+	}
+	if err := store.EnsureConnector(ctx, ConnectorConfig{
+		ID:          "documents",
+		Kind:        "documents",
+		DisplayName: "Documents",
+		Enabled:     false,
+	}); err != nil {
+		t.Fatalf("disable connector: %v", err)
+	}
+	listed, total, err = store.ListIndexedSources(ctx, SourceListQuery{Limit: 10})
+	if err != nil || total != 0 || len(listed) != 0 {
+		t.Fatalf("disabled connector still listed = %#v total=%d err=%v", listed, total, err)
+	}
+	if err := store.EnsureConnector(ctx, ConnectorConfig{
+		ID:          "documents",
+		Kind:        "documents",
+		DisplayName: "Documents",
+		Enabled:     true,
+	}); err != nil {
+		t.Fatalf("re-enable connector: %v", err)
+	}
+
 	query := retrieval.BuildTSQuery(retrieval.NormalizeTokens("部署"))
 	textHits, err := store.TextSearch(ctx, TextSearchInput{TSQuery: query, Limit: 10})
 	if err != nil {
@@ -131,6 +160,22 @@ func TestPostgresIndexHybridSearchAndDeleteLifecycle(t *testing.T) {
 	}
 	if len(textHits) != 1 || textHits[0].Item.ExternalID != "doc-1" {
 		t.Fatalf("text hits = %#v", textHits)
+	}
+	andQuery := retrieval.BuildAndTSQuery(retrieval.NormalizeTokens("部署 端口"))
+	andHits, err := store.TextSearch(ctx, TextSearchInput{TSQuery: andQuery, Limit: 10})
+	if err != nil || len(andHits) != 1 {
+		t.Fatalf("AND search hits = %#v, %v", andHits, err)
+	}
+	fallbackQuery := retrieval.BuildAdjacentAndOrTSQuery(
+		retrieval.NormalizeTokens("部署 端口"),
+		3,
+	)
+	fallbackHits, err := store.TextSearch(ctx, TextSearchInput{
+		TSQuery: fallbackQuery,
+		Limit:   500,
+	})
+	if err != nil || len(fallbackHits) != 1 {
+		t.Fatalf("fallback search hits = %#v, %v", fallbackHits, err)
 	}
 
 	targets, err := store.MissingEmbeddingChunks(ctx, claim.Source.ID, "profile-1", 32)
@@ -212,5 +257,9 @@ func TestPostgresIndexHybridSearchAndDeleteLifecycle(t *testing.T) {
 	}
 	if _, err := store.GetSource(ctx, claim.Source.ID); !errors.Is(err, domain.ErrSourceNotFound) {
 		t.Fatalf("deleted source lookup = %v", err)
+	}
+	listed, total, err = store.ListIndexedSources(ctx, SourceListQuery{Limit: 10})
+	if err != nil || total != 0 || len(listed) != 0 {
+		t.Fatalf("deleted source still listed = %#v total=%d err=%v", listed, total, err)
 	}
 }

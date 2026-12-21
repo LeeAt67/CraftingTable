@@ -1,6 +1,7 @@
 package retrieval
 
 import (
+	"math"
 	"strings"
 	"unicode"
 
@@ -8,9 +9,31 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+const (
+	anchorTokenWeight  = 3.0
+	contentTokenWeight = 1.0
+	stopwordHan        = "的是在了和与等也就都还把被让给对从向往往以于为将已曾正须需该此那这其所之而或并且则虽即若因故由虽然但却又再更最很非常十分百千万亿个只些么呢吧啊呀嘛"
+)
+
+var genericASCII = map[string]struct{}{
+	"a": {}, "an": {}, "the": {}, "and": {}, "or": {}, "of": {}, "to": {},
+	"in": {}, "on": {}, "for": {}, "is": {}, "are": {}, "be": {}, "by": {},
+	"at": {}, "as": {}, "it": {}, "this": {}, "that": {}, "with": {},
+	"from": {}, "how": {}, "what": {}, "why": {}, "when": {}, "who": {},
+	"ai": {}, "api": {}, "app": {}, "id": {}, "ui": {}, "ux": {}, "pc": {},
+	"web": {}, "sdk": {}, "doc": {}, "docs": {}, "pr": {}, "mr": {}, "bug": {},
+	"ok": {}, "qa": {}, "faq": {}, "hr": {}, "pm": {}, "rd": {}, "url": {},
+	"http": {}, "https": {}, "www": {}, "com": {},
+}
+
+// NormalizeText applies the same deterministic normalization used for query tokens.
+func NormalizeText(input string) string {
+	return cases.Fold().String(norm.NFKC.String(input))
+}
+
 // NormalizeTokens applies the same deterministic normalization for indexing and queries.
 func NormalizeTokens(input string) []string {
-	normalized := cases.Fold().String(norm.NFKC.String(input))
+	normalized := NormalizeText(input)
 	tokens := make([]string, 0)
 	seen := make(map[string]struct{})
 	var word []rune
@@ -65,17 +88,239 @@ func NormalizeTokens(input string) []string {
 	return tokens
 }
 
+// QueryTerms is the deterministic discrimination profile derived from normalized tokens.
+type QueryTerms struct {
+	tokens  []string
+	anchors []string
+}
+
+func NewQueryTerms(tokens []string) QueryTerms {
+	unique := make([]string, 0, len(tokens))
+	seen := make(map[string]struct{}, len(tokens))
+	anchors := make([]string, 0)
+	for _, raw := range tokens {
+		token := strings.ToLower(strings.TrimSpace(raw))
+		if token == "" {
+			continue
+		}
+		if _, exists := seen[token]; exists {
+			continue
+		}
+		seen[token] = struct{}{}
+		unique = append(unique, token)
+		if IsAnchorToken(token) {
+			anchors = append(anchors, token)
+		}
+	}
+	return QueryTerms{tokens: unique, anchors: anchors}
+}
+
+func (q QueryTerms) Tokens() []string {
+	return append([]string(nil), q.tokens...)
+}
+
+func (q QueryTerms) Anchors() []string {
+	return append([]string(nil), q.anchors...)
+}
+
+func (q QueryTerms) HasAnchors() bool {
+	return len(q.anchors) > 0
+}
+
+func (q QueryTerms) WeightedTokens() []string {
+	result := make([]string, 0, len(q.tokens))
+	for _, token := range q.tokens {
+		if TokenWeight(token) > 0 {
+			result = append(result, token)
+		}
+	}
+	return result
+}
+
+func (q QueryTerms) TotalWeight() float64 {
+	total := 0.0
+	for _, token := range q.tokens {
+		total += TokenWeight(token)
+	}
+	return total
+}
+
+// IsAnchorToken identifies high-discrimination ASCII names and identifiers.
+func IsAnchorToken(token string) bool {
+	token = strings.ToLower(strings.TrimSpace(token))
+	if len(token) < 2 {
+		return false
+	}
+	hasLetter := false
+	for _, current := range token {
+		isDigit := current >= '0' && current <= '9'
+		isLetter := current >= 'a' && current <= 'z'
+		if !isDigit && !isLetter {
+			return false
+		}
+		hasLetter = hasLetter || isLetter
+	}
+	if !hasLetter {
+		return len(token) >= 5
+	}
+	_, generic := genericASCII[token]
+	return !generic
+}
+
+// TokenWeight maps a normalized token to its lexical discrimination weight.
+func TokenWeight(token string) float64 {
+	token = strings.ToLower(strings.TrimSpace(token))
+	if token == "" {
+		return 0
+	}
+	if IsAnchorToken(token) {
+		return anchorTokenWeight
+	}
+	if len([]rune(token)) < 2 {
+		return 0
+	}
+	if isStopBigram(token) {
+		return 0
+	}
+	return contentTokenWeight
+}
+
+func isStopBigram(token string) bool {
+	runes := []rune(token)
+	if len(runes) < 2 {
+		return false
+	}
+	if !unicode.Is(unicode.Han, runes[0]) || !unicode.Is(unicode.Han, runes[1]) {
+		return false
+	}
+	return strings.ContainsRune(stopwordHan, runes[0]) ||
+		strings.ContainsRune(stopwordHan, runes[1])
+}
+
 // BuildTSQuery joins normalized lexemes with OR so an exact term cannot be lost to query syntax.
 func BuildTSQuery(tokens []string) string {
+	return buildTSQuery(tokens, " | ")
+}
+
+// BuildAndTSQuery joins normalized lexemes with AND.
+func BuildAndTSQuery(tokens []string) string {
+	return buildTSQuery(tokens, " & ")
+}
+
+func buildTSQuery(tokens []string, operator string) string {
 	if len(tokens) == 0 {
 		return ""
 	}
 	parts := make([]string, 0, len(tokens))
 	for _, token := range tokens {
-		escaped := strings.ReplaceAll(token, "'", "''")
-		parts = append(parts, "'"+escaped+"'")
+		parts = append(parts, quoteLexeme(token))
+	}
+	return strings.Join(parts, operator)
+}
+
+// BuildAdjacentAndOrTSQuery joins up to pairs evenly selected adjacent pairs
+// with AND, then joins the pairs with OR.
+func BuildAdjacentAndOrTSQuery(tokens []string, pairs int) string {
+	if len(tokens) == 0 || pairs <= 0 {
+		return ""
+	}
+	if len(tokens) == 1 {
+		return quoteLexeme(tokens[0])
+	}
+	maxPairs := len(tokens) - 1
+	count := min(pairs, maxPairs)
+	parts := make([]string, 0, count)
+	for index := 0; index < count; index++ {
+		start := 0
+		if count > 1 {
+			start = int(math.Round(
+				float64(index) * float64(maxPairs-1) / float64(count-1),
+			))
+		}
+		parts = append(parts,
+			quoteLexeme(tokens[start])+" & "+quoteLexeme(tokens[start+1]),
+		)
 	}
 	return strings.Join(parts, " | ")
+}
+
+// SelectSparseTokens chooses up to n content tokens spread across the input.
+func SelectSparseTokens(tokens []string, n int) []string {
+	if n <= 0 {
+		return []string{}
+	}
+	content := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		if len([]rune(token)) < 2 || TokenWeight(token) <= 0 {
+			continue
+		}
+		content = append(content, token)
+	}
+	return selectEvenly(content, n)
+}
+
+// SelectAndTokens prioritizes anchors and fills remaining AND slots with
+// evenly selected content tokens.
+func SelectAndTokens(tokens []string, n int) []string {
+	if n <= 0 {
+		return []string{}
+	}
+	selected := make([]string, 0, n)
+	seen := make(map[string]struct{}, n)
+	for _, token := range tokens {
+		if len(selected) >= n {
+			break
+		}
+		if !IsAnchorToken(token) {
+			continue
+		}
+		if _, exists := seen[token]; exists {
+			continue
+		}
+		seen[token] = struct{}{}
+		selected = append(selected, token)
+	}
+	if len(selected) < n {
+		rest := make([]string, 0, len(tokens))
+		for _, token := range tokens {
+			if _, exists := seen[token]; exists {
+				continue
+			}
+			rest = append(rest, token)
+		}
+		for _, token := range SelectSparseTokens(rest, n-len(selected)) {
+			if _, exists := seen[token]; exists {
+				continue
+			}
+			seen[token] = struct{}{}
+			selected = append(selected, token)
+		}
+	}
+	return selected
+}
+
+func selectEvenly(tokens []string, n int) []string {
+	if n <= 0 || len(tokens) == 0 {
+		return []string{}
+	}
+	if len(tokens) <= n {
+		return append([]string(nil), tokens...)
+	}
+	selected := make([]string, 0, n)
+	for index := 0; index < n; index++ {
+		position := 0
+		if n > 1 {
+			position = int(math.Round(
+				float64(index) * float64(len(tokens)-1) / float64(n-1),
+			))
+		}
+		selected = append(selected, tokens[position])
+	}
+	return selected
+}
+
+func quoteLexeme(token string) string {
+	return "'" + strings.ReplaceAll(token, "'", "''") + "'"
 }
 
 // TokenText returns normalized tokens separated by spaces for PostgreSQL to_tsvector.

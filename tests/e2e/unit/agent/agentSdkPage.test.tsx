@@ -209,11 +209,19 @@ describe("Agent SDK page", () => {
       ]);
     });
 
-    await waitFor(() => {
-      expect(
-        screen.getAllByRole("button", { name: /today_search/ }),
-      ).toHaveLength(1);
+    const summary = await screen.findByRole("button", {
+      name: /查找任务与日程.*1 个工具调用/,
     });
+    expect(summary).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /today_search/ }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(summary);
+
+    expect(
+      screen.getAllByRole("button", { name: /today_search/ }),
+    ).toHaveLength(1);
   });
 
   it("stops the SDK stream and explicitly cancels the gateway run", async () => {

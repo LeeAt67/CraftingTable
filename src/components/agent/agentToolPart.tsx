@@ -69,20 +69,36 @@ function resultText(result: AgentToolResult | null) {
     .join("\n");
 }
 
-export function AgentToolPart({ part }: { part: AgentToolPartModel }) {
+export function AgentToolPart({
+  part,
+  variant = "standalone",
+}: {
+  part: AgentToolPartModel;
+  variant?: "standalone" | "embedded";
+}) {
   const [expanded, setExpanded] = useState(false);
   const panelId = `tool-panel-${part.id}`;
   const result = resultText(part.content.result);
   const isFailure = part.status === "failed" || part.content.result?.isError;
+  const embedded = variant === "embedded";
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border/80 bg-surface/60">
+    <div
+      className={cn(
+        "min-w-0",
+        !embedded &&
+          "overflow-hidden rounded-lg border border-border/80 bg-surface/60",
+      )}
+    >
       <button
         type="button"
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={() => setExpanded((current) => !current)}
-        className="flex w-full items-center gap-2 px-2.5 py-2 text-left text-xs text-textSecondary transition-colors hover:bg-surfaceSubtle hover:text-textPrimary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/40"
+        className={cn(
+          "flex w-full items-center gap-2 text-left text-xs text-textSecondary transition-colors hover:bg-surfaceSubtle hover:text-textPrimary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/40",
+          embedded ? "px-3 py-1.5" : "px-2.5 py-2",
+        )}
       >
         <Wrench aria-hidden="true" size={13} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate font-mono text-textPrimary">
@@ -106,7 +122,10 @@ export function AgentToolPart({ part }: { part: AgentToolPartModel }) {
       {expanded && (
         <div
           id={panelId}
-          className="space-y-2 border-t border-border/70 px-2.5 py-2"
+          className={cn(
+            "space-y-2 border-t border-border/70 py-2",
+            embedded ? "px-3" : "px-2.5",
+          )}
         >
           <div className="space-y-1">
             <p className="text-[11px] font-medium text-textSecondary">参数</p>

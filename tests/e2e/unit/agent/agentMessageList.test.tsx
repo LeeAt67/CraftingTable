@@ -288,7 +288,148 @@ describe("AgentMessageList", () => {
     render(<AgentMessageList sessionId="session-1" />);
 
     expect(screen.getByRole("status")).toHaveTextContent("Agent 正在思考");
-    expect(screen.getByRole("button", { name: "Reasoning" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "正在思考" })).toBeVisible();
+  });
+
+  it("collapses consecutive ordinary tool calls into one expandable group", () => {
+    const toolPart = (
+      id: string,
+      toolName: string,
+      status: "complete" | "failed",
+    ): AgentMessagePart => ({
+      id,
+      messageId: "assistant-1",
+      runId: "run-1",
+      index: 0,
+      type: "tool",
+      status,
+      content: {
+        type: "tool",
+        invocationId: `invocation-${id}`,
+        providerCallId: `call-${id}`,
+        toolName,
+        toolVersion: "1.0.0",
+        arguments: { query: id },
+        result: {
+          content: [{ type: "text", text: `结果 ${id}` }],
+          isError: false,
+          truncated: false,
+          encodedBytes: 20,
+        },
+        truncated: false,
+      },
+      createdAt: "2026-12-21T00:00:00.000Z",
+      updatedAt: "2026-12-21T00:00:01.000Z",
+    });
+
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "failed",
+          activeRunId: "run-1",
+          createdAt: "2026-12-21T00:00:00.000Z",
+          updatedAt: "2026-12-21T00:00:01.000Z",
+        },
+      ],
+      [
+        toolPart("tool-1", "knowledge_search", "failed"),
+        toolPart("tool-2", "knowledge_search", "complete"),
+        toolPart("tool-3", "knowledge_list", "complete"),
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    const activity = screen.getByRole("button", { name: "执行了 1s" });
+    expect(activity).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(activity);
+
+    const group = screen.getByRole("button", { name: /3 个工具调用/ });
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /knowledge_search/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /knowledge_list/ }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(group);
+
+    expect(screen.getAllByRole("button", { name: /knowledge_search/ })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /knowledge_list/ })).toBeVisible();
+  });
+
+  it("keeps ask_question outside the ordinary tool group", () => {
+    const toolPart = (id: string, toolName: string): AgentMessagePart => ({
+      id,
+      messageId: "assistant-1",
+      runId: "run-1",
+      index: 0,
+      type: "tool",
+      status: toolName === "ask_question" ? "streaming" : "complete",
+      content: {
+        type: "tool",
+        invocationId: `invocation-${id}`,
+        providerCallId: `call-${id}`,
+        toolName,
+        toolVersion: "1.0.0",
+        arguments:
+          toolName === "ask_question"
+            ? {
+                type: "single_select",
+                question: "什么时候发布？",
+                allowCustom: false,
+                options: [
+                  { id: "now", label: "立即" },
+                  { id: "later", label: "稍后" },
+                ],
+              }
+            : { query: "部署" },
+        result: null,
+        truncated: false,
+      },
+      createdAt: "2026-12-21T00:00:00.000Z",
+      updatedAt: "2026-12-21T00:00:01.000Z",
+    });
+
+    useAgentStore.getState().setSessionMessages(
+      "session-1",
+      [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "streaming",
+          activeRunId: "run-1",
+          createdAt: "2026-12-21T00:00:00.000Z",
+          updatedAt: "2026-12-21T00:00:01.000Z",
+        },
+      ],
+      [
+        toolPart("tool-1", "knowledge_search"),
+        toolPart("question-1", "ask_question"),
+        toolPart("tool-2", "knowledge_list"),
+      ],
+    );
+
+    render(<AgentMessageList sessionId="session-1" />);
+
+    const group = screen.getByRole("button", { name: /2 个工具调用/ });
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("button", { name: /knowledge_search/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("需要你的回答")).toBeVisible();
+    expect(screen.getByRole("radio", { name: "立即" })).toBeVisible();
+
+    fireEvent.click(group);
+
+    expect(screen.getByRole("button", { name: /knowledge_search/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /knowledge_list/ })).toBeVisible();
   });
 
   it("routes ask_question parts to the question card and forwards the target ids", async () => {

@@ -8,7 +8,7 @@ import (
 const (
 	IndexVersion     = "1"
 	ChunkerVersion   = "1"
-	RetrievalVersion = "1"
+	RetrievalVersion = "2"
 )
 
 type ConnectorStatus string
@@ -188,6 +188,24 @@ type SearchResult struct {
 	Items         []SearchItem `json:"items"`
 	Coverage      Coverage     `json:"coverage"`
 	Warnings      []Warning    `json:"warnings"`
+	LowConfidence bool         `json:"lowConfidence"`
+}
+
+type IndexedSource struct {
+	ConnectorID string        `json:"connectorId"`
+	SourceKind  string        `json:"sourceKind"`
+	ExternalID  string        `json:"externalId"`
+	Title       string        `json:"title"`
+	Path        []PathSegment `json:"path"`
+	MIMEType    string        `json:"mimeType"`
+	UpdatedAt   time.Time     `json:"updatedAt"`
+}
+
+type SourceListResult struct {
+	Items     []IndexedSource `json:"items"`
+	Total     int             `json:"total"`
+	Limit     int             `json:"limit"`
+	Truncated bool            `json:"truncated"`
 }
 
 type ConnectorSummary struct {

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/leeat/craftingtable/services/knowledge/internal/domain"
 	"github.com/leeat/craftingtable/services/knowledge/internal/embedding"
+	"github.com/leeat/craftingtable/services/knowledge/internal/retrieval"
 	"github.com/leeat/craftingtable/services/knowledge/internal/store"
 )
 
@@ -16,6 +18,7 @@ type searchStoreStub struct {
 	coverage        domain.Coverage
 	coverageSummary domain.EmbeddingProfileSummary
 	text            []store.Candidate
+	textResponses   [][]store.Candidate
 	vector          []store.Candidate
 	connector       store.ConnectorRecord
 	connectorErr    error
@@ -23,7 +26,9 @@ type searchStoreStub struct {
 	vectorErr       error
 	coverageErr     error
 	textInput       store.TextSearchInput
+	textInputs      []store.TextSearchInput
 	vectorInput     store.VectorSearchInput
+	vectorCalls     int
 }
 
 func (s *searchStoreStub) Coverage(context.Context, store.CoverageQuery) (domain.Coverage, domain.EmbeddingProfileSummary, error) {
@@ -32,11 +37,16 @@ func (s *searchStoreStub) Coverage(context.Context, store.CoverageQuery) (domain
 
 func (s *searchStoreStub) TextSearch(_ context.Context, input store.TextSearchInput) ([]store.Candidate, error) {
 	s.textInput = input
+	s.textInputs = append(s.textInputs, input)
+	if index := len(s.textInputs) - 1; index < len(s.textResponses) {
+		return s.textResponses[index], s.textErr
+	}
 	return s.text, s.textErr
 }
 
 func (s *searchStoreStub) VectorSearch(_ context.Context, input store.VectorSearchInput) ([]store.Candidate, error) {
 	s.vectorInput = input
+	s.vectorCalls++
 	return s.vector, s.vectorErr
 }
 
@@ -64,6 +74,51 @@ func (p *embeddingProviderStub) Embed(_ context.Context, inputs []string) ([][]f
 	return result, nil
 }
 
+type recallConcurrencyStore struct {
+	coverage   domain.Coverage
+	textFunc   func(context.Context, store.TextSearchInput) ([]store.Candidate, error)
+	vectorFunc func(context.Context, store.VectorSearchInput) ([]store.Candidate, error)
+}
+
+func (s *recallConcurrencyStore) Coverage(
+	context.Context,
+	store.CoverageQuery,
+) (domain.Coverage, domain.EmbeddingProfileSummary, error) {
+	return s.coverage, domain.EmbeddingProfileSummary{}, nil
+}
+
+func (s *recallConcurrencyStore) TextSearch(
+	ctx context.Context,
+	input store.TextSearchInput,
+) ([]store.Candidate, error) {
+	return s.textFunc(ctx, input)
+}
+
+func (s *recallConcurrencyStore) VectorSearch(
+	ctx context.Context,
+	input store.VectorSearchInput,
+) ([]store.Candidate, error) {
+	return s.vectorFunc(ctx, input)
+}
+
+func (s *recallConcurrencyStore) GetConnector(
+	context.Context,
+	string,
+) (store.ConnectorRecord, error) {
+	return store.ConnectorRecord{}, nil
+}
+
+type controlledEmbeddingProvider struct {
+	embed func(context.Context, []string) ([][]float32, error)
+}
+
+func (p *controlledEmbeddingProvider) Embed(
+	ctx context.Context,
+	inputs []string,
+) ([][]float32, error) {
+	return p.embed(ctx, inputs)
+}
+
 func candidate(externalID, chunkID string, ordinal int) store.Candidate {
 	return store.Candidate{
 		Item: domain.SearchItem{
@@ -71,15 +126,16 @@ func candidate(externalID, chunkID string, ordinal int) store.Candidate {
 			ConnectorID:     "documents",
 			SourceKind:      "document",
 			ExternalID:      externalID,
-			Title:           "文档 " + externalID,
+			Title:           "文档 " + externalID + " 部署",
 			Path:            []domain.PathSegment{{ID: "folder", Title: "工作"}},
 			MIMEType:        "text/markdown",
 			HeadingPath:     []string{"章节"},
-			Content:         "正文内容 " + externalID + " 足够长用于测试摘要",
+			Content:         "正文内容 部署问题 部署 " + externalID + " 足够长用于测试摘要",
 			SourceRevision:  "rev-1",
 			SourceUpdatedAt: time.Now().UTC(),
 		},
-		Ordinal: ordinal,
+		Ordinal:          ordinal,
+		VectorSimilarity: 0.8,
 	}
 }
 
@@ -177,6 +233,9 @@ func TestSearchDegradesOnQueryEmbeddingFailure(t *testing.T) {
 	if len(result.Items) != 1 {
 		t.Fatalf("text results lost: %#v", result.Items)
 	}
+	if fake.vectorCalls != 0 {
+		t.Fatalf("vector search called %d times after embedding failure", fake.vectorCalls)
+	}
 	if result.Coverage.Semantic.State != "unavailable" {
 		t.Fatalf("semantic state = %q", result.Coverage.Semantic.State)
 	}
@@ -215,6 +274,9 @@ func TestSearchModeTextDoesNotCallProviderOrEmitSemanticWarnings(t *testing.T) {
 	if provider.calls != 0 {
 		t.Fatalf("provider called %d times in text mode", provider.calls)
 	}
+	if fake.vectorCalls != 0 {
+		t.Fatalf("vector search called %d times in text mode", fake.vectorCalls)
+	}
 	if result.RetrievalMode != "text" {
 		t.Fatalf("retrieval mode = %q", result.RetrievalMode)
 	}
@@ -251,6 +313,9 @@ func TestSearchWithoutEmbeddingProviderIsExplicitlyDisabled(t *testing.T) {
 		!hasWarning(result.Warnings, "SEMANTIC_NOT_CONFIGURED") {
 		t.Fatalf("disabled result = %#v", result)
 	}
+	if fake.vectorCalls != 0 {
+		t.Fatalf("vector search called %d times without embedding provider", fake.vectorCalls)
+	}
 }
 
 func TestSearchPunctuationOnlyReturnsEmptyWithoutCallingProvider(t *testing.T) {
@@ -280,8 +345,457 @@ func TestSearchPunctuationOnlyReturnsEmptyWithoutCallingProvider(t *testing.T) {
 	if len(result.Items) != 0 || provider.calls != 0 {
 		t.Fatalf("punctuation result = %#v, calls = %d", result, provider.calls)
 	}
+	if !result.LowConfidence {
+		t.Fatal("empty punctuation result must be low confidence")
+	}
 	if hasWarning(result.Warnings, "SEMANTIC_UNAVAILABLE") {
 		t.Fatalf("punctuation emitted semantic unavailable: %#v", result.Warnings)
+	}
+}
+
+func TestSearchTextModeAppliesQualityAndMarksLowConfidence(t *testing.T) {
+	irrelevant := store.Candidate{
+		Item: domain.SearchItem{
+			ChunkID:     "chunk-noise",
+			ConnectorID: "documents",
+			ExternalID:  "noise",
+			Title:       "团建通知",
+			Content:     "周五下午团建活动安排",
+		},
+	}
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		text:     []store.Candidate{irrelevant},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "供应链管理",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 0 {
+		t.Fatalf("off-topic candidate survived quality filtering: %#v", result.Items)
+	}
+	if !result.LowConfidence {
+		t.Fatal("filtered empty result must be low confidence")
+	}
+}
+
+func TestSearchHybridDropsPureVectorNoise(t *testing.T) {
+	noise := candidate("noise", "chunk-noise", 0)
+	noise.Item.Content = "供应链管理"
+	noise.VectorSimilarity = 0.30
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		vector:   []store.Candidate{noise},
+	}
+	provider := &embeddingProviderStub{vector: []float32{0.1, 0.2}}
+	searcher := NewSearcher(SearcherConfig{
+		Store:      fake,
+		Provider:   provider,
+		Profile:    embedding.Profile{ID: "profile-1", Dimensions: 2},
+		Configured: true,
+	})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "供应链管理",
+		Mode:  "hybrid",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if result.RetrievalMode != "hybrid" {
+		t.Fatalf("retrievalMode = %q", result.RetrievalMode)
+	}
+	if len(result.Items) != 0 || !result.LowConfidence {
+		t.Fatalf("pure vector noise result = %#v", result)
+	}
+}
+
+func TestSearchUsesInjectedQualityPolicy(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		text: []store.Candidate{
+			candidate("same", "chunk-1", 0),
+			candidate("same", "chunk-2", 1),
+		},
+	}
+	policy := DefaultQualityPolicy()
+	policy.MaxChunksPerSource = 1
+	searcher := NewSearcher(SearcherConfig{
+		Store:   fake,
+		Quality: &policy,
+	})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("injected per-source limit produced %d items", len(result.Items))
+	}
+}
+
+func TestSearchShortQueryUsesControlledAndAsPrimary(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		text:     []store.Candidate{candidate("a", "chunk-a", 0)},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	if _, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署问题",
+		Mode:  "text",
+	}); err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(fake.textInputs) == 0 {
+		t.Fatal("text search was not called")
+	}
+	want := "'部署' & '署问' & '问题'"
+	if got := fake.textInputs[0].TSQuery; got != want {
+		t.Fatalf("primary query = %q, want %q", got, want)
+	}
+}
+
+func TestSearchLongQuerySelectsAnchorPrioritizedAndTerms(t *testing.T) {
+	query := "请帮我整理一下供应链管理库存周转预测算法的历史方案和目前进展以及后续优化计划 Muse 架构评审"
+	tokens := retrieval.NormalizeTokens(query)
+	if len(tokens) <= 15 {
+		t.Fatalf("test query has only %d tokens: %#v", len(tokens), tokens)
+	}
+	fake := &searchStoreStub{coverage: domain.Coverage{State: "complete"}}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	if _, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: query,
+		Mode:  "text",
+	}); err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	selected := retrieval.SelectAndTokens(tokens, 2)
+	want := retrieval.BuildAndTSQuery(selected)
+	if len(selected) != 2 || selected[0] != "muse" {
+		t.Fatalf("selected tokens = %#v", selected)
+	}
+	if got := fake.textInputs[0].TSQuery; got != want || strings.Contains(got, " | ") {
+		t.Fatalf("primary query = %q, want %q", got, want)
+	}
+}
+
+func TestSearchFallsBackToAnchorThenAdjacentPairsAndDeduplicates(t *testing.T) {
+	muse := candidate("muse", "chunk-muse", 0)
+	muse.Item.Title = "Muse 会议议程"
+	muse.Item.Content = "Muse 主动智能架构评审"
+	generic := candidate("generic", "chunk-generic", 0)
+	generic.Item.Title = "低代码平台"
+	generic.Item.Content = "低代码平台的主动智能架构设计"
+
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		textResponses: [][]store.Candidate{
+			{},
+			{muse},
+			{muse, generic},
+		},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "Muse 主动智能 架构",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(fake.textInputs) != 3 {
+		t.Fatalf("text calls = %#v", fake.textInputs)
+	}
+	if got := fake.textInputs[1].TSQuery; got != "'muse'" || fake.textInputs[1].Limit != 500 {
+		t.Fatalf("anchor fallback = %#v", fake.textInputs[1])
+	}
+	weighted := retrieval.NewQueryTerms(retrieval.NormalizeTokens("Muse 主动智能 架构")).WeightedTokens()
+	if got := fake.textInputs[2].TSQuery; got != retrieval.BuildAdjacentAndOrTSQuery(weighted, 3) ||
+		fake.textInputs[2].Limit != 500 {
+		t.Fatalf("adjacent fallback = %#v", fake.textInputs[2])
+	}
+	if len(result.Items) != 1 || result.Items[0].ChunkID != "chunk-muse" {
+		t.Fatalf("fallback result = %#v", result.Items)
+	}
+}
+
+func TestSearchAdjacentFallbackWithoutAnchorsOrdersByCoverage(t *testing.T) {
+	lower := candidate("lower", "chunk-lower", 0)
+	lower.Item.Title = ""
+	lower.Item.Content = "供应链"
+	higher := candidate("higher", "chunk-higher", 0)
+	higher.Item.Title = ""
+	higher.Item.Content = "供应链管"
+
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		textResponses: [][]store.Candidate{
+			{},
+			{lower, higher},
+		},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	result, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "供应链管理",
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(fake.textInputs) != 2 {
+		t.Fatalf("text calls = %#v", fake.textInputs)
+	}
+	if got := fake.textInputs[1].TSQuery; got == "" || fake.textInputs[1].Limit != 500 {
+		t.Fatalf("fallback input = %#v", fake.textInputs[1])
+	}
+	if len(result.Items) != 2 || result.Items[0].ChunkID != "chunk-higher" {
+		t.Fatalf("coverage order = %#v", result.Items)
+	}
+}
+
+func TestSearchSkipsDuplicateSingleTokenFallbackQuery(t *testing.T) {
+	fake := &searchStoreStub{
+		coverage: domain.Coverage{State: "complete"},
+		text: []store.Candidate{
+			candidate("a", "chunk-a", 0),
+		},
+	}
+	searcher := NewSearcher(SearcherConfig{Store: fake})
+
+	if _, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署",
+		Mode:  "text",
+	}); err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(fake.textInputs) != 1 {
+		t.Fatalf("duplicate fallback query was not skipped: %#v", fake.textInputs)
+	}
+}
+
+func TestSearchHybridRunsTextAndVectorRecallConcurrently(t *testing.T) {
+	var (
+		textStarted   = make(chan struct{})
+		textRelease   = make(chan struct{})
+		embedStarted  = make(chan struct{})
+		embedRelease  = make(chan struct{})
+		vectorStarted = make(chan struct{})
+		vectorRelease = make(chan struct{})
+		textOnce      sync.Once
+		embedOnce     sync.Once
+		vectorOnce    sync.Once
+	)
+	releaseText := func() {
+		textOnce.Do(func() { close(textRelease) })
+	}
+	releaseEmbed := func() {
+		embedOnce.Do(func() { close(embedRelease) })
+	}
+	releaseVector := func() {
+		vectorOnce.Do(func() { close(vectorRelease) })
+	}
+	defer releaseText()
+	defer releaseEmbed()
+	defer releaseVector()
+
+	textCalls := 0
+	vectorHit := candidate("vector", "chunk-vector", 0)
+	vectorHit.Item.Content = "部署问题 部署"
+	vectorHit.VectorSimilarity = 0.8
+	store := &recallConcurrencyStore{
+		coverage: domain.Coverage{State: "complete"},
+		textFunc: func(ctx context.Context, _ store.TextSearchInput) ([]store.Candidate, error) {
+			textCalls++
+			if textCalls == 1 {
+				close(textStarted)
+				select {
+				case <-textRelease:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return []store.Candidate{candidate("text", "chunk-text", 0)}, nil
+		},
+		vectorFunc: func(ctx context.Context, _ store.VectorSearchInput) ([]store.Candidate, error) {
+			close(vectorStarted)
+			select {
+			case <-vectorRelease:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return []store.Candidate{vectorHit}, nil
+		},
+	}
+	provider := &controlledEmbeddingProvider{
+		embed: func(ctx context.Context, _ []string) ([][]float32, error) {
+			close(embedStarted)
+			select {
+			case <-embedRelease:
+				return [][]float32{{0.1, 0.2}}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+	}
+	searcher := NewSearcher(SearcherConfig{
+		Store:      store,
+		Provider:   provider,
+		Profile:    embedding.Profile{ID: "profile-1", Dimensions: 2},
+		Configured: true,
+	})
+
+	type result struct {
+		value domain.SearchResult
+		err   error
+	}
+	resultCh := make(chan result, 1)
+	go func() {
+		value, err := searcher.Search(context.Background(), domain.SearchRequest{
+			Query: "部署问题",
+			Mode:  "hybrid",
+		})
+		resultCh <- result{value: value, err: err}
+	}()
+
+	waitSignal(t, textStarted, "text recall")
+	waitSignal(t, embedStarted, "query embedding")
+	releaseEmbed()
+	waitSignal(t, vectorStarted, "vector recall while text is still running")
+	releaseVector()
+	releaseText()
+
+	var completed result
+	select {
+	case completed = <-resultCh:
+	case <-time.After(time.Second):
+		t.Fatal("hybrid search did not complete")
+	}
+	if completed.err != nil {
+		t.Fatalf("Search: %v", completed.err)
+	}
+	if completed.value.RetrievalMode != "hybrid" || len(completed.value.Items) != 2 {
+		t.Fatalf("hybrid result = %#v", completed.value)
+	}
+}
+
+func TestSearchHybridTextFailureCancelsVectorTask(t *testing.T) {
+	textErr := errors.New("text database unavailable")
+	textStarted := make(chan struct{})
+	embedStarted := make(chan struct{})
+	embedCanceled := make(chan struct{})
+	vectorCalled := make(chan struct{})
+	releaseTextFailure := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseTextErr := func() {
+		releaseOnce.Do(func() { close(releaseTextFailure) })
+	}
+	defer releaseTextErr()
+
+	store := &recallConcurrencyStore{
+		coverage: domain.Coverage{State: "complete"},
+		textFunc: func(ctx context.Context, _ store.TextSearchInput) ([]store.Candidate, error) {
+			close(textStarted)
+			select {
+			case <-releaseTextFailure:
+				return nil, textErr
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+		vectorFunc: func(context.Context, store.VectorSearchInput) ([]store.Candidate, error) {
+			close(vectorCalled)
+			return nil, nil
+		},
+	}
+	provider := &controlledEmbeddingProvider{
+		embed: func(ctx context.Context, _ []string) ([][]float32, error) {
+			close(embedStarted)
+			<-ctx.Done()
+			close(embedCanceled)
+			return nil, ctx.Err()
+		},
+	}
+	searcher := NewSearcher(SearcherConfig{
+		Store:      store,
+		Provider:   provider,
+		Profile:    embedding.Profile{ID: "profile-1", Dimensions: 2},
+		Configured: true,
+	})
+
+	type result struct {
+		value domain.SearchResult
+		err   error
+	}
+	resultCh := make(chan result, 1)
+	go func() {
+		value, err := searcher.Search(context.Background(), domain.SearchRequest{
+			Query: "部署",
+			Mode:  "hybrid",
+		})
+		resultCh <- result{value: value, err: err}
+	}()
+	waitSignal(t, textStarted, "text recall")
+	waitSignal(t, embedStarted, "query embedding")
+	releaseTextErr()
+	waitSignal(t, embedCanceled, "vector task cancellation")
+
+	select {
+	case completed := <-resultCh:
+		if !errors.Is(completed.err, textErr) {
+			t.Fatalf("error = %v, want %v", completed.err, textErr)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("search did not return text error")
+	}
+	select {
+	case <-vectorCalled:
+		t.Fatal("vector search ran after text failure")
+	default:
+	}
+}
+
+func TestSearchHybridVectorDatabaseFailureReturnsError(t *testing.T) {
+	vectorErr := errors.New("vector database unavailable")
+	fake := &searchStoreStub{
+		coverage:  domain.Coverage{State: "complete"},
+		text:      []store.Candidate{candidate("text", "chunk-text", 0)},
+		vectorErr: vectorErr,
+	}
+	provider := &embeddingProviderStub{vector: []float32{0.1, 0.2}}
+	searcher := NewSearcher(SearcherConfig{
+		Store:      fake,
+		Provider:   provider,
+		Profile:    embedding.Profile{ID: "profile-1", Dimensions: 2},
+		Configured: true,
+	})
+
+	_, err := searcher.Search(context.Background(), domain.SearchRequest{
+		Query: "部署",
+		Mode:  "hybrid",
+	})
+	if !errors.Is(err, vectorErr) {
+		t.Fatalf("error = %v, want %v", err, vectorErr)
+	}
+}
+
+func waitSignal(t *testing.T, signal <-chan struct{}, label string) {
+	t.Helper()
+	select {
+	case <-signal:
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for %s", label)
 	}
 }
 

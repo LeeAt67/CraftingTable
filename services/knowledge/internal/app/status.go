@@ -24,6 +24,7 @@ type ControlStore interface {
 	Rebuild(context.Context, store.RebuildSelection) (int, error)
 	GetConnector(context.Context, string) (store.ConnectorRecord, error)
 	ListConnectors(context.Context) ([]store.ConnectorRecord, error)
+	ListIndexedSources(context.Context, store.SourceListQuery) ([]domain.IndexedSource, int, error)
 }
 
 type ServiceConfig struct {
@@ -101,6 +102,44 @@ func (s *Service) Connectors(
 		result = append(result, record.ConnectorSummary)
 	}
 	return result, nil
+}
+
+const (
+	defaultSourceListLimit = 20
+	maxSourceListLimit     = 50
+)
+
+func normalizeSourceListLimit(limit int) int {
+	if limit <= 0 {
+		return defaultSourceListLimit
+	}
+	if limit > maxSourceListLimit {
+		return maxSourceListLimit
+	}
+	return limit
+}
+
+func (s *Service) ListSources(
+	ctx context.Context,
+	limit int,
+) (domain.SourceListResult, error) {
+	normalized := normalizeSourceListLimit(limit)
+	items, total, err := s.store.ListIndexedSources(
+		ctx,
+		store.SourceListQuery{Limit: normalized},
+	)
+	if err != nil {
+		return domain.SourceListResult{}, err
+	}
+	if items == nil {
+		items = []domain.IndexedSource{}
+	}
+	return domain.SourceListResult{
+		Items:     items,
+		Total:     total,
+		Limit:     normalized,
+		Truncated: total > len(items),
+	}, nil
 }
 
 func (s *Service) Retry(

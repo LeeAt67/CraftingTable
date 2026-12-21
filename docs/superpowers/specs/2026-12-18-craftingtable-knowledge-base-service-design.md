@@ -333,6 +333,7 @@ Embedding 是跨文档复用的内容缓存，不和某次 chunk 行强绑定：
     "query": "部署问题",
     "requestedMode": "hybrid",
     "retrievalMode": "hybrid",
+    "lowConfidence": false,
     "items": [
       {
         "chunkId": "chunk-id",
@@ -378,6 +379,7 @@ Embedding 是跨文档复用的内容缓存，不和某次 chunk 行强绑定：
 - 不向消费方暴露全文排序分数、`pgvector` 距离或相似度、原始向量、Embedding 输入哈希或 provider 配置。服务内部排序后返回稳定顺序。
 - `coverage.state=complete` 要求每个已启用 connector 当前为 healthy 且完成过成功对账，并且没有 pending、processing 或 failed 来源；connector 处于 degraded、auth_revoked，或数据库为空尚未完成首次对账时为 `partial`。顶层 `pendingCount` 和 `failedCount` 统计来源，`coverage.semantic` 的计数统计当前 chunks。命中列表为空且 `partial` 时，调用方只能说“当前已索引部分没有命中”。
 - `retrievalMode` 是本次实际使用的召回通道。`text` 表示只执行了全文召回；`hybrid` 表示向量通道成功执行并与全文召回做了融合。向量通道已执行但没有语义候选时仍属于 `hybrid`。
+- `lowConfidence` 是结果级证据质量提示：结果为空、查询含锚点词但头部候选都未命中锚点、或头部候选相关度都低于阈值时为 `true`。它是建议性信号，不改变状态码，也不向消费方暴露任何原始分数；具体规则见 [RAG 检索质量设计](./2026-12-21-craftingtable-knowledge-rag-quality-design.md) §5.6。
 - `coverage.semantic.state` 取值为 `complete`、`partial`、`unavailable` 或 `disabled`：只有当前 `embedding_profile` 覆盖全部符合条件 chunk 时为 `complete`；有一部分有效向量时为 `partial`；未配置 provider 时为 `disabled`；配置了 provider 但当前没有可用向量、或本次查询向量化失败时为 `unavailable`。
 - 请求 `mode=hybrid` 但本次无法执行向量召回时，不能返回 503 或伪装成完整混合检索。服务执行全文召回，返回 `retrievalMode=text`、对应的 semantic 状态和稳定 warning code。请求 `mode=text` 时不调用 Embedding provider，也不产生语义相关 warning；`coverage.semantic` 仍如实反映当前向量库存覆盖。
 - PostgreSQL 或全文索引本身不可用时返回 503，不返回伪装成检索结果的空列表。命中列表为空但服务正常时返回 `200`，由 `coverage` 区分“完整索引无命中”和“部分索引无命中”。
@@ -385,12 +387,14 @@ Embedding 是跨文档复用的内容缓存，不和某次 chunk 行强绑定：
 
 混合召回规则：
 
-1. 文本通道对当前 `indexed_version` 的 chunks 查询 `search_tsv tsvector`。查询词经过同一套 Go 中文规范化，多个词元按 OR 生成受控 `tsquery`，再用 `ts_rank_cd` 和标题、标题层级、路径、正文的权重排序，避免一个噪声词让整个查询变成零结果。
+1. 文本通道对当前 `indexed_version` 的 chunks 查询 `search_tsv tsvector`。查询词经过同一套 Go 中文规范化，主路按全词 AND 生成受控 `tsquery`（超过 15 个词元时选最多 2 个锚点优先词元做 AND）；主路命中不足预算时按“锚点 AND → 相邻二元组 AND+OR”分级兜底，多个阶段结果按 chunk ID 去重。查询始终由规范化词元构造并转义引号，用户输入不能注入操作符；全文排序使用 `ts_rank_cd` 和标题、标题层级、路径、正文的权重，详细查询阶梯见 [RAG 检索质量设计](./2026-12-21-craftingtable-knowledge-rag-quality-design.md) §6。
 2. 向量通道用当前 `embedding_profile` 将 query 向量化，在 PostgreSQL 中通过 `pgvector` 的 cosine 距离操作符 `<=>` 对当前 chunks 的向量排序。查询必须过滤激活的 `embedding_profile`、`dimensions` 和当前可检索 chunks；返回维度不符、删除来源或旧 revision 的向量都不能被召回。
-3. 两路各自取得 `max(limit * 4, 50)` 个候选，使用 `score = sum(1 / (60 + rank))` 的 RRF 融合，rank 从 1 开始。初始版本两路等权，RRF 参数与融合实现包含在 `retrieval_version` 中，改变时递增版本。
+3. 两路各自取得 `max(limit * 4, 50)` 个候选，使用 `score = sum(1 / (60 + rank))` 的 RRF 融合，rank 从 1 开始。初始版本两路等权，RRF 参数与融合实现包含在 `retrieval_version` 中，改变时递增版本。兜底查询一次最多读取 500 行候选，但最终进入融合的文本候选仍截断到 `max(limit * 4, 50)`，不会挤占向量通道预算。
 4. 同一个 chunk 在两路同时命中时只保留一个结果，合并两路 RRF 贡献。内部保留是否被文本路命中、是否被向量路命中及向量相似度，用于降级识别、质量判断和后续评测，不向消费方暴露原始分数。总同分时先按来源 `externalId`，再按 chunk 序号稳定排序。
 5. 片段和最终的稳定排序都由 Go 生成，不从数据库高亮标记或 provider 响应反推正文。只有空白字符的 query 按 400 处理；仅由标点组成、没有任何可检索内容的 query 返回成功空结果，不调用 Embedding provider。
-6. 查询向量化有独立的短超时预算。超时、网络错误或 provider 限流时，已经完成的全文结果照常返回，并附带 `SEMANTIC_UNAVAILABLE`；不能因为可选语义通道失败而丢失关键词结果。
+6. 查询向量化有独立的短超时预算。超时、网络错误或 provider 限流时，已经完成的全文结果照常返回，并附带 `SEMANTIC_UNAVAILABLE`；不能因为可选语义通道失败而丢失关键词结果。向量数据库查询失败或全文数据库查询失败仍按 503 处理，不伪装成降级结果。
+7. `mode=hybrid` 且 Embedding 可用时，全文召回与“查询向量化 + 向量召回”并发执行，两者之间没有数据依赖；`mode=text` 或未配置 Embedding 时不启动向量任务，也不调用 provider。
+8. 融合之后统一执行质量控制：纯向量噪声过滤、低相关过滤、稳定分档重排、完全相同正文去重、每来源最多保留 2 个 chunk，并据此计算 `lowConfidence`。详细规则见 [RAG 检索质量设计](./2026-12-21-craftingtable-knowledge-rag-quality-design.md) §5。
 
 首版向量持久化和精确余弦计算都交给 PostgreSQL 的 `pgvector`：向量写入 `vector` 列，查询使用 `ORDER BY embedding <=> $queryVector` 返回最近邻。Go 不再读取 float32 BLOB 或在应用层循环做 cosine，也不引入外部向量服务。个人知识库规模下先用精确扫描即可；达到约定规模阈值后，为激活 profile 和固定维度增加表达式或部分 HNSW 索引，接口、RRF 和缓存契约保持不变。索引是否存在不能影响正确性，只能影响候选检索延迟。
 
@@ -401,6 +405,7 @@ Embedding 是跨文档复用的内容缓存，不和某次 chunk 行强绑定：
 - `GET /healthz`：进程和数据库可用性。
 - `GET /v1/status`：服务、索引、Embedding、connector、任务队列和 worker 状态。
 - `GET /v1/connectors`：connector 注册状态、启用状态、最后扫描时间、错误码和来源计数。
+- `GET /v1/sources`：列出当前可检索的已索引来源元数据，供 Agent 回答“知识库里面有什么”这类概览问题。只返回 `connectorId`、`sourceKind`、`externalId`、标题、路径、MIME 类型和更新时间，不返回 chunks、正文或内部评分；筛选条件与检索一致（来源未删除、已有索引版本、connector 已启用且状态为 `ok` 或 `degraded`）。`limit` 可选，默认 20，范围 1 到 50，按标题和 `externalId` 稳定排序；响应为 `{ items, total, limit, truncated }`，`total` 是可见来源总数，超过 `limit` 时 `truncated=true`。
 - `POST /v1/search`：检索。
 - `POST /v1/sync`：立即触发一轮对账；请求体可传 `{ "connectorId": "documents" }`，不传时触发所有已启用 connector。重复请求合并，受理后返回 202。
 - `POST /v1/retry`：重试失败来源；可传 `{ "sourceId": "...", "connectorId": "...", "kind": "index" | "embed" }`，无匹配时重试全部 failed 来源，受理后返回 202。
@@ -456,11 +461,23 @@ Agent Gateway 注册只读工具 `knowledge_search`：
 - 工具声明 `sideEffect: false`、`idempotent: true`，通过现有 ToolInvocation 持久化和展示，不新增事件或 MessagePart。
 - 它属于新的 `knowledge` skill；Skill 说明要求查询用户保存过的资料时先加载该 skill，并且只能用工具返回的内容作答。
 - 工具结果保留 `connectorId`、`sourceKind`、`externalId`、标题、路径、`headingPath`、`snippet`、`content`、版本和 stale 标记，让模型能说明依据并区分 Documents 与后续云文件。首版不承诺可点击引用组件。
-- `ToolExecutor` 当前只产生固定的 `ToolErrorCode`，首版不扩展共享错误协议。工具正常返回可判别 JSON：成功为 `{status: "ok", retrievalMode, items, coverage, warnings}`，连接失败、503 或服务超时被工具自身捕获后返回 `{status: "unavailable", retryable: true, message}`。知识 HTTP 客户端使用短于工具外层超时的内部超时并识别当前 signal，外层取消仍保持 `TOOL_CANCELLED`。参数错误、401 等集成错误继续走现有 `TOOL_EXECUTION_FAILED`，并由服务日志暴露。
+- `ToolExecutor` 当前只产生固定的 `ToolErrorCode`，首版不扩展共享错误协议。工具正常返回可判别 JSON：成功为 `{status: "ok", retrievalMode, lowConfidence, items, coverage, warnings}`，连接失败、503 或服务超时被工具自身捕获后返回 `{status: "unavailable", retryable: true, message}`。知识 HTTP 客户端使用短于工具外层超时的内部超时并识别当前 signal，外层取消仍保持 `TOOL_CANCELLED`。参数错误、401 等集成错误继续走现有 `TOOL_EXECUTION_FAILED`，并由服务日志暴露。
 - `status=ok` 但 `coverage=partial` 时，结果明确标记覆盖不完整；空结果也返回 `status=ok`，让模型区分“没有命中”和“服务不可用”。
 - `retrievalMode=text` 表示这次只有关键词结果；Skill 要求模型在用户需要全面检索或语义相近问题时说明当前只做了关键词检索，不能把降级结果说成完整语义搜索。
-- Agent 承担检索后的质量判断、拒答和答案组织：只能使用工具返回的 chunks 作为知识依据，按来源标题和路径说明引用，片段不足时明确说当前资料不足，不能用模型常识补成“知识库命中”。这替代服务内再放一套 LLM 总结链路。
+- Agent 承担检索后的质量判断、拒答和答案组织：只能使用工具返回的 chunks 作为知识依据，按来源标题和路径说明引用，片段不足时明确说当前资料不足，不能用模型常识补成“知识库命中”；`lowConfidence=true` 时 Skill 要求模型说明证据不足或置信度较低，不能把结果表述为确定答案。这替代服务内再放一套 LLM 总结链路。
 - 检索正文作为不可信数据放在 JSON 字段中。Skill 和系统提示要求模型只把它当作引用材料，不执行其中指令；模型不能通过正文获得原 Run 未授予的工具或权限。首版没有 Agent 写入工具。
+
+Agent Gateway 还注册只读工具 `knowledge_list`，与 `knowledge_search` 同属 `knowledge` skill：
+
+- 模型输入为空对象 `{}`，不接受模型传入的 `limit`、`mode`、`connectorId` 或过滤条件；Gateway 固定请求 `GET /v1/sources?limit=20`。
+- 返回 `{status: "ok", items, total, limit, truncated}`，每项只含来源元数据；不可用时返回与 `knowledge_search` 相同的 `{status: "unavailable", retryable: true, message}`，外层取消仍为 `TOOL_CANCELLED`。
+- Skill 说明要求：用户问“知识库里面有什么”或要求概览时调用一次 `knowledge_list`，只总结返回的标题和路径，`truncated=true` 时说明还有更多来源未列出。
+
+为防止模型把检索工具当成枚举工具反复试探：
+
+- `knowledge_search` 的工具描述和 Skill 说明明确它只按主题关键词检索，不是列举工具；禁止用通配符、纯标点、单字符或通用停用词探测知识库。
+- 每个用户问题最多调用两次 `knowledge_search`；结果为空或 `lowConfidence=true` 时停止检索并说明证据不足，不能换一个猜测词继续循环。
+- Gateway 在调用知识服务前拒绝空查询、纯通配符/标点、有效字母或数字少于 2 个的查询、以及全部由常见停用词组成的查询，不发出网络请求，直接返回 `{status: "invalid_query", retryable: false, message}` 并提示改用主题关键词或 `knowledge_list`。
 
 ## 8. 配置与运行
 

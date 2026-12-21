@@ -59,6 +59,7 @@ export type KnowledgeSearchResult = {
   items: KnowledgeSearchItem[];
   coverage: KnowledgeCoverage;
   warnings: KnowledgeWarning[];
+  lowConfidence: boolean;
 };
 
 export type KnowledgeConnectorSummary = {

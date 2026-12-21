@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/leeat/craftingtable/services/knowledge/internal/app"
@@ -27,6 +28,7 @@ type ControlService interface {
 	RequestSync(context.Context, string) (int, error)
 	Retry(context.Context, domain.RetryRequest) (int, error)
 	Rebuild(context.Context, domain.RebuildRequest) (int, error)
+	ListSources(context.Context, int) (domain.SourceListResult, error)
 }
 
 type HealthChecker interface {
@@ -67,6 +69,7 @@ func (c *Controller) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /healthz", c.healthz)
 	mux.HandleFunc("GET /v1/status", c.authorize(c.status))
 	mux.HandleFunc("GET /v1/connectors", c.authorize(c.connectors))
+	mux.HandleFunc("GET /v1/sources", c.authorize(c.sources))
 	mux.HandleFunc("POST /v1/search", c.authorize(c.searchKnowledge))
 	mux.HandleFunc("POST /v1/sync", c.authorize(c.sync))
 	mux.HandleFunc("POST /v1/retry", c.authorize(c.retry))
@@ -122,6 +125,24 @@ func (c *Controller) connectors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ok(w, http.StatusOK, map[string]any{"connectors": connectors})
+}
+
+func (c *Controller) sources(w http.ResponseWriter, r *http.Request) {
+	limit := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 50 {
+			writeValidation(w, "INVALID_LIMIT", "来源数量超出范围")
+			return
+		}
+		limit = parsed
+	}
+	result, err := c.control.ListSources(r.Context(), limit)
+	if err != nil {
+		c.controlError(w, r, err, "list sources")
+		return
+	}
+	ok(w, http.StatusOK, result)
 }
 
 func (c *Controller) searchKnowledge(w http.ResponseWriter, r *http.Request) {

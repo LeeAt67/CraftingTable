@@ -17,6 +17,13 @@ const candidateColumns = `
   (source.desired_version <> source.indexed_version
     OR connector.status = 'degraded') AS stale`
 
+func normalizeTextSearchLimit(limit int) int {
+	if limit <= 0 || limit > 500 {
+		return 50
+	}
+	return limit
+}
+
 func (s *Postgres) TextSearch(
 	ctx context.Context,
 	input TextSearchInput,
@@ -24,9 +31,7 @@ func (s *Postgres) TextSearch(
 	if input.TSQuery == "" {
 		return []Candidate{}, nil
 	}
-	if input.Limit <= 0 || input.Limit > 200 {
-		input.Limit = 50
-	}
+	input.Limit = normalizeTextSearchLimit(input.Limit)
 	rows, err := s.pool.Query(
 		ctx,
 		`SELECT `+candidateColumns+`,

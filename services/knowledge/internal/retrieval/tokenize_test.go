@@ -5,6 +5,14 @@ import (
 	"testing"
 )
 
+func TestNormalizeTextUsesNFKCAndCaseFolding(t *testing.T) {
+	got := NormalizeText("ＡＢＣ　Muse")
+	want := "abc muse"
+	if got != want {
+		t.Fatalf("NormalizeText() = %q, want %q", got, want)
+	}
+}
+
 func TestNormalizeTokensChineseBigrams(t *testing.T) {
 	got := NormalizeTokens("ＡＢＣ　数据库 部署！")
 	want := []string{"abc", "数据", "据库", "部署"}
@@ -55,5 +63,76 @@ func TestBuildTSQueryProducesOnlyControlledLexemes(t *testing.T) {
 	}
 	if got := BuildTSQuery(nil); got != "" {
 		t.Fatalf("empty BuildTSQuery() = %q, want empty", got)
+	}
+}
+
+func TestBuildAndTSQueryEscapesControlledLexemes(t *testing.T) {
+	got := BuildAndTSQuery([]string{"foo", "o'neil"})
+	want := "'foo' & 'o''neil'"
+	if got != want {
+		t.Fatalf("BuildAndTSQuery() = %q, want %q", got, want)
+	}
+	if got := BuildAndTSQuery(nil); got != "" {
+		t.Fatalf("empty BuildAndTSQuery() = %q, want empty", got)
+	}
+}
+
+func TestBuildAdjacentAndOrTSQueryUsesEvenlySelectedPairs(t *testing.T) {
+	got := BuildAdjacentAndOrTSQuery([]string{"a", "b", "c", "d", "e"}, 3)
+	want := "'a' & 'b' | 'c' & 'd' | 'd' & 'e'"
+	if got != want {
+		t.Fatalf("BuildAdjacentAndOrTSQuery() = %q, want %q", got, want)
+	}
+	if got := BuildAdjacentAndOrTSQuery([]string{"o'neil"}, 3); got != "'o''neil'" {
+		t.Fatalf("single-token fallback = %q", got)
+	}
+	if got := BuildAdjacentAndOrTSQuery(nil, 3); got != "" {
+		t.Fatalf("empty fallback = %q", got)
+	}
+}
+
+func TestTokenSelectionPrefersAnchorsAndSpreadsContent(t *testing.T) {
+	if got, want := SelectSparseTokens([]string{"aa", "bb", "cc", "dd", "ee"}, 3), []string{"aa", "cc", "ee"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("SelectSparseTokens() = %#v, want %#v", got, want)
+	}
+	if got, want := SelectAndTokens([]string{"the", "and", "alpha", "beta"}, 2), []string{"alpha", "beta"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("anchors-first selection = %#v, want %#v", got, want)
+	}
+	if got, want := SelectAndTokens([]string{"the", "and", "for", "alpha"}, 2), []string{"alpha", "the"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("mixed selection = %#v, want %#v", got, want)
+	}
+}
+
+func TestTokenWeightAndQueryTermsIdentifyAnchorsAndStopBigrams(t *testing.T) {
+	weights := map[string]float64{
+		"muse":  3,
+		"ai":    1,
+		"供应":    1,
+		"的了":    0,
+		"的":     0,
+		"1234":  1,
+		"12345": 3,
+		"v2":    3,
+	}
+	for token, want := range weights {
+		if got := TokenWeight(token); got != want {
+			t.Fatalf("TokenWeight(%q) = %v, want %v", token, got, want)
+		}
+	}
+
+	terms := NewQueryTerms(NormalizeTokens("Muse AI 供应链管理 的了 1234 12345 v2"))
+	if want := []string{"muse", "12345", "v2"}; !reflect.DeepEqual(terms.Anchors(), want) {
+		t.Fatalf("anchors = %#v, want %#v", terms.Anchors(), want)
+	}
+	if !terms.HasAnchors() {
+		t.Fatal("HasAnchors() = false")
+	}
+	if got, want := terms.TotalWeight(), 15.0; got != want {
+		t.Fatalf("TotalWeight() = %v, want %v", got, want)
+	}
+	for _, token := range terms.WeightedTokens() {
+		if token == "的了" || token == "的" {
+			t.Fatalf("non-discriminating token leaked into weighted tokens: %#v", terms.WeightedTokens())
+		}
 	}
 }

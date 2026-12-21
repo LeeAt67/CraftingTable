@@ -73,3 +73,33 @@ func TestEnsurePgvectorFailsWhenExtensionMissing(t *testing.T) {
 		t.Fatalf("present extension error = %v", err)
 	}
 }
+
+func TestNormalizeTextSearchLimitAllowsFallbackCap(t *testing.T) {
+	if got := normalizeTextSearchLimit(500); got != 500 {
+		t.Fatalf("limit 500 normalized to %d", got)
+	}
+	if got := normalizeTextSearchLimit(501); got != 50 {
+		t.Fatalf("oversized limit normalized to %d", got)
+	}
+	if got := normalizeTextSearchLimit(0); got != 50 {
+		t.Fatalf("missing limit normalized to %d", got)
+	}
+}
+
+func TestNormalizeSourceListLimitBounds(t *testing.T) {
+	cases := []struct {
+		limit int
+		want  int
+	}{
+		{limit: 0, want: 20},
+		{limit: -1, want: 20},
+		{limit: 1, want: 1},
+		{limit: 50, want: 50},
+		{limit: 51, want: 50},
+	}
+	for _, testCase := range cases {
+		if got := normalizeSourceListLimit(testCase.limit); got != testCase.want {
+			t.Fatalf("normalizeSourceListLimit(%d) = %d, want %d", testCase.limit, got, testCase.want)
+		}
+	}
+}

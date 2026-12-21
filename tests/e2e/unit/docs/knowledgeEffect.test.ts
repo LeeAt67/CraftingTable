@@ -56,6 +56,7 @@ function knowledgeResult(
       },
     },
     warnings: [],
+    lowConfidence: true,
     ...overrides,
   };
 }

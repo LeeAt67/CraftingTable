@@ -168,6 +168,7 @@
 | AG-15 | 增加阻塞式 `ask_question` 工具，支持单选、多选、文本、自定义答案、跳过、刷新恢复与停止 | P1 | 已实现 | [Ask Question 设计](./superpowers/specs/2026-12-10-craftingtable-agent-ask-question-design.md)、[实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) |
 | AG-16 | 保留自研 Agent Core 与 `ModelPort`，参考 Vercel AI SDK 源码改造显式停止条件、步骤级动态工具暴露、Skill catalog、标准 `loadSkill` 与确定性工具输入修复 | P0 | 已实现 | [源码对齐与工具调用硬化设计 §4-§10](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md#4-目标机制)、[实施计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) |
 | AG-17 | 设计 Agent 长期记忆架构：以原始事件和事实为事实源，支持画像、行为、偏好与经验的分层蒸馏、图谱索引、可追溯检索、纠正和失效 | P1 | 提案 | 待补；先补记忆分类、事件与事实模型、图谱索引、混合检索、写入治理、隐私与遗忘机制设计 |
+| AG-18 | 将同一助手消息中的 Reasoning 与普通工具调用收束为统一的回合活动摘要，工具组使用确定性动作摘要并保留二级工具明细，`ask_question` 保持独立交互卡 | P2 | 已实现 | [工具调用收束设计](./superpowers/specs/2026-12-21-craftingtable-agent-tool-call-grouping-design.md)、[实施计划](./superpowers/plans/2026-12-21-craftingtable-agent-tool-call-grouping.md) |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -216,6 +217,9 @@
 | K-02 | Agent 知识操作的作用域锚定与审批分层 | P0 | 提案 | [调研 §3.1、§6.1](./research/2026-11-06-knowledge-base-research.md)；参考项目 ADR-0012 记录了「选中一句 → 删掉整篇」的真实事故，五条铁律可作为 AG-03 的硬约束 |
 | K-03 | 文档失效内部链接检测 | P2 | 提案 | [调研 §6.5](./research/2026-11-06-knowledge-base-research.md)；扫描 `doc_nodes.content` 的内部链接，比对目标存在性，成本约一人天 |
 | K-04 | 构建个人知识库：支持资料采集、结构化整理、检索，并可作为 Agent 上下文使用 | P1 | 已实现 | [独立知识库服务设计](./superpowers/specs/2026-12-18-craftingtable-knowledge-base-service-design.md)；[旧调研 §7](./research/2026-11-06-knowledge-base-research.md) 记录了此前暂缓结论，已被本条新需求取代 |
+| K-05 | 知识检索增加质量控制、结果限流去重和低置信判定 | P1 | 已实现 | [RAG 检索质量设计 §5](./superpowers/specs/2026-12-21-craftingtable-knowledge-rag-quality-design.md) |
+| K-06 | 全文检索改为受控 AND 主路与分级兜底召回 | P1 | 已实现 | [RAG 检索质量设计 §6](./superpowers/specs/2026-12-21-craftingtable-knowledge-rag-quality-design.md) |
+| K-07 | 混合检索并行执行全文召回与查询向量化向量召回 | P1 | 已实现 | [RAG 检索质量设计 §7](./superpowers/specs/2026-12-21-craftingtable-knowledge-rag-quality-design.md) |
 
 **K-01 的边界说明**：这条需求不是"做知识库"，只是"检索不被文档规模卡死"。
 
@@ -244,6 +248,8 @@
 | [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md) | 调研 | K-01、K-02、K-03 | 调研结论，当前不做知识库 |
 | [独立知识库服务设计](./superpowers/specs/2026-12-18-craftingtable-knowledge-base-service-design.md) | 设计 | K-04 | 已实现 |
 | [独立知识库服务实施计划](./superpowers/plans/2026-12-18-craftingtable-knowledge-base-service.md) | 计划 | K-04 | 已交付 |
+| [RAG 检索质量设计](./superpowers/specs/2026-12-21-craftingtable-knowledge-rag-quality-design.md) | 设计 | K-05、K-06、K-07 | 已实现 |
+| [RAG 检索质量实施计划](./superpowers/plans/2026-12-21-craftingtable-knowledge-rag-quality.md) | 计划 | K-05、K-06、K-07 | 已交付 |
 | [工作台布局与主题统一](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md) | 设计 | N-01、N-03、N-06、S-01、S-02 | 已实施 |
 | [主导航品牌图标](./superpowers/specs/2026-12-03-craftingtable-navigation-brand-mark.md) | 设计 | N-05 | 已实施 |
 | [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md) | 设计 | AG 系列的现有基线 | 已确认 |
@@ -255,6 +261,8 @@
 | [Ask Question 实施计划](./superpowers/plans/2026-12-10-craftingtable-agent-ask-question.md) | 计划 | AG-15 | 已交付 |
 | [源码对齐与工具调用硬化设计](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md) | 设计 | AG-16 | 已实现 |
 | [源码对齐与工具调用硬化计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) | 计划 | AG-16 | 已交付 |
+| [工具调用收束设计](./superpowers/specs/2026-12-21-craftingtable-agent-tool-call-grouping-design.md) | 设计 | AG-18 | 已实现 |
+| [工具调用收束计划](./superpowers/plans/2026-12-21-craftingtable-agent-tool-call-grouping.md) | 计划 | AG-18 | 已交付 |
 | [Skills 与 ReAct 工具循环设计](./superpowers/specs/2026-12-04-craftingtable-agent-skills-react-design.md) | 历史设计 | AG-02、AG-10 | 已被 Agent SDK 设计取代 |
 | [Skills 与 ReAct 工具循环计划](./superpowers/plans/2026-12-04-craftingtable-agent-skills-react.md) | 历史计划 | AG-02、AG-10 | 已冻结 |
 | [Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) | 决策记录 | AG-05 | 已确认 |

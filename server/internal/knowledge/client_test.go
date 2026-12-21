@@ -39,6 +39,7 @@ func TestClientSearchSendsBearerAndDecodesEnvelope(t *testing.T) {
 					Snippet:     "部署步骤",
 				}},
 				Warnings: []Warning{{Code: "SEMANTIC_NOT_CONFIGURED"}},
+				LowConfidence: true,
 			},
 		})
 	}))
@@ -56,7 +57,8 @@ func TestClientSearchSendsBearerAndDecodesEnvelope(t *testing.T) {
 	}
 	if result.RetrievalMode != "text" ||
 		len(result.Items) != 1 ||
-		result.Items[0].ExternalID != "doc-1" {
+		result.Items[0].ExternalID != "doc-1" ||
+		!result.LowConfidence {
 		t.Fatalf("result = %#v", result)
 	}
 }

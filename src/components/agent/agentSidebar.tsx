@@ -90,7 +90,10 @@ export function AgentSidebar({ embedded = false }: { embedded?: boolean }) {
               to={`/agent/${session.id}`}
               aria-label={session.title}
               className={cn(
-                "group flex h-10 min-w-0 items-center justify-center gap-2 rounded-lg border border-transparent px-1.5 text-textSecondary transition-colors hover:bg-surfaceSubtle hover:text-textPrimary min-[768px]:h-8 min-[768px]:justify-start",
+                "group flex min-w-0 items-center gap-2 rounded-lg border border-transparent px-1.5 text-textSecondary transition-colors hover:bg-surfaceSubtle hover:text-textPrimary",
+                embedded
+                  ? "h-8 justify-start"
+                  : "h-10 justify-center min-[768px]:h-8 min-[768px]:justify-start",
                 session.id === activeSessionId &&
                   "border-border bg-surface text-textPrimary shadow-sm hover:bg-surface",
               )}
@@ -100,10 +103,20 @@ export function AgentSidebar({ embedded = false }: { embedded?: boolean }) {
                 size={15}
                 className="shrink-0 opacity-70"
               />
-              <span className="hidden min-w-0 flex-1 truncate text-left text-sm min-[768px]:block">
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-left text-sm",
+                  !embedded && "hidden min-[768px]:block",
+                )}
+              >
                 {session.title}
               </span>
-              <span className="hidden shrink-0 text-[10px] tabular-nums text-textSecondary min-[768px]:block">
+              <span
+                className={cn(
+                  "shrink-0 text-[10px] tabular-nums text-textSecondary",
+                  !embedded && "hidden min-[768px]:block",
+                )}
+              >
                 {formatSessionTime(session.updatedAt)}
               </span>
             </NavLink>

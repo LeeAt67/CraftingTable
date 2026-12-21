@@ -43,6 +43,10 @@ type controlServiceStub struct {
 	rebuildCount   int
 	rebuildErr     error
 	rebuildRequest domain.RebuildRequest
+
+	sources      domain.SourceListResult
+	sourcesErr   error
+	sourcesLimit int
 }
 
 func (s *controlServiceStub) Status(context.Context) (domain.Status, error) {
@@ -75,6 +79,65 @@ func (s *controlServiceStub) Rebuild(
 ) (int, error) {
 	s.rebuildRequest = request
 	return s.rebuildCount, s.rebuildErr
+}
+
+func (s *controlServiceStub) ListSources(
+	_ context.Context,
+	limit int,
+) (domain.SourceListResult, error) {
+	s.sourcesLimit = limit
+	return s.sources, s.sourcesErr
+}
+
+func TestControllerListsSourcesAndValidatesLimit(t *testing.T) {
+	control := &controlServiceStub{
+		sources: domain.SourceListResult{
+			Items: []domain.IndexedSource{
+				{
+					ConnectorID: "documents",
+					SourceKind:  "document",
+					ExternalID:  "doc-1",
+					Title:       "部署记录",
+					Path:        []domain.PathSegment{{ID: "folder-1", Title: "工作"}},
+					MIMEType:    "text/markdown",
+				},
+			},
+			Total: 3,
+			Limit: 20,
+		},
+	}
+	handler := newTestController(&searchServiceStub{}, control, healthStub{})
+
+	response := requestWithToken(t, handler, http.MethodGet, "/v1/sources", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	if control.sourcesLimit != 0 {
+		t.Fatalf("default parsed limit = %d", control.sourcesLimit)
+	}
+	var envelope struct {
+		Data domain.SourceListResult `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode sources: %v", err)
+	}
+	if envelope.Data.Total != 3 || len(envelope.Data.Items) != 1 ||
+		envelope.Data.Items[0].Title != "部署记录" ||
+		len(envelope.Data.Items[0].Path) != 1 {
+		t.Fatalf("sources = %#v", envelope.Data)
+	}
+
+	response = requestWithToken(t, handler, http.MethodGet, "/v1/sources?limit=7", "")
+	if response.Code != http.StatusOK || control.sourcesLimit != 7 {
+		t.Fatalf("explicit limit status = %d parsed = %d", response.Code, control.sourcesLimit)
+	}
+	for _, bad := range []string{"0", "-1", "51", "abc"} {
+		response = requestWithToken(t, handler, http.MethodGet, "/v1/sources?limit="+bad, "")
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("limit %q status = %d", bad, response.Code)
+		}
+		assertErrorCode(t, response.Body.Bytes(), "INVALID_LIMIT")
+	}
 }
 
 type healthStub struct {
@@ -144,6 +207,7 @@ func TestControllerSearchSuccessAndStableValidationErrors(t *testing.T) {
 			RetrievalMode: "text",
 			Items:         []domain.SearchItem{},
 			Warnings:      []domain.Warning{},
+			LowConfidence: true,
 		},
 	}
 	handler := newTestController(search, &controlServiceStub{}, healthStub{})
@@ -171,6 +235,9 @@ func TestControllerSearchSuccessAndStableValidationErrors(t *testing.T) {
 	}
 	if envelope.Data.RetrievalMode != "text" {
 		t.Fatalf("search data = %#v", envelope.Data)
+	}
+	if !envelope.Data.LowConfidence {
+		t.Fatalf("lowConfidence was not serialized: %#v", envelope.Data)
 	}
 
 	cases := []struct {

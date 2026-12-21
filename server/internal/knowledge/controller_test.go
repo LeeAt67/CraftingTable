@@ -61,6 +61,7 @@ func TestBFFSearchForcesDocumentsConnector(t *testing.T) {
 			RetrievalMode: "text",
 			Items:         []SearchItem{},
 			Warnings:      []Warning{},
+			LowConfidence: true,
 		},
 	}
 	handler := bffKnowledgeHandler(client)
@@ -86,7 +87,7 @@ func TestBFFSearchForcesDocumentsConnector(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if envelope.Data.Query != "部署" {
+	if envelope.Data.Query != "部署" || !envelope.Data.LowConfidence {
 		t.Fatalf("response = %#v", envelope.Data)
 	}
 }

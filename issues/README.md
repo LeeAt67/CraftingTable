@@ -43,6 +43,8 @@ CraftingTable 的缺陷索引。**维护规范见 [AGENTS.md](./AGENTS.md)**，�
 | [BUG-006](./agent/BUG-006-ask-question-model-encodes-union-fields-as-strings.md) | `ask_question` 的 `anyOf` Schema 使 MiMo 把字段编码为字符串 | P1 | 已关闭 | 2026-12-11 |
 | [BUG-007](./agent/BUG-007-model-step-terminal-status-dropped.md) | 模型 Step 终态与错误码在 Gateway 适配层丢失 | P1 | 已关闭 | 2026-12-12 |
 | [BUG-008](./agent/BUG-008-cancel-final-state-refresh-race.md) | 取消后终态落库竞态使重试按钮消失 | P1 | 已关闭 | 2026-12-12 |
+| [BUG-009](./agent/BUG-009-knowledge-search-query-probing-loop.md) | 概览提问触发 `knowledge_search` 逐词试探并耗尽工具调用上限 | P1 | 已关闭 | 2026-12-21 |
+| [BUG-010](./agent/BUG-010-embedded-session-sidebar-titles-hidden.md) | 窄屏工作台侧边栏的最近会话只显示图标 | P1 | 已关闭 | 2026-12-21 |
 
 其它模块尚无登记。出现第一条 issue 时，在 [AGENTS.md](./AGENTS.md) §1 的模块表登记一行，再创建同名目录。
 

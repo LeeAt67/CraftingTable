@@ -86,6 +86,7 @@ type SearchResult struct {
 	Items         []SearchItem `json:"items"`
 	Coverage      Coverage     `json:"coverage"`
 	Warnings      []Warning    `json:"warnings"`
+	LowConfidence bool         `json:"lowConfidence"`
 }
 
 type ConnectorSummary struct {

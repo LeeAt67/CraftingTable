@@ -27,6 +27,11 @@ type controlStoreStub struct {
 	rebuildSelection store.RebuildSelection
 	rebuildCount     int
 	rebuildErr       error
+
+	indexedSources []domain.IndexedSource
+	indexedTotal   int
+	indexedErr     error
+	indexedLimit   int
 }
 
 func (s *controlStoreStub) Status(
@@ -68,6 +73,50 @@ func (s *controlStoreStub) ListConnectors(
 	context.Context,
 ) ([]store.ConnectorRecord, error) {
 	return s.list, nil
+}
+
+func (s *controlStoreStub) ListIndexedSources(
+	_ context.Context,
+	query store.SourceListQuery,
+) ([]domain.IndexedSource, int, error) {
+	s.indexedLimit = query.Limit
+	return s.indexedSources, s.indexedTotal, s.indexedErr
+}
+
+func TestServiceListSourcesNormalizesLimitAndComputesTruncated(t *testing.T) {
+	fake := &controlStoreStub{
+		indexedSources: []domain.IndexedSource{
+			{Title: "部署记录"},
+			{Title: "周报"},
+		},
+		indexedTotal: 5,
+	}
+	service := NewService(ServiceConfig{Store: fake})
+
+	result, err := service.ListSources(context.Background(), 0)
+	if err != nil {
+		t.Fatalf("ListSources: %v", err)
+	}
+	if fake.indexedLimit != 20 || result.Limit != 20 {
+		t.Fatalf("default limit: store=%d result=%d", fake.indexedLimit, result.Limit)
+	}
+	if result.Total != 5 || len(result.Items) != 2 || !result.Truncated {
+		t.Fatalf("result = %#v", result)
+	}
+
+	if _, err := service.ListSources(context.Background(), 500); err != nil {
+		t.Fatalf("ListSources high limit: %v", err)
+	}
+	if fake.indexedLimit != 50 {
+		t.Fatalf("high limit normalized to %d", fake.indexedLimit)
+	}
+
+	if _, err := service.ListSources(context.Background(), 7); err != nil {
+		t.Fatalf("ListSources explicit limit: %v", err)
+	}
+	if fake.indexedLimit != 7 {
+		t.Fatalf("explicit limit = %d", fake.indexedLimit)
+	}
 }
 
 func TestServiceStatusPassesEmbeddingProfileAndWorkerSummary(t *testing.T) {

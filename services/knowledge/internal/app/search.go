@@ -15,11 +15,15 @@ import (
 )
 
 const (
-	defaultSearchLimit = 10
-	maxSearchLimit     = 50
-	maxQueryRunes      = 500
-	rrfConstant        = 60
-	snippetRunes       = 240
+	defaultSearchLimit      = 10
+	maxSearchLimit          = 50
+	maxQueryRunes           = 500
+	rrfConstant             = 60
+	snippetRunes            = 240
+	longQueryTokenThreshold = 15
+	longQueryAndTokenCount  = 2
+	fallbackPairCount       = 3
+	fallbackCandidateCap    = 500
 )
 
 var (
@@ -41,6 +45,7 @@ type SearcherConfig struct {
 	Profile      embedding.Profile
 	Configured   bool
 	QueryTimeout time.Duration
+	Quality      *QualityPolicy
 }
 
 type Searcher struct {
@@ -49,6 +54,7 @@ type Searcher struct {
 	profile      embedding.Profile
 	configured   bool
 	queryTimeout time.Duration
+	quality      QualityPolicy
 }
 
 func NewSearcher(config SearcherConfig) *Searcher {
@@ -56,12 +62,17 @@ func NewSearcher(config SearcherConfig) *Searcher {
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
+	quality := DefaultQualityPolicy()
+	if config.Quality != nil {
+		quality = *config.Quality
+	}
 	return &Searcher{
 		store:        config.Store,
 		provider:     config.Provider,
 		profile:      config.Profile,
 		configured:   config.Configured,
 		queryTimeout: timeout,
+		quality:      quality,
 	}
 }
 
@@ -110,7 +121,7 @@ func (s *Searcher) Search(
 	if err != nil {
 		return domain.SearchResult{}, err
 	}
-	tokens := retrieval.NormalizeTokens(query)
+	terms := retrieval.NewQueryTerms(retrieval.NormalizeTokens(query))
 	result := domain.SearchResult{
 		Query:         query,
 		RequestedMode: mode,
@@ -118,8 +129,9 @@ func (s *Searcher) Search(
 		Coverage:      coverage,
 		Warnings:      make([]domain.Warning, 0),
 	}
-	if len(tokens) == 0 {
+	if len(terms.Tokens()) == 0 {
 		result.RetrievalMode = "text"
+		result.LowConfidence = true
 		if coverage.State == "partial" {
 			result.Warnings = append(result.Warnings, indexPartialWarning())
 		}
@@ -130,28 +142,24 @@ func (s *Searcher) Search(
 	if candidateLimit < 50 {
 		candidateLimit = 50
 	}
-	textCandidates, err := s.store.TextSearch(ctx, store.TextSearchInput{
-		TSQuery:     retrieval.BuildTSQuery(tokens),
-		ConnectorID: connectorID,
-		Limit:       candidateLimit,
-	})
-	if err != nil {
-		return domain.SearchResult{}, err
-	}
 	if mode == "text" {
-		result.RetrievalMode = "text"
-		result.Items = buildItems(textCandidates, query, limit)
-		if coverage.State == "partial" {
-			result.Warnings = append(result.Warnings, indexPartialWarning())
+		textCandidates, err := s.textCandidates(ctx, terms, connectorID, candidateLimit)
+		if err != nil {
+			return domain.SearchResult{}, err
 		}
+		s.finishTextOnly(&result, coverage, textCandidates, terms, query, limit)
 		return result, nil
 	}
-	if !s.configured || s.provider == nil || s.profile.ID == "" || s.profile.Dimensions <= 0 {
-		result.RetrievalMode = "text"
-		result.Items = buildItems(textCandidates, query, limit)
-		if coverage.State == "partial" {
-			result.Warnings = append(result.Warnings, indexPartialWarning())
+	vectorEnabled := s.configured &&
+		s.provider != nil &&
+		s.profile.ID != "" &&
+		s.profile.Dimensions > 0
+	if !vectorEnabled {
+		textCandidates, err := s.textCandidates(ctx, terms, connectorID, candidateLimit)
+		if err != nil {
+			return domain.SearchResult{}, err
 		}
+		s.finishTextOnly(&result, coverage, textCandidates, terms, query, limit)
 		result.Warnings = append(result.Warnings, domain.Warning{
 			Code:    "SEMANTIC_NOT_CONFIGURED",
 			Message: "Embedding 未配置，当前仅执行关键词检索",
@@ -159,54 +167,64 @@ func (s *Searcher) Search(
 		return result, nil
 	}
 
-	embedContext := ctx
-	cancel := func() {}
-	if s.queryTimeout > 0 {
-		embedContext, cancel = context.WithTimeout(ctx, s.queryTimeout)
-	}
-	vectors, embedErr := s.provider.Embed(embedContext, []string{query})
-	cancel()
-	if embedErr != nil ||
-		len(vectors) != 1 ||
-		len(vectors[0]) != s.profile.Dimensions {
-		coverage.Semantic.State = "unavailable"
-		result.Coverage = coverage
-		result.RetrievalMode = "text"
-		result.Items = buildItems(textCandidates, query, limit)
-		if coverage.State == "partial" {
-			result.Warnings = append(result.Warnings, indexPartialWarning())
+	searchContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+	textChannel := make(chan textRecallOutcome, 1)
+	vectorChannel := make(chan vectorRecallOutcome, 1)
+	go func() {
+		candidates, err := s.textCandidates(
+			searchContext,
+			terms,
+			connectorID,
+			candidateLimit,
+		)
+		textChannel <- textRecallOutcome{candidates: candidates, err: err}
+	}()
+	go func() {
+		vectorChannel <- s.vectorRecall(
+			searchContext,
+			query,
+			connectorID,
+			candidateLimit,
+		)
+	}()
+
+	var (
+		textOutcome   textRecallOutcome
+		vectorOutcome vectorRecallOutcome
+		textDone      bool
+		vectorDone    bool
+	)
+	for !textDone || !vectorDone {
+		select {
+		case textOutcome = <-textChannel:
+			textDone = true
+			if textOutcome.err != nil {
+				cancel()
+				return domain.SearchResult{}, textOutcome.err
+			}
+		case vectorOutcome = <-vectorChannel:
+			vectorDone = true
+			if vectorOutcome.err != nil {
+				cancel()
+				return domain.SearchResult{}, vectorOutcome.err
+			}
 		}
-		result.Warnings = append(result.Warnings, domain.Warning{
-			Code:    "SEMANTIC_UNAVAILABLE",
-			Message: "语义检索暂时不可用，当前仅返回关键词结果",
-		})
-		return result, nil
 	}
-	queryVector, err := store.FormatVector(vectors[0])
-	if err != nil {
+
+	textCandidates := textOutcome.candidates
+	if vectorOutcome.degraded {
 		coverage.Semantic.State = "unavailable"
-		result.Coverage = coverage
-		result.RetrievalMode = "text"
-		result.Items = buildItems(textCandidates, query, limit)
+		s.finishTextOnly(&result, coverage, textCandidates, terms, query, limit)
 		result.Warnings = append(result.Warnings, domain.Warning{
 			Code:    "SEMANTIC_UNAVAILABLE",
 			Message: "语义检索暂时不可用，当前仅返回关键词结果",
 		})
 		return result, nil
 	}
-	vectorCandidates, err := s.store.VectorSearch(ctx, store.VectorSearchInput{
-		Profile:     s.profile.ID,
-		Dimensions:  s.profile.Dimensions,
-		Vector:      queryVector,
-		ConnectorID: connectorID,
-		Limit:       candidateLimit,
-	})
-	if err != nil {
-		return domain.SearchResult{}, err
-	}
-	fused := fuseCandidates(textCandidates, vectorCandidates)
+	fused := fuseCandidates(textCandidates, vectorOutcome.candidates)
 	result.RetrievalMode = "hybrid"
-	result.Items = buildFusedItems(fused, query, limit)
+	result.Items, result.LowConfidence = s.qualityItems(fused, terms, query, limit)
 	if coverage.State == "partial" {
 		result.Warnings = append(result.Warnings, indexPartialWarning())
 	}
@@ -225,10 +243,215 @@ func (s *Searcher) Search(
 	return result, nil
 }
 
+type textRecallOutcome struct {
+	candidates []store.Candidate
+	err        error
+}
+
+type vectorRecallOutcome struct {
+	candidates []store.Candidate
+	degraded   bool
+	err        error
+}
+
+func (s *Searcher) vectorRecall(
+	ctx context.Context,
+	query string,
+	connectorID string,
+	limit int,
+) vectorRecallOutcome {
+	embedContext := ctx
+	cancel := func() {}
+	if s.queryTimeout > 0 {
+		embedContext, cancel = context.WithTimeout(ctx, s.queryTimeout)
+	}
+	vectors, embedErr := s.provider.Embed(embedContext, []string{query})
+	cancel()
+	if embedErr != nil ||
+		len(vectors) != 1 ||
+		len(vectors[0]) != s.profile.Dimensions {
+		if ctx.Err() != nil {
+			return vectorRecallOutcome{err: ctx.Err()}
+		}
+		return vectorRecallOutcome{degraded: true}
+	}
+	queryVector, err := store.FormatVector(vectors[0])
+	if err != nil {
+		if ctx.Err() != nil {
+			return vectorRecallOutcome{err: ctx.Err()}
+		}
+		return vectorRecallOutcome{degraded: true}
+	}
+	candidates, err := s.store.VectorSearch(ctx, store.VectorSearchInput{
+		Profile:     s.profile.ID,
+		Dimensions:  s.profile.Dimensions,
+		Vector:      queryVector,
+		ConnectorID: connectorID,
+		Limit:       limit,
+	})
+	if err != nil {
+		return vectorRecallOutcome{err: err}
+	}
+	return vectorRecallOutcome{candidates: candidates}
+}
+
+func (s *Searcher) finishTextOnly(
+	result *domain.SearchResult,
+	coverage domain.Coverage,
+	textCandidates []store.Candidate,
+	terms retrieval.QueryTerms,
+	query string,
+	limit int,
+) {
+	result.Coverage = coverage
+	result.RetrievalMode = "text"
+	result.Items, result.LowConfidence = s.qualityItems(
+		textFusedCandidates(textCandidates),
+		terms,
+		query,
+		limit,
+	)
+	if coverage.State == "partial" {
+		result.Warnings = append(result.Warnings, indexPartialWarning())
+	}
+}
+
+func (s *Searcher) textCandidates(
+	ctx context.Context,
+	terms retrieval.QueryTerms,
+	connectorID string,
+	candidateLimit int,
+) ([]store.Candidate, error) {
+	tokens := terms.Tokens()
+	primaryTokens := tokens
+	if len(tokens) > longQueryTokenThreshold {
+		selected := retrieval.SelectAndTokens(tokens, longQueryAndTokenCount)
+		if len(selected) > 0 {
+			primaryTokens = selected
+		}
+	}
+	primaryQuery := retrieval.BuildAndTSQuery(primaryTokens)
+	triedQueries := map[string]struct{}{
+		primaryQuery: {},
+	}
+	primary, err := s.runTextQuery(ctx, primaryQuery, connectorID, candidateLimit)
+	if err != nil {
+		return nil, err
+	}
+	merged := appendUniqueTextCandidates(nil, primary, candidateLimit)
+	if len(merged) >= candidateLimit {
+		return merged, nil
+	}
+
+	if len(primary) == 0 && terms.HasAnchors() {
+		anchorQuery := retrieval.BuildAndTSQuery(terms.Anchors())
+		if _, attempted := triedQueries[anchorQuery]; !attempted && anchorQuery != "" {
+			triedQueries[anchorQuery] = struct{}{}
+			anchorHits, err := s.runTextQuery(
+				ctx,
+				anchorQuery,
+				connectorID,
+				fallbackCandidateCap,
+			)
+			if err != nil {
+				return nil, err
+			}
+			merged = appendUniqueTextCandidates(merged, anchorHits, candidateLimit)
+		}
+	}
+
+	if len(merged) < candidateLimit {
+		pairTokens := terms.WeightedTokens()
+		if len(pairTokens) < 2 {
+			pairTokens = tokens
+		}
+		fallbackQuery := retrieval.BuildAdjacentAndOrTSQuery(pairTokens, fallbackPairCount)
+		if _, attempted := triedQueries[fallbackQuery]; !attempted && fallbackQuery != "" {
+			triedQueries[fallbackQuery] = struct{}{}
+			fallbackHits, err := s.runTextQuery(
+				ctx,
+				fallbackQuery,
+				connectorID,
+				fallbackCandidateCap,
+			)
+			if err != nil {
+				return nil, err
+			}
+			fallbackHits = orderFallbackCandidates(fallbackHits, terms)
+			merged = appendUniqueTextCandidates(merged, fallbackHits, candidateLimit)
+		}
+	}
+	return merged, nil
+}
+
+func (s *Searcher) runTextQuery(
+	ctx context.Context,
+	tsQuery string,
+	connectorID string,
+	limit int,
+) ([]store.Candidate, error) {
+	return s.store.TextSearch(ctx, store.TextSearchInput{
+		TSQuery:     tsQuery,
+		ConnectorID: connectorID,
+		Limit:       limit,
+	})
+}
+
+func appendUniqueTextCandidates(
+	existing []store.Candidate,
+	incoming []store.Candidate,
+	limit int,
+) []store.Candidate {
+	seen := make(map[string]struct{}, len(existing)+len(incoming))
+	for _, candidate := range existing {
+		seen[candidate.Item.ChunkID] = struct{}{}
+	}
+	merged := append([]store.Candidate(nil), existing...)
+	for _, candidate := range incoming {
+		if len(merged) >= limit {
+			break
+		}
+		if _, exists := seen[candidate.Item.ChunkID]; exists {
+			continue
+		}
+		seen[candidate.Item.ChunkID] = struct{}{}
+		merged = append(merged, candidate)
+	}
+	return merged
+}
+
+func orderFallbackCandidates(
+	candidates []store.Candidate,
+	terms retrieval.QueryTerms,
+) []store.Candidate {
+	ordered := append([]store.Candidate(nil), candidates...)
+	scores := make(map[string]float64, len(ordered))
+	for _, candidate := range ordered {
+		title := retrieval.NormalizeText(candidate.Item.Title)
+		body := candidateBody(fusedCandidate{candidate: candidate})
+		score := 0.0
+		for _, token := range terms.Tokens() {
+			weight := retrieval.TokenWeight(token)
+			if weight <= 0 {
+				continue
+			}
+			if strings.Contains(body, token) || strings.Contains(title, token) {
+				score += weight
+			}
+		}
+		scores[candidate.Item.ChunkID] = score
+	}
+	sort.SliceStable(ordered, func(left, right int) bool {
+		return scores[ordered[left].Item.ChunkID] > scores[ordered[right].Item.ChunkID]
+	})
+	return ordered
+}
+
 type fusedCandidate struct {
-	candidate store.Candidate
-	score     float64
-	fromText  bool
+	candidate  store.Candidate
+	score      float64
+	fromText   bool
+	fromVector bool
 }
 
 func fuseCandidates(
@@ -249,8 +472,11 @@ func fuseCandidates(
 				if !exists {
 					entry.candidate = item
 				}
-			} else if exists {
-				entry.candidate.VectorSimilarity = item.VectorSimilarity
+			} else {
+				entry.fromVector = true
+				if exists {
+					entry.candidate.VectorSimilarity = item.VectorSimilarity
+				}
 			}
 		}
 	}
@@ -275,30 +501,31 @@ func fuseCandidates(
 	return result
 }
 
-func buildItems(candidates []store.Candidate, query string, limit int) []domain.SearchItem {
-	if limit > len(candidates) {
-		limit = len(candidates)
+func textFusedCandidates(candidates []store.Candidate) []fusedCandidate {
+	result := make([]fusedCandidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		result = append(result, fusedCandidate{
+			candidate: candidate,
+			fromText:  true,
+		})
 	}
-	items := make([]domain.SearchItem, 0, limit)
-	for _, candidate := range candidates[:limit] {
-		item := candidate.Item
-		item.Snippet = makeSnippet(item, query, true)
-		items = append(items, item)
-	}
-	return items
+	return result
 }
 
-func buildFusedItems(candidates []fusedCandidate, query string, limit int) []domain.SearchItem {
-	if limit > len(candidates) {
-		limit = len(candidates)
-	}
-	items := make([]domain.SearchItem, 0, limit)
-	for _, candidate := range candidates[:limit] {
-		item := candidate.candidate.Item
-		item.Snippet = makeSnippet(item, query, candidate.fromText)
+func (s *Searcher) qualityItems(
+	candidates []fusedCandidate,
+	terms retrieval.QueryTerms,
+	query string,
+	limit int,
+) ([]domain.SearchItem, bool) {
+	selected, lowConfidence := s.quality.selectCandidates(terms, candidates, limit)
+	items := make([]domain.SearchItem, 0, len(selected))
+	for _, candidate := range selected {
+		item := candidate.fused.candidate.Item
+		item.Snippet = makeSnippet(item, query, candidate.fused.fromText)
 		items = append(items, item)
 	}
-	return items
+	return items, lowConfidence
 }
 
 func makeSnippet(item domain.SearchItem, query string, textHit bool) string {

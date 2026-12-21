@@ -57,6 +57,7 @@ describe("apiKnowledgeModel", () => {
           },
         },
         warnings: [],
+        lowConfidence: true,
       },
     });
 
@@ -74,6 +75,7 @@ describe("apiKnowledgeModel", () => {
     });
     expect(result.items[0].externalId).toBe("doc-1");
     expect(result.coverage.semantic.state).toBe("disabled");
+    expect(result.lowConfidence).toBe(true);
   });
 
   it("maps 503 and network failures to a discriminable unavailable error", async () => {

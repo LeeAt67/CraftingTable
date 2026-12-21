@@ -1,10 +1,9 @@
 import { memo, useCallback, useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { AgentCatStatusMark } from "@/components/icons";
+import { AgentActivityPanel } from "@/components/agent/agentActivityPanel";
 import { AgentMarkdown } from "@/components/agent/agentMarkdown";
-import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import { AgentQuestionCard } from "@/components/agent/agentQuestionCard";
-import { AgentToolPart } from "@/components/agent/agentToolPart";
 import { cn } from "@/components/utils";
 import { Button } from "@/components/ui/button";
 import type { AnswerQuestionActionInput } from "@/controllers/effects/useAgentEffect";
@@ -13,7 +12,14 @@ import type {
   AgentMessage,
   AgentMessagePart,
   AgentReasoningPart,
+  AgentToolPart as AgentToolPartModel,
 } from "@/models/agentContracts";
+
+function isOrdinaryToolPart(
+  part: AgentMessagePart,
+): part is AgentToolPartModel {
+  return part.type === "tool" && part.content.toolName !== "ask_question";
+}
 
 function MessageBody({
   message,
@@ -33,15 +39,18 @@ function MessageBody({
       part.runId === message.activeRunId,
   );
   const reasoningParts = visibleParts.filter(
-    (part): part is AgentReasoningPart => part.type === "reasoning",
+    (part): part is AgentReasoningPart =>
+      part.type === "reasoning" && part.content.text.length > 0,
   );
-  const textStarted = visibleParts.some(
-    (part) =>
-      part.type === "tool" ||
-      (part.type === "text" && part.content.text.length > 0),
+  const toolParts = visibleParts.filter(isOrdinaryToolPart);
+  const remainingParts: AgentMessagePart[] = visibleParts.filter(
+    (part) => part.type !== "reasoning" && !isOrdinaryToolPart(part),
+  );
+  const answerStarted = visibleParts.some(
+    (part) => part.type === "text" && part.content.text.length > 0,
   );
 
-  if (visibleParts.length === 0) {
+  if (reasoningParts.length === 0 && toolParts.length === 0 && remainingParts.length === 0) {
     return (
       <p className="animate-pulse text-sm leading-6 text-textSecondary motion-reduce:animate-none">
         正在思考…
@@ -51,34 +60,31 @@ function MessageBody({
 
   return (
     <div className="space-y-2">
-      {reasoningParts.map((part) => (
-        <AgentReasoningPanel
-          key={part.id}
-          part={part}
-          textStarted={textStarted}
+      {(reasoningParts.length > 0 || toolParts.length > 0) && (
+        <AgentActivityPanel
+          reasoningParts={reasoningParts}
+          toolParts={toolParts}
+          streaming={message.status === "streaming"}
+          answerStarted={answerStarted}
         />
-      ))}
-      {visibleParts.map((part) => (
-        part.type === "tool" ? (
-          part.content.toolName === "ask_question" ? (
-            <AgentQuestionCard
-              key={part.id}
-              part={part}
-              onAnswer={
-                onAnswerQuestion && part.runId && part.content.invocationId
-                  ? (answer) =>
-                      onAnswerQuestion({
-                        sessionId,
-                        runId: part.runId!,
-                        invocationId: part.content.invocationId,
-                        ...answer,
-                      })
-                  : undefined
-              }
-            />
-          ) : (
-            <AgentToolPart key={part.id} part={part} />
-          )
+      )}
+      {remainingParts.map((part) => {
+        return part.type === "tool" ? (
+          <AgentQuestionCard
+            key={part.id}
+            part={part}
+            onAnswer={
+              onAnswerQuestion && part.runId && part.content.invocationId
+                ? (answer) =>
+                    onAnswerQuestion({
+                      sessionId,
+                      runId: part.runId!,
+                      invocationId: part.content.invocationId,
+                      ...answer,
+                    })
+                : undefined
+            }
+          />
         ) : part.type === "error" ? (
           <div
             key={part.id}
@@ -122,8 +128,8 @@ function MessageBody({
               />
             )}
           </p>
-        )
-      ))}
+        );
+      })}
     </div>
   );
 }
