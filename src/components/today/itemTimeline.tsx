@@ -1,20 +1,30 @@
 import { CalendarDays, Check, Circle } from "lucide-react";
+import { useSettingsStore } from "@/controllers/stores/settingsStore";
 import type { Item } from "@/models/contracts";
+import type { TimeFormat } from "@/models/settingsContracts";
 
 type Props = {
   items: Item[];
   onToggle: (item: Item) => void;
 };
 
-const time = (value?: string) =>
-  value
-    ? new Intl.DateTimeFormat("zh-CN", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(new Date(value))
-    : "随时";
+export function formatItemTime(
+  value?: string,
+  timeFormat: TimeFormat = "24h",
+) {
+  if (!value) {
+    return "随时";
+  }
+  return new Intl.DateTimeFormat("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: timeFormat === "12h",
+  }).format(new Date(value));
+}
 
 export function ItemTimeline({ items, onToggle }: Props) {
+  const timeFormat = useSettingsStore((state) => state.settings.timeFormat);
+
   if (items.length === 0) {
     return (
       <div className="mt-8 rounded-lg border border-dashed border-border bg-surface px-6 py-14 text-center">
@@ -58,7 +68,7 @@ export function ItemTimeline({ items, onToggle }: Props) {
                   {item.kind === "event" && (
                     <CalendarDays aria-hidden="true" size={13} />
                   )}
-                  <span>{time(item.startAt)}</span>
+                  <span>{formatItemTime(item.startAt, timeFormat)}</span>
                 </div>
                 <p
                   className={`mt-1 break-words text-sm font-medium ${

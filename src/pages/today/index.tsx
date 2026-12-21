@@ -7,12 +7,16 @@ import { QuickCapture } from "@/components/today/quickCapture";
 import { SummaryStrip } from "@/components/today/summaryStrip";
 import { TodayHeader } from "@/components/today/todayHeader";
 import { useTodayEffect } from "@/controllers/effects/useTodayEffect";
+import { useSettingsStore } from "@/controllers/stores/settingsStore";
 import { useTodayStore } from "@/controllers/stores/todayStore";
 import type { Item } from "@/models/contracts";
 
 export default function TodayPage() {
   const [open, setOpen] = useState(false);
   const { items, phase, errorMessage } = useTodayStore();
+  const defaultCategoryId = useSettingsStore(
+    (state) => state.settings.defaultCategoryId,
+  );
   const { createItem, completeItem, uncompleteItem, retryToday } =
     useTodayEffect();
 
@@ -60,7 +64,13 @@ export default function TodayPage() {
       <QuickCapture
         open={open}
         onOpenChange={setOpen}
-        onCreate={(title) => createItem({ title })}
+        onCreate={(title) =>
+          createItem(
+            defaultCategoryId
+              ? { title, categoryId: defaultCategoryId }
+              : { title },
+          )
+        }
       />
     </section>
   );

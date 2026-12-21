@@ -89,10 +89,10 @@
 | --- | --- | --- | --- | --- |
 | S-01 | 设置页信息架构：外观、数据、关于 | P0 | 部分实现 | [验收标准 S-01](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[工作台设计](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)；外观设置已落地，数据与关于未实现 |
 | S-02 | 外观设置：浅色 / 深色 / 跟随系统 | P0 | 已实现 | [验收标准 S-02](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[工作台设计](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)；支持 `auto | light | dark`、六套主题色和旧数据迁移，持久化键兼容 `leeat-theme` |
-| S-03 | 偏好设置：每周起始日、12/24 小时制、默认分类 | P2 | 待实现 | [验收标准 S-03](./research/2026-11-05-non-agent-workbench-requirement-research.md) |
+| S-03 | 偏好设置：每周起始日、12/24 小时制、默认分类 | P2 | 部分实现 | [验收标准 S-03](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[设置持久化与偏好设计](./superpowers/specs/2026-12-22-craftingtable-settings-persistence-design.md)；三项偏好均已持久化并接入设置页，时间格式与默认分类已消费，周视图或日期选择器尚未实现 |
 | S-04 | 数据管理：导出、导入、备份 | P1 | 待实现 | [验收标准 S-04](./research/2026-11-05-non-agent-workbench-requirement-research.md) |
 | S-05 | 关于与诊断 | P2 | 待实现 | [验收标准 S-05](./research/2026-11-05-non-agent-workbench-requirement-research.md) |
-| S-06 | 设置持久化方案决策 | P0 | 提案 | [验收标准 S-06](./research/2026-11-05-non-agent-workbench-requirement-research.md)；需先出决策记录 |
+| S-06 | 设置持久化方案决策 | P0 | 已实现 | [验收标准 S-06](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[设置持久化 ADR](./architecture/ADR-003-settings-persistence-boundary.md)、[设置持久化与偏好设计](./superpowers/specs/2026-12-22-craftingtable-settings-persistence-design.md) |
 
 ### 3.4 导航与布局（N）
 
@@ -169,6 +169,7 @@
 | AG-16 | 保留自研 Agent Core 与 `ModelPort`，参考 Vercel AI SDK 源码改造显式停止条件、步骤级动态工具暴露、Skill catalog、标准 `loadSkill` 与确定性工具输入修复 | P0 | 已实现 | [源码对齐与工具调用硬化设计 §4-§10](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md#4-目标机制)、[实施计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) |
 | AG-17 | 为 Agent Chat 增加对话内 Generative UI：受控卡片、指标、比较、图表、测验和阻塞式表单 | P1 | 已实现 | [参考调研](./research/2026-12-16-agent-generative-ui-reference-research.md)、[交互测绘](./research/2026-12-17-chatgpt-generative-ui-interactions-report.md)、[设计](./superpowers/specs/2026-12-16-craftingtable-agent-generative-ui-design.md)、[实施计划](./superpowers/plans/2026-12-16-craftingtable-agent-generative-ui.md) |
 | AG-18 | 为 Generative UI display 增加受控本地视图切换，不创建用户消息或新 Agent Run | P1 | 已实现 | [ChatGPT 交互测绘 §3、§11](./research/2026-12-17-chatgpt-generative-ui-interactions-report.md#3-七类交互语义)、[设计](./superpowers/specs/2026-12-17-craftingtable-agent-generative-ui-local-state-design.md)、[实施计划](./superpowers/plans/2026-12-17-craftingtable-agent-generative-ui-local-state.md) |
+| AG-19 | 为 Agent 增加 Web 搜索能力，允许模型检索公开网页并将结果用于当前对话 | P1 | 提案 | 待补 |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -260,6 +261,9 @@
 | [Skills 与 ReAct 工具循环设计](./superpowers/specs/2026-12-04-craftingtable-agent-skills-react-design.md) | 历史设计 | AG-02、AG-10 | 已被 Agent SDK 设计取代 |
 | [Skills 与 ReAct 工具循环计划](./superpowers/plans/2026-12-04-craftingtable-agent-skills-react.md) | 历史计划 | AG-02、AG-10 | 已冻结 |
 | [Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) | 决策记录 | AG-05 | 已确认 |
+| [设置持久化 ADR](./architecture/ADR-003-settings-persistence-boundary.md) | 决策记录 | S-06 | 已确认 |
+| [设置持久化与偏好设计](./superpowers/specs/2026-12-22-craftingtable-settings-persistence-design.md) | 设计 | S-03、S-06 | 已实现 |
+| [设置持久化实施计划](./superpowers/plans/2026-12-22-craftingtable-settings-persistence.md) | 计划 | S-03、S-06 | 已交付 |
 | [工程化设计规范](./superpowers/specs/2026-11-05-craftingtable-engineering-design.md) | 规范 | Q-01、Q-05 及全部需求的流程约束 | 已确认 |
 
 一份文档覆盖多个需求时，在单元格里用编号区间表示。需求被拆到新文档时，旧文档保留在表里并标注"已部分迁移"，方便追溯来源。

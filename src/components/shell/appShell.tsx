@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
+import { useSettingsEffect } from "@/controllers/effects/useSettingsEffect";
 import { useThemeEffect } from "@/controllers/effects/useThemeEffect";
 import { WorkspaceSidebar } from "./workspaceSidebar";
 import { WorkspaceTopbar } from "./workspaceTopbar";
@@ -8,6 +9,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { pathname } = useLocation();
   useThemeEffect();
+  useSettingsEffect();
 
   useEffect(() => {
     setSidebarOpen(false);

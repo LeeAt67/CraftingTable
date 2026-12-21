@@ -1,8 +1,25 @@
 import { ArrowLeft, SlidersHorizontal } from "lucide-react";
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
+import { DomainPreferences } from "@/components/settings/domainPreferences";
 import { AppearanceControls } from "@/components/shell/appearanceControls";
+import { settingsEffect } from "@/controllers/effects/useSettingsEffect";
+import { useSettingsStore } from "@/controllers/stores/settingsStore";
 
 export default function SettingsPage() {
+  const settings = useSettingsStore((state) => state.settings);
+  const categories = useSettingsStore((state) => state.categories);
+  const syncState = useSettingsStore((state) => state.syncState);
+  const errorMessage = useSettingsStore((state) => state.errorMessage);
+  const saveState = useSettingsStore((state) => state.saveState);
+  const saveErrorMessage = useSettingsStore(
+    (state) => state.saveErrorMessage,
+  );
+
+  useEffect(() => {
+    void settingsEffect.loadCategories();
+  }, []);
+
   return (
     <main className="h-full overflow-y-auto bg-background">
       <section className="mx-auto w-full max-w-3xl px-5 py-8 min-[768px]:px-8 min-[768px]:py-10">
@@ -33,6 +50,21 @@ export default function SettingsPage() {
           <div className="p-5">
             <AppearanceControls />
           </div>
+        </div>
+
+        <div className="mt-6">
+          <DomainPreferences
+            settings={settings}
+            categories={categories}
+            syncState={syncState}
+            saveState={saveState}
+            errorMessage={errorMessage}
+            saveErrorMessage={saveErrorMessage}
+            onUpdate={settingsEffect.updateSettings}
+            onRetry={() => {
+              void settingsEffect.retrySettings();
+            }}
+          />
         </div>
       </section>
     </main>
