@@ -37,7 +37,7 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "jsdom",
+    environment: "./tests/support/jsdomEnvironment.ts",
     setupFiles: ["./src/testSetup.ts"],
     css: true,
     include: [

@@ -32,6 +32,8 @@ export default defineConfig({
         AGENT_GATEWAY_PORT: "3002",
         CRAFTINGTABLE_GO_API_URL: `http://127.0.0.1:${apiPort}`,
         CRAFTINGTABLE_INTERNAL_TOKEN: "e2e-internal-token",
+        KNOWLEDGE_SERVICE_URL: "http://127.0.0.1:3003",
+        KNOWLEDGE_INTERNAL_TOKEN: "e2e-knowledge-token",
         CRAFTINGTABLE_AGENT_BASE_URL: "http://127.0.0.1:3201/v1",
         CRAFTINGTABLE_AGENT_API_KEY: "e2e-test-key",
         CRAFTINGTABLE_AGENT_MODEL: "e2e-fake",

@@ -215,7 +215,7 @@
 | K-01 | 文档检索从 `LIKE` 子串升级为可扩展检索 | P1 | 提案 | [调研 §5 K-T1、§6.4](./research/2026-11-06-knowledge-base-research.md)；触发条件为文档数 > 500 或检索 p95 > 300 ms 或出现"同义不同词"的真实检索失败；第一步用 PostgreSQL `tsvector` + `pg_trgm`，不引入向量 |
 | K-02 | Agent 知识操作的作用域锚定与审批分层 | P0 | 提案 | [调研 §3.1、§6.1](./research/2026-11-06-knowledge-base-research.md)；参考项目 ADR-0012 记录了「选中一句 → 删掉整篇」的真实事故，五条铁律可作为 AG-03 的硬约束 |
 | K-03 | 文档失效内部链接检测 | P2 | 提案 | [调研 §6.5](./research/2026-11-06-knowledge-base-research.md)；扫描 `doc_nodes.content` 的内部链接，比对目标存在性，成本约一人天 |
-| K-04 | 构建个人知识库：支持资料采集、结构化整理、检索，并可作为 Agent 上下文使用 | P1 | 提案 | [独立知识库服务设计](./superpowers/specs/2026-12-18-craftingtable-knowledge-base-service-design.md)；[旧调研 §7](./research/2026-11-06-knowledge-base-research.md) 记录了此前暂缓结论，已被本条新需求取代 |
+| K-04 | 构建个人知识库：支持资料采集、结构化整理、检索，并可作为 Agent 上下文使用 | P1 | 已实现 | [独立知识库服务设计](./superpowers/specs/2026-12-18-craftingtable-knowledge-base-service-design.md)；[旧调研 §7](./research/2026-11-06-knowledge-base-research.md) 记录了此前暂缓结论，已被本条新需求取代 |
 
 **K-01 的边界说明**：这条需求不是"做知识库"，只是"检索不被文档规模卡死"。
 
@@ -242,6 +242,8 @@
 | [SQLite 迁移 PostgreSQL 条件调研](./research/2026-11-06-sqlite-to-postgresql-migration-conditions.md) | 调研 | D-01 | 调研结论，当前不迁移 |
 | [测试策略调研](./research/2026-11-06-testing-strategy.md) | 调研 | Q-05、Q-06 | 调研结论，未进入设计 |
 | [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md) | 调研 | K-01、K-02、K-03 | 调研结论，当前不做知识库 |
+| [独立知识库服务设计](./superpowers/specs/2026-12-18-craftingtable-knowledge-base-service-design.md) | 设计 | K-04 | 已实现 |
+| [独立知识库服务实施计划](./superpowers/plans/2026-12-18-craftingtable-knowledge-base-service.md) | 计划 | K-04 | 已交付 |
 | [工作台布局与主题统一](./superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md) | 设计 | N-01、N-03、N-06、S-01、S-02 | 已实施 |
 | [主导航品牌图标](./superpowers/specs/2026-12-03-craftingtable-navigation-brand-mark.md) | 设计 | N-05 | 已实施 |
 | [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md) | 设计 | AG 系列的现有基线 | 已确认 |

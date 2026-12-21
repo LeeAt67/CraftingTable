@@ -1,12 +1,23 @@
 import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { useDocsStore } from "@/controllers/stores/docsStore";
-import type { DocNodeKind, DocsModel } from "@/models/docContracts";
+import type {
+  DocNodeKind,
+  DocSearchHit,
+  DocsModel,
+} from "@/models/docContracts";
 import {
   CONTENT_TOO_LONG_MESSAGE,
   MAX_CONTENT_RUNES,
 } from "@/models/docContracts";
+import { KnowledgeUnavailableError } from "@/models/apiKnowledgeModel";
 import { docsModel } from "@/models/docsModel";
+import type {
+  KnowledgeModel,
+  KnowledgeSearchResult,
+  SearchNoticeCode,
+} from "@/models/knowledgeContracts";
+import { knowledgeModel as defaultKnowledgeModel } from "@/models/knowledgeModel";
 
 type Notifier = {
   success: (message: string) => void;
@@ -41,9 +52,63 @@ function messageOf(error: unknown) {
   return raw;
 }
 
+function isAbortError(error: unknown) {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+function knowledgeNotices(
+  result: KnowledgeSearchResult,
+): SearchNoticeCode[] {
+  const notices: SearchNoticeCode[] = [];
+  if (
+    result.coverage.state === "partial" ||
+    result.items.some((item) => item.stale)
+  ) {
+    notices.push("INDEX_PARTIAL");
+  }
+  if (
+    result.requestedMode === "hybrid" &&
+    result.retrievalMode === "text"
+  ) {
+    notices.push("KEYWORD_ONLY");
+  }
+  if (result.coverage.semantic.state === "partial") {
+    notices.push("SEMANTIC_PARTIAL");
+  }
+  return notices;
+}
+
+function dedupeKnowledgeHits(
+  result: KnowledgeSearchResult,
+): DocSearchHit[] {
+  const seen = new Set<string>();
+  const hits: DocSearchHit[] = [];
+  for (const item of result.items) {
+    const key = `${item.connectorId}:${item.externalId}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    hits.push({
+      id: item.externalId,
+      kind: "document",
+      title: item.title,
+      parentId: item.path.at(-1)?.id ?? null,
+      path: item.path.map((segment) => segment.title),
+      updatedAt: item.sourceUpdatedAt,
+      snippet: item.snippet,
+      stale: item.stale,
+      retrievalMode: result.retrievalMode,
+      semanticState: result.coverage.semantic.state,
+    });
+  }
+  return hits;
+}
+
 export function createDocsEffect(
   model: DocsModel,
   notify: Notifier = defaultNotifier,
+  knowledge: KnowledgeModel = defaultKnowledgeModel,
 ) {
   let contentTimer: ReturnType<typeof setTimeout> | null = null;
   let titleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -266,6 +331,64 @@ export function createDocsEffect(
     }
   };
 
+  const runTitleSearch = async (query: string, sequence: number) => {
+    try {
+      const page = await model.search({ q: query, limit: 20 });
+      if (sequence !== searchSequence) {
+        return;
+      }
+      useDocsStore.getState().setSearchResults(page.items, page.nextCursor);
+    } catch (error) {
+      if (sequence !== searchSequence || isAbortError(error)) {
+        return;
+      }
+      useDocsStore.getState().setSearchError();
+      notify.error(messageOf(error));
+    }
+  };
+
+  const refreshKnowledgeStatus = () => {
+    void knowledge
+      .status()
+      .then((status) => useDocsStore.getState().setKnowledgeStatus(status))
+      .catch(() => undefined);
+  };
+
+  const runKnowledgeSearch = async (query: string, sequence: number) => {
+    try {
+      const result = await knowledge.search({
+        query,
+        mode: "hybrid",
+        limit: 20,
+      });
+      if (sequence !== searchSequence) {
+        return;
+      }
+      const notices = knowledgeNotices(result);
+      useDocsStore.getState().setSearchNotices(notices);
+      const hits = dedupeKnowledgeHits(result);
+      if (hits.length === 0 && result.coverage.state === "partial") {
+        await runTitleSearch(query, sequence);
+      } else {
+        useDocsStore.getState().setSearchResults(hits, null);
+      }
+      if (sequence === searchSequence) {
+        refreshKnowledgeStatus();
+      }
+    } catch (error) {
+      if (sequence !== searchSequence || isAbortError(error)) {
+        return;
+      }
+      if (error instanceof KnowledgeUnavailableError) {
+        useDocsStore.getState().setSearchNotices(["TITLE_ONLY_FALLBACK"]);
+        await runTitleSearch(query, sequence);
+        return;
+      }
+      useDocsStore.getState().setSearchError();
+      notify.error(messageOf(error));
+    }
+  };
+
   const search = (rawQuery: string) => {
     const query = rawQuery.trim();
     useDocsStore.getState().setSearchQuery(rawQuery);
@@ -280,28 +403,40 @@ export function createDocsEffect(
       return;
     }
 
+    useDocsStore.getState().setSearchNotices([]);
     useDocsStore.getState().setSearchPhase("loading");
 
     searchTimer = setTimeout(() => {
       searchTimer = null;
       searchSequence += 1;
-      const sequence = searchSequence;
-      void model
-        .search({ q: query, limit: 20 })
-        .then((page) => {
-          if (sequence !== searchSequence) {
-            return;
-          }
-          useDocsStore.getState().setSearchResults(page.items, page.nextCursor);
-        })
-        .catch((error) => {
-          if (sequence !== searchSequence) {
-            return;
-          }
-          useDocsStore.getState().setSearchError();
-          notify.error(messageOf(error));
-        });
+      void runKnowledgeSearch(query, searchSequence);
     }, SEARCH_DELAY);
+  };
+
+  const loadKnowledgeStatus = async () => {
+    useDocsStore.getState().setKnowledgeStatusPhase("loading");
+    try {
+      const status = await knowledge.status();
+      useDocsStore.getState().setKnowledgeStatus(status);
+    } catch (error) {
+      if (isAbortError(error)) {
+        return;
+      }
+      useDocsStore.getState().setKnowledgeStatusError();
+    }
+  };
+
+  const retryKnowledge = async (kind?: "index" | "embed") => {
+    useDocsStore.getState().setKnowledgeRetryPhase("loading");
+    try {
+      await knowledge.retry(kind ? { kind } : {});
+      useDocsStore.getState().setKnowledgeRetryPhase("ready");
+      notify.success("已开始重试");
+      await loadKnowledgeStatus();
+    } catch (error) {
+      useDocsStore.getState().setKnowledgeRetryPhase("error");
+      notify.error(messageOf(error));
+    }
   };
 
   const flushSearch = async () => {
@@ -327,6 +462,8 @@ export function createDocsEffect(
     applyTitleChange,
     flushSave,
     search,
+    loadKnowledgeStatus,
+    retryKnowledge,
     flushSearch,
     dispose,
   };

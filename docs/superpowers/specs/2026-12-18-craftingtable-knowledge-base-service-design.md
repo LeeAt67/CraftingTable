@@ -1,7 +1,7 @@
 # CraftingTable 独立知识库服务设计
 
 日期：2026-12-18
-状态：待确认
+状态：已确认
 关联需求：[K-04](../../requirements.md)
 参考依据：外部知识库服务的通用设计模式（只保留架构结论，不记录内部项目名、路径、域名、模型标识或提交号）
 相关设计：[CraftingTable Agent 设计](./2026-11-05-craftingtable-agent-design.md)

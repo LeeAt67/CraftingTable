@@ -20,6 +20,7 @@ import (
 
 	"github.com/leeat/craftingtable/server/internal/agent/access"
 	"github.com/leeat/craftingtable/server/internal/docs"
+	"github.com/leeat/craftingtable/server/internal/knowledge"
 	"github.com/leeat/craftingtable/server/internal/platform/config"
 	"github.com/leeat/craftingtable/server/internal/platform/httpapi"
 	"github.com/leeat/craftingtable/server/internal/platform/store"
@@ -83,9 +84,26 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	knowledge.NewInternalController(
+		sqliteStore,
+		internalToken,
+		logger,
+	).Register(router)
 	access.NewInternalGatewayController(
 		sqliteStore,
 		internalToken,
+		logger,
+	).Register(router)
+	knowledgeServiceURL := firstEnvironment("KNOWLEDGE_SERVICE_URL")
+	if knowledgeServiceURL == "" {
+		knowledgeServiceURL = "http://127.0.0.1:3003"
+	}
+	knowledge.NewController(
+		knowledge.NewClient(
+			knowledgeServiceURL,
+			strings.TrimSpace(os.Getenv("KNOWLEDGE_INTERNAL_TOKEN")),
+			nil,
+		),
 		logger,
 	).Register(router)
 
