@@ -10,6 +10,8 @@
 ## 决策记录
 
 - [ADR-001 Agent Run Recovery](./ADR-001-agent-run-recovery.md)
+- [ADR-002 Agent Gateway Domain Boundary](./ADR-002-agent-gateway-domain-boundary.md)
+- [ADR-003 Settings Persistence Boundary](./ADR-003-settings-persistence-boundary.md)
 
 ## 参考调研
 

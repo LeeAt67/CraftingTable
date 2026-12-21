@@ -104,7 +104,8 @@ go vet ./...          # 后端静态检查
 ## 相关文档
 
 - [README](./README.md)
-- [术语表](./docs/glossary.md)
+- [领域词汇表](./GLOSSARY.md)
+- [技术术语表](./docs/glossary.md)
 - [问题索引](./issues/README.md)
 - [问题跟踪规范](./issues/AGENTS.md)
 - [工程化设计规范](./docs/superpowers/specs/2026-11-05-craftingtable-engineering-design.md)

@@ -30,7 +30,8 @@ Agent 的唯一运行链路是 `React -> Agent Gateway -> CraftingTable Agent Co
 
 相关文档：
 
-- [术语表](docs/glossary.md)
+- [领域词汇表](GLOSSARY.md)
+- [技术术语表](docs/glossary.md)
 - [问题索引](issues/README.md)：当前已确认的缺陷；修复前先看这里
 - [需求索引](docs/requirements.md)：全仓库唯一的需求清单，新需求先登记在这里
 - [工作台布局与主题统一](docs/superpowers/specs/2026-12-03-craftingtable-workspace-redesign.md)
