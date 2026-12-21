@@ -18,6 +18,30 @@ test("Agent keeps its session sidebar at every target width", async ({
   }
 });
 
+test("Agent mobile drawer keeps session titles and timestamps visible", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto("/#/agent");
+  await startAgentConversation(page);
+
+  const sessionList = page.locator('nav[aria-label="会话列表"]');
+  const activeSessionLink = sessionList.locator('a[aria-current="page"]');
+  await expect(activeSessionLink).toBeVisible();
+  const sessionHref = await activeSessionLink.getAttribute("href");
+  expect(sessionHref).toBeTruthy();
+
+  await page.setViewportSize({ width: 519, height: 721 });
+  await page.getByRole("button", { name: "打开主导航" }).click();
+
+  const sessionLink = sessionList.locator(`a[href="${sessionHref}"]`);
+  const sessionTitle = sessionLink.locator("span").first();
+  await expect(sessionTitle).toBeVisible();
+  await expect(sessionTitle).not.toHaveText("");
+  await expect(sessionLink.locator("span.tabular-nums")).toBeVisible();
+  await expect(sessionLink).toHaveCSS("justify-content", "flex-start");
+});
+
 test("Agent stays within the mobile viewport while a reply is active", async ({
   page,
 }) => {
