@@ -77,6 +77,9 @@ describe("ask_question tool", () => {
       },
     });
     expect(modelTool.inputSchema).not.toHaveProperty("anyOf");
+    expect(
+      (modelTool.inputSchema as { required?: string[] }).required,
+    ).toEqual(["question", "type"]);
   });
 
   it("blocks until the broker resolves the question", async () => {

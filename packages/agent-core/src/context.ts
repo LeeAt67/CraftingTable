@@ -25,8 +25,39 @@ type InternalZodSchema = {
   _def?: InternalZodDefinition;
 };
 
+export class ModelToolSchemaError extends Error {
+  readonly code = "TOOL_INVALID_DEFINITION" as const;
+  readonly kind = "tool" as const;
+
+  constructor(
+    readonly toolName: string,
+    readonly path: string,
+    message: string,
+    readonly zodType?: string,
+  ) {
+    super(
+      `Invalid model schema for tool ${toolName} at ${path}: ${message}`,
+    );
+    this.name = "ModelToolSchemaError";
+  }
+}
+
 function enumValues(values: readonly unknown[]): string[] {
   return values.filter((value): value is string => typeof value === "string");
+}
+
+function isOptionalSchema(schema: InternalZodSchema): boolean {
+  const definition = schema._def;
+  if (
+    definition?.typeName === "ZodOptional" ||
+    definition?.typeName === "ZodDefault"
+  ) {
+    return true;
+  }
+  if (definition?.typeName === "ZodEffects" && definition.schema) {
+    return isOptionalSchema(definition.schema);
+  }
+  return false;
 }
 
 function withSchemaDescription(
@@ -39,7 +70,13 @@ function withSchemaDescription(
     : value;
 }
 
-function zodToJsonSchema(schema: unknown): Record<string, unknown> {
+function zodToJsonSchema(
+  schema: unknown,
+  options: {
+    toolName: string;
+    path: string;
+  },
+): Record<string, unknown> {
   const definition = (schema as InternalZodSchema)._def;
   let result: Record<string, unknown>;
   switch (definition?.typeName) {
@@ -66,7 +103,10 @@ function zodToJsonSchema(schema: unknown): Record<string, unknown> {
         items:
           definition.type === undefined
             ? {}
-            : zodToJsonSchema(definition.type),
+            : zodToJsonSchema(definition.type, {
+                toolName: options.toolName,
+                path: `${options.path}.items`,
+              }),
       };
       break;
     case "ZodObject": {
@@ -74,11 +114,14 @@ function zodToJsonSchema(schema: unknown): Record<string, unknown> {
       const properties = Object.fromEntries(
         Object.entries(shape).map(([key, value]) => [
           key,
-          zodToJsonSchema(value),
+          zodToJsonSchema(value, {
+            toolName: options.toolName,
+            path: `${options.path}.properties.${key}`,
+          }),
         ]),
       );
       const required = Object.entries(shape)
-        .filter(([, value]) => value._def?.typeName !== "ZodOptional")
+        .filter(([, value]) => !isOptionalSchema(value))
         .map(([key]) => key);
       result = {
         type: "object",
@@ -89,27 +132,94 @@ function zodToJsonSchema(schema: unknown): Record<string, unknown> {
       break;
     }
     case "ZodOptional":
-    case "ZodNullable":
     case "ZodDefault":
       result = definition.innerType === undefined
         ? {}
-        : zodToJsonSchema(definition.innerType);
+        : zodToJsonSchema(definition.innerType, options);
       break;
     case "ZodEffects":
       result = definition.schema === undefined
         ? {}
-        : zodToJsonSchema(definition.schema);
+        : zodToJsonSchema(definition.schema, options);
       break;
+    case "ZodNullable":
+      throw new ModelToolSchemaError(
+        options.toolName,
+        options.path,
+        "nullable schemas are not supported in the conservative model schema dialect",
+        definition.typeName,
+      );
     case "ZodDiscriminatedUnion":
     case "ZodUnion":
-      result = {
-        anyOf: (definition.options ?? []).map(zodToJsonSchema),
-      };
-      break;
+      throw new ModelToolSchemaError(
+        options.toolName,
+        options.path,
+        "anyOf/oneOf is not supported; use a flat object schema with runtime relationship validation and field descriptions",
+        definition.typeName,
+      );
     default:
-      result = {};
+      throw new ModelToolSchemaError(
+        options.toolName,
+        options.path,
+        `unsupported Zod type ${definition?.typeName ?? "<unknown>"}`,
+        definition?.typeName,
+      );
   }
   return withSchemaDescription(schema, result);
+}
+
+function assertCompatibleModelSchema(
+  value: unknown,
+  options: {
+    toolName: string;
+    path: string;
+  },
+): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) =>
+      assertCompatibleModelSchema(item, {
+        toolName: options.toolName,
+        path: `${options.path}[${index}]`,
+      }),
+    );
+    return;
+  }
+  if (typeof value !== "object" || value === null) {
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  if ("anyOf" in record || "oneOf" in record) {
+    throw new ModelToolSchemaError(
+      options.toolName,
+      options.path,
+      "anyOf/oneOf is not supported in the conservative model schema dialect",
+    );
+  }
+  for (const [key, child] of Object.entries(record)) {
+    assertCompatibleModelSchema(child, {
+      toolName: options.toolName,
+      path: `${options.path}.${key}`,
+    });
+  }
+}
+
+function buildModelInputSchema(tool: ToolDefinition): Record<string, unknown> {
+  const inputSchema = zodToJsonSchema(tool.inputSchema, {
+    toolName: tool.name,
+    path: "inputSchema",
+  });
+  if (inputSchema.type !== "object") {
+    throw new ModelToolSchemaError(
+      tool.name,
+      "inputSchema",
+      'model tool inputSchema must have type "object"',
+    );
+  }
+  assertCompatibleModelSchema(inputSchema, {
+    toolName: tool.name,
+    path: "inputSchema",
+  });
+  return inputSchema;
 }
 
 export function toModelToolDefinition(
@@ -118,7 +228,7 @@ export function toModelToolDefinition(
   return {
     name: tool.name,
     description: tool.description,
-    inputSchema: zodToJsonSchema(tool.inputSchema),
+    inputSchema: buildModelInputSchema(tool),
   };
 }
 

@@ -1,7 +1,12 @@
 import { generativeUiInputSchema } from "@craftingtable/agent-protocol";
 import { defineTool } from "@craftingtable/agent-tools";
 import { describe, expect, it } from "vitest";
-import { buildModelToolList, toModelToolDefinition } from "./context";
+import { z } from "zod";
+import {
+  ModelToolSchemaError,
+  buildModelToolList,
+  toModelToolDefinition,
+} from "./context";
 
 describe("buildModelToolList", () => {
   it("does not expose the legacy skill tool name", () => {
@@ -53,22 +58,79 @@ describe("buildModelToolList", () => {
     expect(JSON.stringify(definition.inputSchema)).not.toContain("oneOf");
   });
 
-  it("does not mark optional default fields as required through ZodDefault", () => {
+  it("does not mark ZodDefault fields as required", () => {
     const tool = defineTool({
-      name: "render_ui",
+      name: "defaults_tool",
       version: "1.0.0",
-      description: "Render declarative UI.",
-      inputSchema: generativeUiInputSchema,
+      description: "Has an optional default.",
+      inputSchema: z.object({
+        query: z.string(),
+        allowCustom: z.boolean().default(true),
+      }),
       sideEffect: false,
       idempotent: false,
-      execute: () => ({ status: "displayed" }),
+      execute: () => ({ ok: true }),
     });
     const definition = toModelToolDefinition(tool);
     const required = (definition.inputSchema as { required?: string[] })
       .required;
 
-    expect(required).toEqual(["version", "mode", "title"]);
+    expect(required).toEqual(["query"]);
     expect(JSON.stringify(definition.inputSchema)).not.toContain("ZodDefault");
+  });
+
+  it("throws when a model schema contains an unsupported Zod type", () => {
+    const tool = defineTool({
+      name: "record_tool",
+      version: "1.0.0",
+      description: "Contains an unsupported record input.",
+      inputSchema: z.object({
+        payload: z.record(z.unknown()),
+      }),
+      sideEffect: false,
+      idempotent: false,
+      execute: () => ({ ok: true }),
+    });
+
+    expect(() => toModelToolDefinition(tool)).toThrow(
+      ModelToolSchemaError,
+    );
+    try {
+      toModelToolDefinition(tool);
+    } catch (error) {
+      expect(error).toMatchObject({
+        toolName: "record_tool",
+        path: "inputSchema.properties.payload",
+        zodType: "ZodRecord",
+      });
+    }
+  });
+
+  it("rejects union keywords in the conservative model schema dialect", () => {
+    const tool = defineTool({
+      name: "union_tool",
+      version: "1.0.0",
+      description: "Contains a union input.",
+      inputSchema: z.object({
+        value: z.union([z.string(), z.number()]),
+      }),
+      sideEffect: false,
+      idempotent: false,
+      execute: () => ({ ok: true }),
+    });
+
+    expect(() => toModelToolDefinition(tool)).toThrow(
+      ModelToolSchemaError,
+    );
+    try {
+      toModelToolDefinition(tool);
+    } catch (error) {
+      expect(error).toMatchObject({
+        toolName: "union_tool",
+        path: "inputSchema.properties.value",
+      });
+      expect((error as Error).message).toContain("anyOf");
+    }
   });
 
   it("preserves render_ui field descriptions without adding union keywords", () => {

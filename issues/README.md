@@ -58,6 +58,7 @@ CraftingTable 的缺陷索引。**维护规范见 [AGENTS.md](./AGENTS.md)**，�
 | [BUG-021](./agent/BUG-021-quiz-sr-only-expands-root-scroll.md) | Quiz 的 sr-only legend 撑出页面外层滚动条 | P2 | 已关闭 | 2026-12-18 |
 | [BUG-022](./agent/BUG-022-render-ui-relational-schema-underspecified.md) | render_ui 模型契约缺少关系约束导致连续无效调用 | P1 | 已关闭 | 2026-12-18 |
 | [BUG-023](./agent/BUG-023-embedded-agent-sidebar-hides-session-titles.md) | 宽侧栏中的最近会话只显示图标 | P2 | 已关闭 | 2026-12-18 |
+| [BUG-024](./agent/BUG-024-model-tool-schema-default-and-silent-degrade.md) | 模型工具 Schema 将默认字段标为 required 并静默降级未知结构 | P1 | 已关闭 | 2026-12-22 |
 
 其它模块尚无登记。出现第一条 issue 时，在 [AGENTS.md](./AGENTS.md) §1 的模块表登记一行，再创建同名目录。
 

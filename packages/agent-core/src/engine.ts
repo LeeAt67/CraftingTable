@@ -27,6 +27,7 @@ import {
   type ToolRegistry,
 } from "@craftingtable/agent-tools";
 import {
+  ModelToolSchemaError,
   buildModelMessages,
   buildModelToolList,
 } from "./context";
@@ -200,6 +201,14 @@ function usageEventData(usage: ModelUsage) {
 function modelFailure(error: unknown, signal: AbortSignal): AgentError {
   if (signal.aborted) {
     return cancelledError();
+  }
+  if (error instanceof ModelToolSchemaError) {
+    return {
+      code: error.code,
+      kind: error.kind,
+      message: error.message,
+      retryable: false,
+    };
   }
   if (error instanceof AgentStreamFailure) {
     return error.agentError;
@@ -681,26 +690,25 @@ async function* executeRun(
       activeSkills,
       maxActiveSkills: options.policies.maxActiveSkills,
     });
-    const request: ModelRequest = {
-      messages: buildModelMessages({
-        ...(stepPlan.instructions === undefined
-          ? {}
-          : { instructions: stepPlan.instructions }),
-        ...(input.history === undefined ? {} : { history: input.history }),
-        userMessage: input.userMessage,
-        activeSkills,
-        conversation,
-      }),
-      tools: buildModelToolList({
-        tools: options.registeredTools,
-        exposedNames: stepPlan.activeToolNames,
-        skillNames: options.enabledSkillNames,
-      }),
-      toolChoice: stepPlan.toolChoice,
-    };
-
     let modelResult: ModelStepResult;
     try {
+      const request: ModelRequest = {
+        messages: buildModelMessages({
+          ...(stepPlan.instructions === undefined
+            ? {}
+            : { instructions: stepPlan.instructions }),
+          ...(input.history === undefined ? {} : { history: input.history }),
+          userMessage: input.userMessage,
+          activeSkills,
+          conversation,
+        }),
+        tools: buildModelToolList({
+          tools: options.registeredTools,
+          exposedNames: stepPlan.activeToolNames,
+          skillNames: options.enabledSkillNames,
+        }),
+        toolChoice: stepPlan.toolChoice,
+      };
       modelResult = yield* runModelStep({
         model: options.model,
         request,

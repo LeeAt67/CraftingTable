@@ -1842,6 +1842,49 @@ git commit -m "docs(agent): close source-aligned runtime hardening"
 
 ---
 
+### Task 8: 模型工具 Schema 兼容性守门
+
+- Goal：消除 `ZodDefault` 被标为 required、未知类型静默降级为 `{}` 以及
+  当前 Provider 不兼容的 `anyOf` / `oneOf`。
+- Files：
+  - `packages/agent-core/src/context.ts`
+  - `packages/agent-core/src/context.test.ts`
+  - `packages/agent-core/src/engine.ts`
+  - `packages/agent-core/src/core.test.ts`
+  - `apps/agent-gateway/src/tools/askQuestion.test.ts`
+
+- [x] **Step 1: 写失败测试**
+
+  1. `context.test.ts` 用真实含 `ZodDefault` 的对象断言默认字段不在
+     `required` 中。
+  2. `context.test.ts` 断言 `z.record()` 和 `z.union()` 抛
+     `ModelToolSchemaError`，错误包含工具名和 Schema 路径。
+  3. `askQuestion.test.ts` 断言 `allowCustom` 不出现在
+     `toModelToolDefinition()` 的 `required` 中。
+  4. `core.test.ts` 断言 Schema 构造失败时不调用模型，Run 以不可重试的
+     `TOOL_INVALID_DEFINITION` 失败。
+
+- [x] **Step 2: 最小实现**
+
+  1. 在 `context.ts` 统一可选包装器判定，并让 `ZodObject.required` 排除
+     `ZodOptional`、`ZodDefault` 和嵌套 `ZodEffects`。
+  2. 为转换器传入路径上下文；未知类型抛 `ModelToolSchemaError`。
+  3. 递归检查保守方言，拒绝 `anyOf` / `oneOf`，要求顶层为 object。
+  4. 将 `buildModelToolList()` 放入 `engine.ts` 的模型步骤 `try` 块，并把
+     `ModelToolSchemaError` 映射为 `TOOL_INVALID_DEFINITION`。
+
+- [x] **Step 3: 验证**
+
+```powershell
+pnpm vitest run packages/agent-core/src/context.test.ts packages/agent-core/src/core.test.ts apps/agent-gateway/src/tools/askQuestion.test.ts
+pnpm typecheck
+pnpm build:packages
+pnpm test:agent:real
+git diff --check
+```
+
+---
+
 ## Final Acceptance Matrix
 
 | 能力 | 测试 / 验证 |
@@ -1853,6 +1896,7 @@ git commit -m "docs(agent): close source-aligned runtime hardening"
 | 标准 `loadSkill` 与 enum | `skills.test.ts`、`core.test.ts` |
 | MiMo 参数修复 | `tool-input.test.ts`、`askQuestion.test.ts` |
 | 修复参数先持久化 | `core.test.ts` |
+| 模型工具 Schema 守门 | `context.test.ts`、`core.test.ts`、`askQuestion.test.ts` |
 | ask_question 阻塞可见性 | `sourceAligned.test.ts`、`server.test.ts` |
 | 取消与 SSE 重连 | `server.test.ts` |
 | Go Step / ToolInvocation 映射 | 现有 Gateway 与 Go 测试 |

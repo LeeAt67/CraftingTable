@@ -322,6 +322,28 @@ Global constraint：
 - `packages/agent-protocol`、`agent-react` 不感知 Provider 或 Core。
 - 不迁移到 `ToolLoopAgent`、`UIMessage`、`useChat` 或 `@ai-sdk/react`。
 
+### 4.8 模型工具 Schema 兼容性守门
+
+模型可见工具 Schema 使用保守方言，不假设任意 Provider 都能可靠解释完整
+JSON Schema：
+
+- 顶层必须是 `type: "object"`。
+- 只生成 `type`、`properties`、`required`、`additionalProperties`、`items`、
+  `enum`、`const` 和 `description`。
+- 不接受 `anyOf` / `oneOf`。联合类型在工具边界改为扁平 object，字段关系由
+  运行时 `superRefine` 校验并写入 `.describe()`。
+- `ZodOptional`、`ZodDefault` 以及被 `ZodEffects` 包裹的可选字段不进入
+  `required`。转换器不把默认值写入模型 Schema，默认值仍由运行时 Zod 补齐。
+- 未识别的 Zod 类型必须抛出 `ModelToolSchemaError`，错误包含工具名、Schema
+  路径和类型名，禁止静默降级为 `{}`。
+- Agent Core 在调用 Provider 前构造模型工具列表。构造失败时以不可重试的
+  `TOOL_INVALID_DEFINITION` 结束 Run，不把宿主契约错误发送给模型或映射成
+  `MODEL_STREAM_FAILED`。
+
+这条守门规则修复的是确定性 harness 缺陷：空 Schema、错误 required、未声明
+的联合结构和不准确错误分类。模型是否生成正确语义仍具有概率性，不能由静态
+Schema 保证；Provider 约束解码和正式评测仍是后续能力。
+
 ## 5. 文件边界
 
 ```text

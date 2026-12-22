@@ -535,6 +535,49 @@ describe("agent core", () => {
     expect(received).toEqual({ enabled: true, tags: ["today"] });
   });
 
+  it("fails before calling the model when a tool schema is incompatible", async () => {
+    const tool = defineTool({
+      name: "broken_schema_tool",
+      version: "1.0.0",
+      description: "Has an unsupported model schema.",
+      inputSchema: z.object({
+        payload: z.record(z.unknown()),
+      }),
+      sideEffect: false,
+      idempotent: true,
+      execute: () => ({ ok: true }),
+    });
+    const model = createModel([
+      [
+        { type: "text-delta", text: "should not run" },
+        { type: "finish", finishReason: "stop" },
+      ],
+    ]);
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry([tool]),
+      store: new RecordingStore(),
+    });
+
+    const events = await collect(
+      core.run({
+        sessionId: "session-1",
+        runId: "run-1",
+        userMessage: "Use the broken tool",
+      }),
+    );
+
+    expect(model.requests).toHaveLength(0);
+    expect(eventData(events, "run-finish")).toMatchObject({
+      status: "failed",
+      error: {
+        code: "TOOL_INVALID_DEFINITION",
+        kind: "tool",
+        retryable: false,
+      },
+    });
+  });
+
   it("retries a model failure only before output starts", async () => {
     const scriptError: ModelEvent = {
       type: "error",
