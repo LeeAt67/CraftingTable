@@ -106,7 +106,7 @@ pnpm test:agent:real: 2 passed
 git diff --check: passed
 ```
 
-修复提交：尚未提交，等待用户确认。
+修复提交：`c02ec65`。
 
 ## 关联
 
