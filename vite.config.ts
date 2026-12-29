@@ -28,6 +28,12 @@ export default defineConfig(({ mode }) => {
         "@craftingtable/agent-core": fileURLToPath(
           new URL("./packages/agent-core/src/index.ts", import.meta.url),
         ),
+        "@craftingtable/agent-eval": fileURLToPath(
+          new URL("./packages/agent-eval/src/index.ts", import.meta.url),
+        ),
+        "@craftingtable/agent-interaction": fileURLToPath(
+          new URL("./packages/agent-interaction/src/index.ts", import.meta.url),
+        ),
         "@craftingtable/agent-tools": fileURLToPath(
           new URL("./packages/agent-tools/src/index.ts", import.meta.url),
         ),

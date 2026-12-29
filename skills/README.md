@@ -55,4 +55,5 @@ skills/
 
 | skill | 用途 |
 | --- | --- |
+| `agent-harness-eval` | 运行和比较 35 条 Agent Harness 真实模型评测，读取 report/traces 并完成失败归因与合入判断 |
 | `worktree-task-flow` | 新需求先建独立 worktree；用户要求时自动合并到主分支、按手册处理冲突并验证 |

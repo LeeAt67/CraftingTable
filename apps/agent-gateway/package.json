@@ -12,6 +12,7 @@
   "dependencies": {
     "@craftingtable/agent": "workspace:*",
     "@craftingtable/agent-core": "workspace:*",
+    "@craftingtable/agent-interaction": "workspace:*",
     "@craftingtable/agent-model": "workspace:*",
     "@craftingtable/agent-protocol": "workspace:*",
     "@craftingtable/agent-skills": "workspace:*",

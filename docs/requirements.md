@@ -60,6 +60,7 @@
 | `AG` | Agent 能力 |
 | `D` | 数据与存储 |
 | `K` | 文档与知识库 |
+| `I` | 面试题与项目表达 |
 
 编号一经使用不复用。删除需求时保留编号，状态改 `已取代`。
 
@@ -134,6 +135,8 @@
 | Q-05 | 测试基线 | P0 | 部分实现 | [验收标准 Q-05](./research/2026-11-05-non-agent-workbench-requirement-research.md)、[测试策略调研 §8 阶段 1](./research/2026-11-06-testing-strategy.md)；后端 122 个 Go 测试、前端 154 个 Vitest 用例已通过，但边界覆盖按分支点核算仍缺口较大：`scheduledSeconds` 负值保护、`today_tools.go` 四条错误路径、`todayStore` 不变量、`apiModel` 五条分支均无用例 |
 | Q-06 | 测试基础设施与质量门禁：覆盖率采集、CI、竞态与随机顺序、不稳定用例检测 | P0 | 待实现 | [测试策略调研 §2.3、§5.4、§8 阶段 0/3](./research/2026-11-06-testing-strategy.md)；实测缺口：无 CI、无 `golangci-lint`、无 ESLint、未装 `@vitest/coverage-v8`、集成测试因独立进程贡献 0% 覆盖率、Playwright `trace` 因未配 `retries` 永不生效 |
 | Q-07 | 测试体系按调研路线落地：边界分类法、书写规范、用例正确性验证 | P0 | 待实现 | [测试策略调研 §4、§6、§7、§8](./research/2026-11-06-testing-strategy.md)；交付物为八类边界分类法、分支清单表、命名与断言规范、变异测试与不稳定用例检测，按 §8 阶段 1/2/4 执行 |
+| Q-08 | 实测问题登记纪律：页面、真实模型或 Provider 联调、集成测试和人工验收中发现的问题必须先登记 issue；暂不能稳定复现的先记为 `待复现` | P1 | 已实现 | [问题跟踪规范](../issues/AGENTS.md)、[根目录 AGENTS](../AGENTS.md) |
+| Q-09 | 单元测试、Gateway 测试与 E2E 测试用例完整性审计：按软件工程测试用例设计方法（等价类、边界值、状态迁移、判定表、场景法等）确认三类测试是否覆盖完全、用例是否完整，并生成补齐缺口的用例清单 | P1 | 提案 | 待补；前置条件：AG-20 Harness 评测落地并合并到 `leeatMVP` 后再确认启动 |
 
 **Q-05、Q-06、Q-07 的边界**：三条需求是有意分开的，避免"测试"变成一个无法验收的巨型条目。
 
@@ -144,6 +147,8 @@
 | Q-07 | **怎么写、怎么确认写对了**：分类法、规范、变异测试 | 规范成文并被 CI 或评审检查；关键函数变异测试通过 |
 
 三者都不包含"覆盖率必须达到某个百分比"——该阈值属于 Q-06 的待决策项（调研文档 §10 Q-01）。
+
+Q-09 是对单元测试、Gateway 测试与 E2E 测试的跨层用例完整性审计，不替代 Q-05/Q-06/Q-07；它依赖 AG-20 合并到 `leeatMVP` 后启动。
 
 ### 3.7 Agent 能力（AG）
 
@@ -170,6 +175,9 @@
 | AG-17 | 为 Agent Chat 增加对话内 Generative UI：受控卡片、指标、比较、图表、测验和阻塞式表单 | P1 | 已实现 | [参考调研](./research/2026-12-16-agent-generative-ui-reference-research.md)、[交互测绘](./research/2026-12-17-chatgpt-generative-ui-interactions-report.md)、[设计](./superpowers/specs/2026-12-16-craftingtable-agent-generative-ui-design.md)、[实施计划](./superpowers/plans/2026-12-16-craftingtable-agent-generative-ui.md) |
 | AG-18 | 为 Generative UI display 增加受控本地视图切换，不创建用户消息或新 Agent Run | P1 | 已实现 | [ChatGPT 交互测绘 §3、§11](./research/2026-12-17-chatgpt-generative-ui-interactions-report.md#3-七类交互语义)、[设计](./superpowers/specs/2026-12-17-craftingtable-agent-generative-ui-local-state-design.md)、[实施计划](./superpowers/plans/2026-12-17-craftingtable-agent-generative-ui-local-state.md) |
 | AG-19 | 为 Agent 增加 Web 搜索能力，允许模型检索公开网页并将结果用于当前对话 | P1 | 提案 | 待补 |
+| AG-20 | 构建可重复的 Agent Harness 评测体系：场景数据集、轨迹与状态评分、故障注入、成本/延迟指标、基线对比和 CI 回归 | P1 | 已实现 | [Agent Harness 评测调研 §1、§6-§10](./research/2026-12-23-craftingtable-agent-harness-evaluation-research.md)、[设计](./superpowers/specs/2026-12-23-craftingtable-agent-harness-eval-design.md)、[实施计划](./superpowers/plans/2026-12-23-craftingtable-agent-harness-eval.md)；与 AG-07 平台化边界见调研 §1.2 |
+| AG-21 | 将 Agent Harness 真实模型评测 SOP 封装为可复用 skill，统一 baseline/candidate 比较、产物读取、失败归因与合入判断 | P2 | 已实现 | [运营 Skill 设计](./superpowers/specs/2026-12-24-agent-harness-eval-operations-skill-design.md)；唯一事实源为 `skills/agent-harness-eval/SKILL.md` |
+| AG-22 | 接入 Bot 集群任务工作流：统一接入 Meegle 缺陷、MR AICR 与 E2E 失败，支持协调员、修复 Worker、质量审查、提交风控、交付员与独立确认台的三阶段协同及审批/风控双令牌、幂等交付 | P1 | 提案 | 待补；现状为独立 Bot 集群确认台（8776）与协调器已运行，尚未接入 CraftingTable |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -222,6 +230,12 @@
 
 **与 AG-03 的关系**：K-02 是 AG-03 的前置约束，不是并列项。AG-03 设计工具审批时必须先确定作用域判定规则，否则写工具一上线就会重复参考项目的事故。
 
+### 3.10 面试题与项目表达（I）
+
+| 编号 | 需求 | 优先级 | 状态 | 调研 / 设计文档 |
+| --- | --- | --- | --- | --- |
+| I-01 | 建立面试题目录，围绕当前项目实际实现归档问题、回答与代码证据 | P2 | 已实现 | [面试题目录说明](./interview/README.md) |
+
 ## 4. 调研与设计文档绑定
 
 正向索引在 §3 的表格里：每条需求指向支撑它的文档。这一节是反向索引：每份文档支撑了哪些需求。新增或更换调研文档时，两处都要改。
@@ -258,6 +272,10 @@
 | [Agent Generative UI 实施计划](./superpowers/plans/2026-12-16-craftingtable-agent-generative-ui.md) | 计划 | AG-17 | 已交付 |
 | [Generative UI 本地视图切换设计](./superpowers/specs/2026-12-17-craftingtable-agent-generative-ui-local-state-design.md) | 设计 | AG-18 | 已实现；白名单 `tabs` block |
 | [Generative UI 本地视图切换计划](./superpowers/plans/2026-12-17-craftingtable-agent-generative-ui-local-state.md) | 计划 | AG-18 | 已交付 |
+| [Agent Harness 评测调研](./research/2026-12-23-craftingtable-agent-harness-evaluation-research.md) | 调研 | AG-20 | 调研完成，已形成设计与实现 |
+| [Agent Harness 评测设计](./superpowers/specs/2026-12-23-craftingtable-agent-harness-eval-design.md) | 设计 | AG-20 | 已实现 |
+| [Agent Harness 评测实施计划](./superpowers/plans/2026-12-23-craftingtable-agent-harness-eval.md) | 计划 | AG-20 | 已交付 |
+| [Agent Harness 评测运营 Skill 设计](./superpowers/specs/2026-12-24-agent-harness-eval-operations-skill-design.md) | 设计 | AG-21 | 已实现；封装 `skills/agent-harness-eval/SKILL.md` |
 | [Skills 与 ReAct 工具循环设计](./superpowers/specs/2026-12-04-craftingtable-agent-skills-react-design.md) | 历史设计 | AG-02、AG-10 | 已被 Agent SDK 设计取代 |
 | [Skills 与 ReAct 工具循环计划](./superpowers/plans/2026-12-04-craftingtable-agent-skills-react.md) | 历史计划 | AG-02、AG-10 | 已冻结 |
 | [Run 恢复 ADR](./architecture/ADR-001-agent-run-recovery.md) | 决策记录 | AG-05 | 已确认 |
@@ -265,6 +283,7 @@
 | [设置持久化与偏好设计](./superpowers/specs/2026-12-22-craftingtable-settings-persistence-design.md) | 设计 | S-03、S-06 | 已实现 |
 | [设置持久化实施计划](./superpowers/plans/2026-12-22-craftingtable-settings-persistence.md) | 计划 | S-03、S-06 | 已交付 |
 | [工程化设计规范](./superpowers/specs/2026-11-05-craftingtable-engineering-design.md) | 规范 | Q-01、Q-05 及全部需求的流程约束 | 已确认 |
+| [面试题目录说明](./interview/README.md) | 说明 | I-01 | 已实现 |
 
 一份文档覆盖多个需求时，在单元格里用编号区间表示。需求被拆到新文档时，旧文档保留在表里并标注"已部分迁移"，方便追溯来源。
 

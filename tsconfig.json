@@ -24,6 +24,10 @@
       "@craftingtable/agent-sse": ["./packages/agent-sse/src/index.ts"],
       "@craftingtable/agent-model": ["./packages/agent-model/src/index.ts"],
       "@craftingtable/agent-core": ["./packages/agent-core/src/index.ts"],
+      "@craftingtable/agent-eval": ["./packages/agent-eval/src/index.ts"],
+      "@craftingtable/agent-interaction": [
+        "./packages/agent-interaction/src/index.ts"
+      ],
       "@craftingtable/agent-tools": ["./packages/agent-tools/src/index.ts"],
       "@craftingtable/agent-skills": ["./packages/agent-skills/src/index.ts"],
       "@craftingtable/agent-observability": [

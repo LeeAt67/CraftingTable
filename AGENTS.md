@@ -65,9 +65,10 @@ CraftingTable 是一个单用户个人事务工作台：React + TypeScript + Vit
 
 1. 缺陷按模块建目录（`issues/docs/`、`issues/today/`…），一个 issue 一个文件，命名为 `BUG-<三位序号>-<slug>.md`。
 2. 每篇必须写齐 S/T/A/R 四段（背景、期望、复现、实际），加上根因、修复建议、验证方式和关联。
-3. **只有页面可复现或确定性测试可复现的问题才登记为 bug**。靠读代码推测的「可能有问题」不算 issue，写进风险观察并标注「未复现」。
-4. 修复时同步改 issue 状态、补提交哈希与回归用例；关闭前必须跑完对应门禁。
-5. 新增或改变状态后同步更新 [issues/README.md](./issues/README.md) 索引，两处不一致视为文档未完成。
+3. **实测中发现的问题必须登记到 `issues/`**：页面实测、真实模型或 Provider 联调、集成测试、人工验收中观察到的问题，都要先记录现象、复现条件、证据和影响。暂时无法稳定复现的问题也保留，状态写 `待复现`，不能因为分支、临时性、未定位根因或暂无失败测试而不记录。
+4. 仅靠读代码推测、没有实际观察的问题不登记为 bug，写进风险观察并标注「未复现」。
+5. 修复时同步改 issue 状态、补提交哈希与回归用例；关闭前必须跑完对应门禁。
+6. 新增或改变状态后同步更新 [issues/README.md](./issues/README.md) 索引，两处不一致视为文档未完成。
 
 需求与缺陷不混用：新需求进 [docs/requirements.md](./docs/requirements.md)，已确认的缺陷进 `issues/`。
 
@@ -75,6 +76,7 @@ CraftingTable 是一个单用户个人事务工作台：React + TypeScript + Vit
 
 | skill | 用途 |
 | --- | --- |
+| `agent-harness-eval` | 运行和比较 35 条 Agent Harness 真实模型评测，读取 report/traces 并完成失败归因与合入判断 |
 | `worktree-task-flow` | 新需求先建独立 worktree；用户要求时自动合并到主分支、按手册处理冲突并验证 |
 
 ## 开发命令

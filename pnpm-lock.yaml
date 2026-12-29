@@ -153,6 +153,9 @@ importers:
       '@craftingtable/agent-core':
         specifier: workspace:*
         version: link:../../packages/agent-core
+      '@craftingtable/agent-interaction':
+        specifier: workspace:*
+        version: link:../../packages/agent-interaction
       '@craftingtable/agent-model':
         specifier: workspace:*
         version: link:../../packages/agent-model
@@ -202,6 +205,61 @@ importers:
       '@craftingtable/agent-skills':
         specifier: workspace:*
         version: link:../agent-skills
+      '@craftingtable/agent-tools':
+        specifier: workspace:*
+        version: link:../agent-tools
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+
+  packages/agent-eval:
+    dependencies:
+      '@craftingtable/agent-core':
+        specifier: workspace:*
+        version: link:../agent-core
+      '@craftingtable/agent-interaction':
+        specifier: workspace:*
+        version: link:../agent-interaction
+      '@craftingtable/agent-model':
+        specifier: workspace:*
+        version: link:../agent-model
+      '@craftingtable/agent-observability':
+        specifier: workspace:*
+        version: link:../agent-observability
+      '@craftingtable/agent-protocol':
+        specifier: workspace:*
+        version: link:../agent-protocol
+      '@craftingtable/agent-skills':
+        specifier: workspace:*
+        version: link:../agent-skills
+      '@craftingtable/agent-tools':
+        specifier: workspace:*
+        version: link:../agent-tools
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^24.3.0
+        version: 24.19.2
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@1.21.7)(jsdom@26.1.0(supports-color@8.1.1))(supports-color@8.1.1)(tsx@4.23.15)
+
+  packages/agent-interaction:
+    dependencies:
+      '@craftingtable/agent-core':
+        specifier: workspace:*
+        version: link:../agent-core
+      '@craftingtable/agent-protocol':
+        specifier: workspace:*
+        version: link:../agent-protocol
       '@craftingtable/agent-tools':
         specifier: workspace:*
         version: link:../agent-tools
