@@ -62,8 +62,15 @@ CraftingTable 的缺陷索引。**维护规范见 [AGENTS.md](./AGENTS.md)**，�
 | [BUG-024](./agent/BUG-024-embedded-session-sidebar-titles-hidden.md) | 窄屏工作台侧边栏的最近会话只显示图标 | P1 | 已关闭 | 2026-12-21 |
 | [BUG-025](./agent/BUG-025-embedded-agent-sidebar-hides-session-titles.md) | 宽侧栏中的最近会话只显示图标（与 BUG-024 同一问题的分支记录） | P2 | 已关闭 | 2026-12-18 |
 | [BUG-026](./agent/BUG-026-model-tool-schema-default-and-silent-degrade.md) | 模型工具 Schema 将默认字段标为 required 并静默降级未知结构 | P1 | 已关闭 | 2026-12-22 |
+| [BUG-027](./agent/BUG-027-tool-compression-exceeds-token-limit.md) | 工具结果压缩在极小预算下仍超过 token 上限 | P3 | 已关闭 | 2026-12-29 |
 
-其它模块尚无登记。出现第一条 issue 时，在 [AGENTS.md](./AGENTS.md) §1 的模块表登记一行，再创建同名目录。
+### settings — 设置
+
+覆盖 `/settings` 域偏好保存、持久化与跨窗口收敛。
+
+| 编号 | 标题 | 级别 | 状态 | 发现日期 |
+| --- | --- | --- | --- | --- |
+| [BUG-001](./settings/BUG-001-settings-save-fetch-failure.md) | 移动端设置保存偶发显示 Failed to fetch | P2 | 待复现 | 2026-12-29 |
 
 ## 未确认的观察（不作为 issue）
 

@@ -21,6 +21,7 @@ issues/
 | --- | --- |
 | `docs/` | 文档工作区：`/docs` 路由、目录树、编辑器、自动保存、搜索、导入导出 |
 | `agent/` | Agent Session、Run、SSE、Gateway 与模型执行链路 |
+| `settings/` | 设置页偏好保存、持久化与跨窗口收敛 |
 
 其它模块（`today/`、`platform/`）在该模块出现第一个 issue 时才建目录，不要预建空目录。
 
