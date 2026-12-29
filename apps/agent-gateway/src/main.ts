@@ -18,6 +18,34 @@ import {
 } from "./tools/knowledge";
 import { createRenderUiTool } from "./tools/renderUi";
 import { createMemoryTools } from "./tools/memory";
+import { createTaskTools } from "./tools/task";
+import { TaskClient } from "./tasks/client";
+import { TaskController } from "./tasks/controller";
+import { recallTaskSystemContext } from "./tasks/context";
+
+async function combinedSystemContext(options: {
+  memoryClient: MemoryClient;
+  taskClient: TaskClient;
+  store: GoHttpAgentStore;
+  sessionId: string;
+}): Promise<string | undefined> {
+  const [memory, task] = await Promise.allSettled([
+    recallMemorySystemContext(options.memoryClient, options.sessionId),
+    recallTaskSystemContext(
+      options.taskClient,
+      options.store,
+      options.sessionId,
+    ),
+  ]);
+  const sections: string[] = [];
+  if (memory.status === "fulfilled" && memory.value) {
+    sections.push(memory.value);
+  }
+  if (task.status === "fulfilled" && task.value) {
+    sections.push(task.value);
+  }
+  return sections.length > 0 ? sections.join("\n\n") : undefined;
+}
 
 async function main() {
   const config = loadGatewayConfig();
@@ -30,6 +58,11 @@ async function main() {
     baseURL: config.goAPIURL,
     token: config.internalToken,
   });
+  const taskClient = new TaskClient({
+    baseURL: config.goAPIURL,
+    token: config.internalToken,
+  });
+  const taskController = new TaskController(taskClient);
   const modelPort = createGatewayModelPort(config);
   const baseTools = createTodayRuntimeTools(config.goAPIURL);
   const instructions =
@@ -39,7 +72,13 @@ async function main() {
     store,
     instructions,
     systemContextProvider: ({ sessionId }) =>
-      recallMemorySystemContext(memoryClient, sessionId),
+      combinedSystemContext({
+        memoryClient,
+        taskClient,
+        store,
+        sessionId,
+      }),
+    taskController,
     ...(modelPort
       ? {
           createCore: ({ runStore, questionBroker, uiBroker }) => {
@@ -56,6 +95,7 @@ async function main() {
               }),
               createRenderUiTool(uiBroker),
               ...createMemoryTools(memoryClient),
+              ...createTaskTools(taskController, store),
             ]);
             const skills = createTodayRuntimeSkills(tools);
             registerKnowledgeRuntimeSkill(skills, tools);

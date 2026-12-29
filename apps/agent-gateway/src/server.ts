@@ -1,12 +1,16 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { z } from "zod";
 import type { AgentStore } from "@craftingtable/agent";
 import type {
   AgentCore,
   AgentRunInput,
 } from "@craftingtable/agent-core";
 import type { ModelMessage } from "@craftingtable/agent-model";
-import { generativeUiSubmissionRequestSchema } from "@craftingtable/agent-protocol";
+import {
+  agentTaskStatuses,
+  generativeUiSubmissionRequestSchema,
+} from "@craftingtable/agent-protocol";
 import {
   QuestionBroker,
   QuestionBrokerError,
@@ -18,10 +22,13 @@ import {
   type BuiltinCoreFactory,
 } from "./runtime/builtin";
 import {
-  createAgentEventStream,
   createSseResponse,
+  runAgentEventStream,
 } from "./runtime/sse";
 import { UiBroker, UiBrokerError } from "./ui/broker";
+import { TaskClientError } from "./tasks/client";
+import type { TaskController } from "./tasks/controller";
+import { GoHttpAgentStoreError } from "./store/goHttpAgentStore";
 
 type GatewayServerOptions = {
   store: AgentStore;
@@ -32,6 +39,7 @@ type GatewayServerOptions = {
     sessionId: string;
     runId: string;
   }) => Promise<string | undefined>;
+  taskController?: TaskController;
   logger?: Pick<Console, "error" | "warn">;
 };
 
@@ -53,11 +61,36 @@ type CancelRequest = {
   runId?: string;
 };
 
+const createTaskRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    goal: z.string().trim().min(1).max(4_000),
+  })
+  .strict();
+
+const updateTaskRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    progressSummary: z.string().trim().max(2_000).optional(),
+    status: z.enum(["open", "completed", "cancelled", "archived"]).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "至少提供一个更新字段",
+  });
+
+const createTaskSessionRequestSchema = z
+  .object({
+    clientRequestId: z.string().trim().min(1).max(200),
+  })
+  .strict();
+
 export function createGatewayServer(options: GatewayServerOptions) {
   const manager = new RunManager();
   const questionBroker = new QuestionBroker();
   const uiBroker = new UiBroker();
   const logger = options.logger ?? console;
+  options.taskController?.setManager(manager);
 
   return createServer(async (request, response) => {
     try {
@@ -65,6 +98,127 @@ export function createGatewayServer(options: GatewayServerOptions) {
       if (request.method === "GET" && url.pathname === "/healthz") {
         writeJson(response, 200, { data: { status: "ok" } });
         return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/agent/tasks") {
+        if (!options.taskController) {
+          writeError(
+            response,
+            503,
+            "AGENT_TASKS_NOT_CONFIGURED",
+            "任务服务尚未配置",
+          );
+          return;
+        }
+        const status = url.searchParams.get("status")?.trim() || undefined;
+        if (
+          status !== undefined &&
+          !agentTaskStatuses.includes(
+            status as (typeof agentTaskStatuses)[number],
+          )
+        ) {
+          writeError(response, 400, "VALIDATION_ERROR", "任务状态无效");
+          return;
+        }
+        const rawLimit = url.searchParams.get("limit")?.trim();
+        const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+        if (
+          limit !== undefined &&
+          (!Number.isInteger(limit) || limit < 1 || limit > 200)
+        ) {
+          writeError(response, 400, "VALIDATION_ERROR", "任务数量无效");
+          return;
+        }
+        const items = await options.taskController.list({
+          ...(status === undefined
+            ? {}
+            : { status: status as (typeof agentTaskStatuses)[number] }),
+          ...(limit === undefined ? {} : { limit }),
+        });
+        writeJson(response, 200, { data: { items } });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/agent/tasks") {
+        if (!options.taskController) {
+          writeError(
+            response,
+            503,
+            "AGENT_TASKS_NOT_CONFIGURED",
+            "任务服务尚未配置",
+          );
+          return;
+        }
+        const parsed = createTaskRequestSchema.safeParse(
+          await readJson<unknown>(request),
+        );
+        if (!parsed.success) {
+          writeError(response, 400, "VALIDATION_ERROR", "任务参数无效");
+          return;
+        }
+        writeJson(response, 200, {
+          data: await options.taskController.create(parsed.data),
+        });
+        return;
+      }
+      const taskSessionMatch = url.pathname.match(
+        /^\/api\/agent\/tasks\/([^/]+)\/sessions$/,
+      );
+      if (request.method === "POST" && taskSessionMatch) {
+        if (!options.taskController) {
+          writeError(
+            response,
+            503,
+            "AGENT_TASKS_NOT_CONFIGURED",
+            "任务服务尚未配置",
+          );
+          return;
+        }
+        const parsed = createTaskSessionRequestSchema.safeParse(
+          await readJson<unknown>(request),
+        );
+        if (!parsed.success) {
+          writeError(response, 400, "VALIDATION_ERROR", "任务会话参数无效");
+          return;
+        }
+        const taskId = decodeURIComponent(taskSessionMatch[1]);
+        writeJson(response, 200, {
+          data: await options.taskController.createSession(
+            taskId,
+            parsed.data,
+          ),
+        });
+        return;
+      }
+      const taskMatch = url.pathname.match(/^\/api\/agent\/tasks\/([^/]+)$/);
+      if (taskMatch) {
+        if (!options.taskController) {
+          writeError(
+            response,
+            503,
+            "AGENT_TASKS_NOT_CONFIGURED",
+            "任务服务尚未配置",
+          );
+          return;
+        }
+        const taskId = decodeURIComponent(taskMatch[1]);
+        if (request.method === "GET") {
+          writeJson(response, 200, {
+            data: await options.taskController.get(taskId),
+          });
+          return;
+        }
+        if (request.method === "PATCH") {
+          const parsed = updateTaskRequestSchema.safeParse(
+            await readJson<unknown>(request),
+          );
+          if (!parsed.success) {
+            writeError(response, 400, "VALIDATION_ERROR", "任务更新参数无效");
+            return;
+          }
+          writeJson(response, 200, {
+            data: await options.taskController.update(taskId, parsed.data),
+          });
+          return;
+        }
       }
       if (request.method === "POST" && url.pathname === "/api/agent/session/create") {
         const body = await readJson<{ clientRequestId: string }>(request);
@@ -250,6 +404,17 @@ export function createGatewayServer(options: GatewayServerOptions) {
             return;
           }
         }
+        let taskIdForRun: string | undefined;
+        if (options.taskController) {
+          try {
+            const session = await options.store.getSession({
+              sessionId: body.sessionId,
+            });
+            taskIdForRun = session.session.taskId;
+          } catch {
+            taskIdForRun = undefined;
+          }
+        }
         const run = await options.store.createRun({
           sessionId: body.sessionId,
           clientRequestId: body.clientRequestId,
@@ -296,6 +461,9 @@ export function createGatewayServer(options: GatewayServerOptions) {
           response.writeHead(204);
           response.end();
           return;
+        }
+        if (taskIdForRun && options.taskController) {
+          await options.taskController.broadcastTaskUpdateById(taskIdForRun);
         }
         const adapter = new AgentStoreRunAdapter({
           store: options.store,
@@ -367,13 +535,22 @@ export function createGatewayServer(options: GatewayServerOptions) {
             ? {}
             : { instructions: options.instructions }),
         };
-        const stream = createAgentEventStream({
+        void runAgentEventStream({
           core,
           input: agentInput,
           signal: managedRun.abortController.signal,
           runId: run.runId,
           manager,
-          onEvent: (event) => adapter.observe(event),
+          onEvent: (event) => {
+            adapter.observe(event);
+            if (
+              event.type === "plan-update" &&
+              taskIdForRun &&
+              options.taskController
+            ) {
+              void options.taskController.broadcastTaskUpdateById(taskIdForRun);
+            }
+          },
           onEnd: async () => {
             try {
               await adapter.finalizeObserved(
@@ -390,6 +567,11 @@ export function createGatewayServer(options: GatewayServerOptions) {
             } finally {
               questionBroker.clearRun(run.runId);
               uiBroker.clearRun(run.runId);
+              if (taskIdForRun && options.taskController) {
+                await options.taskController
+                  .broadcastTaskUpdateById(taskIdForRun)
+                  .catch(() => undefined);
+              }
             }
           },
         });
@@ -397,7 +579,6 @@ export function createGatewayServer(options: GatewayServerOptions) {
           createSseResponse({
             manager,
             runId: run.runId,
-            stream,
           }),
           response,
         );
@@ -433,6 +614,23 @@ export function createGatewayServer(options: GatewayServerOptions) {
         error,
       });
       if (!response.headersSent) {
+        if (error instanceof GoHttpAgentStoreError) {
+          writeError(response, error.status, error.code, error.message);
+          return;
+        }
+        if (error instanceof TaskClientError) {
+          writeError(
+            response,
+            error.status,
+            error.code,
+            error.message,
+          );
+          return;
+        }
+        if (error instanceof z.ZodError) {
+          writeError(response, 400, "VALIDATION_ERROR", "请求参数无效");
+          return;
+        }
         writeError(
           response,
           500,

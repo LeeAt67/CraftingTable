@@ -11,6 +11,7 @@ import SettingsPage from "@/pages/settings";
 import TodayPage from "@/pages/today";
 
 const AgentPage = lazy(() => import("@/pages/agent"));
+const AgentTaskPage = lazy(() => import("@/pages/agent/taskPage"));
 
 export const routes: RouteObject[] = [
   {
@@ -29,6 +30,14 @@ export const routes: RouteObject[] = [
             element: (
               <Suspense fallback={<AgentRouteFallback />}>
                 <AgentPage />
+              </Suspense>
+            ),
+          },
+          {
+            path: "tasks/:taskId",
+            element: (
+              <Suspense fallback={<AgentRouteFallback />}>
+                <AgentTaskPage />
               </Suspense>
             ),
           },

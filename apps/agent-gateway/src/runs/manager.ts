@@ -1,4 +1,14 @@
+import type { AgentEvent } from "@craftingtable/agent-protocol";
+import { encodeSseMessage } from "@craftingtable/agent-sse";
 import { RunJournal } from "./journal";
+
+type UnsequencedAgentEvent = AgentEvent extends infer Event
+  ? Event extends AgentEvent
+    ? Omit<Event, "seq">
+    : never
+  : never;
+
+const textDecoder = new TextDecoder();
 
 export type GatewayRun = {
   runId: string;
@@ -50,6 +60,33 @@ export class RunManager {
 
   get(runId: string): GatewayRun | undefined {
     return this.runs.get(runId);
+  }
+
+  publishEvent(
+    runId: string,
+    event: UnsequencedAgentEvent,
+  ): AgentEvent | undefined {
+    const run = this.runs.get(runId);
+    if (!run || run.journal.isClosed) {
+      return undefined;
+    }
+    let published: AgentEvent | undefined;
+    run.journal.appendWithSequence((sequence) => {
+      const next = { ...event, seq: sequence } as AgentEvent;
+      published = next;
+      return textDecoder.decode(
+        encodeSseMessage({
+          event: next.type,
+          id: String(sequence),
+          data: JSON.stringify(next),
+        }),
+      );
+    });
+    return published;
+  }
+
+  finishEvents(runId: string, error?: unknown): void {
+    this.runs.get(runId)?.journal.close(error);
   }
 
   activeForSession(sessionId: string): GatewayRun | undefined {

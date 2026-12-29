@@ -101,4 +101,54 @@ describe("useAgent", () => {
       );
     });
   });
+
+  it("forwards streamed events, including task-update, to onEvent", async () => {
+    const taskUpdate: AgentEvent = {
+      version: 1,
+      id: "event-task-update",
+      seq: 6,
+      type: "task-update",
+      sessionId: "session-1",
+      runId: "run-1",
+      timestamp: "2026-12-04T00:00:00.000Z",
+      data: {
+        id: "task-1",
+        title: "准备评审",
+        goal: "整理材料",
+        status: "in_progress",
+        source: { type: "manual" },
+        planRevision: 1,
+        progressSummary: "进行中",
+        createdAt: "2026-12-04T00:00:00.000Z",
+        updatedAt: "2026-12-04T00:00:01.000Z",
+      },
+    };
+    const transport = {
+      send: vi.fn(async ({ onEvent }: { onEvent: (event: AgentEvent) => void }) => {
+        for (const event of [...runEvents, taskUpdate]) {
+          onEvent(event);
+        }
+        return {};
+      }),
+      reconnect: vi.fn(),
+      cancel: vi.fn(),
+    };
+    const onEvent = vi.fn();
+    const { result } = renderHook(() =>
+      useAgent({
+        apiBase: "/api/agent",
+        sessionId: "session-1",
+        transport,
+        onEvent,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.sendMessage({ text: "hello" });
+    });
+
+    expect(onEvent).toHaveBeenCalledTimes(6);
+    expect(onEvent).toHaveBeenCalledWith(runEvents[0]);
+    expect(onEvent).toHaveBeenCalledWith(taskUpdate);
+  });
 });

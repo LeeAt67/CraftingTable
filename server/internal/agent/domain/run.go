@@ -15,6 +15,7 @@ const (
 type Run struct {
 	ID                 string    `json:"id"`
 	SessionID          string    `json:"sessionId"`
+	TaskID             *string   `json:"taskId,omitempty"`
 	UserMessageID      string    `json:"userMessageId"`
 	AssistantMessageID string    `json:"assistantMessageId"`
 	Status             RunStatus `json:"status"`

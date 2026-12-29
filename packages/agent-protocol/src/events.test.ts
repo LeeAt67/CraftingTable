@@ -202,6 +202,17 @@ describe("agent protocol events", () => {
         explanation: "",
         steps: [{ id: "step-1", title: "确认", status: "pending" }],
       },
+      "task-update": {
+        id: "task-1",
+        title: "准备评审",
+        goal: "整理评审材料",
+        status: "in_progress",
+        source: { type: "manual" },
+        planRevision: 1,
+        progressSummary: "已确认范围",
+        createdAt: "2026-12-04T00:00:00.000Z",
+        updatedAt: "2026-12-04T00:00:01.000Z",
+      },
       "tool-start": {
         invocationId: "invocation-1",
         providerCallId: "call-1",

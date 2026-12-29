@@ -28,6 +28,9 @@ export const agentErrorCodes = [
   "AGENT_UI_NOT_FOUND",
   "AGENT_UI_ALREADY_SUBMITTED",
   "AGENT_UI_INVALID_VALUES",
+  "AGENT_TASK_NOT_FOUND",
+  "AGENT_TASK_INVALID",
+  "AGENT_TASKS_NOT_CONFIGURED",
   "PROTOCOL_INVALID_METADATA",
   "PROTOCOL_UNEXPECTED_EOF",
   "INTERNAL_ERROR",
@@ -86,6 +89,7 @@ export type Result<T, E extends AgentError = AgentError> =
 export type AgentSession = {
   id: string;
   title: string;
+  taskId?: string;
   createdAt: string;
   updatedAt: string;
 };

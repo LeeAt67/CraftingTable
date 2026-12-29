@@ -57,6 +57,11 @@ func (c *InternalGatewayController) Register(router *httpapi.Router) {
 		"POST /internal/agent/memory/search":           c.searchMemories,
 		"POST /internal/agent/memory/delete":           c.deleteMemory,
 		"GET /internal/agent/memory/list":              c.listMemories,
+		"POST /internal/agent/task/create":             c.createTask,
+		"GET /internal/agent/task/list":                c.listTasks,
+		"GET /internal/agent/task/get":                 c.getTask,
+		"POST /internal/agent/task/update":             c.updateTask,
+		"POST /internal/agent/task/session/create":     c.createTaskSession,
 	}
 	for pattern, handler := range routes {
 		router.Handle(pattern, c.authorize(handler))
@@ -104,6 +109,7 @@ func isLoopbackRequest(r *http.Request) bool {
 
 type internalCreateSessionRequest struct {
 	ClientRequestID string `json:"clientRequestId"`
+	TaskID          string `json:"taskId,omitempty"`
 }
 
 func (c *InternalGatewayController) createSession(
@@ -112,7 +118,8 @@ func (c *InternalGatewayController) createSession(
 ) {
 	var request internalCreateSessionRequest
 	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
-		!validAgentIdentifier(request.ClientRequestID) {
+		!validAgentIdentifier(request.ClientRequestID) ||
+		(request.TaskID != "" && !validAgentIdentifier(request.TaskID)) {
 		failValidation(w, r, "会话参数无效")
 		return
 	}
@@ -126,6 +133,7 @@ func (c *InternalGatewayController) createSession(
 		core.CreateSessionRecord{
 			ClientRequestID: request.ClientRequestID,
 			RequestHash:     hash,
+			TaskID:          request.TaskID,
 		},
 	)
 	if err != nil {

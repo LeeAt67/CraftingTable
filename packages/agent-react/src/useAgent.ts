@@ -30,6 +30,7 @@ export type UseAgentOptions = {
   fetch?: AgentEventTransportOptions["fetch"];
   headers?: HeadersInit;
   onError?: (error: Error) => void;
+  onEvent?: (event: AgentEvent) => void;
 };
 
 export type UseAgentHelpers = {
@@ -170,9 +171,10 @@ export function useAgent(options: UseAgentOptions): UseAgentHelpers {
 
   const handleEvent = useCallback(
     (event: AgentEvent) => {
+      options.onEvent?.(event);
       commit(reduceAgentEvent(stateRef.current, event));
     },
-    [commit],
+    [commit, options.onEvent],
   );
 
   useEffect(() => {

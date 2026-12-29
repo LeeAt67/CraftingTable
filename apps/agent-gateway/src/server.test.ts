@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentCore,
   AgentRunInput,
@@ -14,6 +14,9 @@ import { createGatewayServer } from "./server";
 import { MemoryAgentStore } from "./store/memoryAgentStore";
 import { createAskQuestionTool } from "./tools/askQuestion";
 import { createRenderUiTool } from "./tools/renderUi";
+import { TaskClientError } from "./tasks/client";
+import { TaskController } from "./tasks/controller";
+import { GoHttpAgentStoreError } from "./store/goHttpAgentStore";
 
 const servers: Array<{ close: (callback: (error?: Error) => void) => void }> = [];
 
@@ -1366,5 +1369,302 @@ describe("Agent Gateway", () => {
         }),
       ]),
     );
+  });
+
+  it("proxies task routes and returns unified upstream task errors", async () => {
+    const store = new MemoryAgentStore();
+    const task = {
+      id: "task-1",
+      title: "准备评审",
+      goal: "整理材料",
+      status: "open" as const,
+      source: { type: "manual" as const },
+      planRevision: 0,
+      progressSummary: "",
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:01.000Z",
+    };
+    const detail = {
+      task,
+      sessions: [
+        {
+          id: "session-1",
+          title: "新会话",
+          taskId: task.id,
+          createdAt: task.createdAt,
+          updatedAt: task.updatedAt,
+        },
+      ],
+      events: [],
+      actions: [],
+    };
+    const calls: Array<{ op: string; args: unknown[] }> = [];
+    const client = {
+      list: async (input: unknown) => {
+        calls.push({ op: "list", args: [input] });
+        return [task];
+      },
+      create: async (input: unknown) => {
+        calls.push({ op: "create", args: [input] });
+        return task;
+      },
+      get: async (taskId: string) => {
+        calls.push({ op: "get", args: [taskId] });
+        if (taskId === "missing") {
+          throw new TaskClientError(
+            404,
+            "AGENT_TASK_NOT_FOUND",
+            "任务不存在",
+          );
+        }
+        return detail;
+      },
+      update: async (taskId: string, input: unknown) => {
+        calls.push({ op: "update", args: [taskId, input] });
+        return task;
+      },
+      createSession: async (taskId: string, input: unknown) => {
+        calls.push({ op: "createSession", args: [taskId, input] });
+        return { task, session: detail.sessions[0] };
+      },
+    };
+    const controller = new TaskController(client as never);
+    const baseURL = await startGateway(builtinTextCore("unused"), store, {
+      taskController: controller,
+      logger: { error: vi.fn(), warn: vi.fn() },
+    });
+
+    const list = await getJson(
+      `${baseURL}/api/agent/tasks?status=open&limit=5`,
+    );
+    expect(list.response.status).toBe(200);
+    expect(list.body).toEqual({ data: { items: [task] } });
+    expect(calls[0]).toEqual({
+      op: "list",
+      args: [{ status: "open", limit: 5 }],
+    });
+
+    const invalidList = await getJson(
+      `${baseURL}/api/agent/tasks?status=bogus`,
+    );
+    expect(invalidList.response.status).toBe(400);
+    expect(invalidList.body.error.code).toBe("VALIDATION_ERROR");
+
+    const created = await postJson(`${baseURL}/api/agent/tasks`, {
+      title: "准备评审",
+      goal: "整理材料",
+    });
+    expect(created.response.status).toBe(200);
+    expect(created.body.data.task.id).toBe("task-1");
+
+    const invalidCreate = await postJson(`${baseURL}/api/agent/tasks`, {
+      title: "",
+      goal: "",
+    });
+    expect(invalidCreate.response.status).toBe(400);
+
+    const fetched = await getJson(`${baseURL}/api/agent/tasks/task-1`);
+    expect(fetched.response.status).toBe(200);
+    expect(fetched.body.data.task.id).toBe("task-1");
+    expect(fetched.body.data.sessions[0].taskId).toBe("task-1");
+
+    const missing = await getJson(`${baseURL}/api/agent/tasks/missing`);
+    expect(missing.response.status).toBe(404);
+    expect(missing.body.error).toMatchObject({
+      code: "AGENT_TASK_NOT_FOUND",
+      kind: "not_found",
+      message: "任务不存在",
+    });
+
+    const patchedResponse = await fetch(
+      `${baseURL}/api/agent/tasks/task-1`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ progressSummary: "一半" }),
+      },
+    );
+    const patched = await patchedResponse.json();
+    expect(patchedResponse.status).toBe(200);
+    expect(patched.data.task.id).toBe("task-1");
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        { op: "update", args: ["task-1", { progressSummary: "一半" }] },
+      ]),
+    );
+
+    const invalidPatch = await fetch(
+      `${baseURL}/api/agent/tasks/task-1`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      },
+    );
+    expect(invalidPatch.status).toBe(400);
+
+    const taskSession = await postJson(
+      `${baseURL}/api/agent/tasks/task-1/sessions`,
+      { clientRequestId: "session-request-1" },
+    );
+    expect(taskSession.response.status).toBe(200);
+    expect(taskSession.body.data.session.taskId).toBe("task-1");
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        {
+          op: "createSession",
+          args: ["task-1", { clientRequestId: "session-request-1" }],
+        },
+      ]),
+    );
+  });
+
+  it("accepts taskId on session creation and returns 404 for a missing task", async () => {
+    class MissingTaskStore extends MemoryAgentStore {
+      override async createSession(input: {
+        clientRequestId: string;
+        taskId?: string;
+      }) {
+        if (input.taskId === "missing") {
+          throw new GoHttpAgentStoreError(404, {
+            code: "AGENT_TASK_NOT_FOUND",
+            kind: "not_found",
+            message: "任务不存在",
+            retryable: false,
+          });
+        }
+        return super.createSession(input);
+      }
+    }
+    const store = new MissingTaskStore();
+    const baseURL = await startGateway(builtinTextCore("unused"), store, {
+      logger: { error: vi.fn(), warn: vi.fn() },
+    });
+
+    const created = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-task",
+      taskId: "task-1",
+    });
+    expect(created.response.status).toBe(200);
+    expect(created.body.data.session.taskId).toBe("task-1");
+
+    const missing = await postJson(`${baseURL}/api/agent/session/create`, {
+      clientRequestId: "session-request-missing",
+      taskId: "missing",
+    });
+    expect(missing.response.status).toBe(404);
+    expect(missing.body.error).toMatchObject({
+      code: "AGENT_TASK_NOT_FOUND",
+      kind: "not_found",
+    });
+  });
+
+  it("emits task-update in a task-bound chat but not in ordinary chat", async () => {
+    const store = new MemoryAgentStore();
+    const task = {
+      id: "task-1",
+      title: "准备评审",
+      goal: "整理材料",
+      status: "in_progress" as const,
+      source: { type: "manual" as const },
+      planRevision: 0,
+      progressSummary: "进行中",
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:01.000Z",
+    };
+    const created = await store.createSession({
+      clientRequestId: "session-request-task-chat",
+      taskId: "task-1",
+    });
+    const taskSessionId = created.session.id;
+    let getCalls = 0;
+    const client = {
+      list: async () => [],
+      create: async () => task,
+      get: async () => {
+        getCalls += 1;
+        return {
+          task,
+          sessions: [
+            {
+              id: taskSessionId,
+              title: "新会话",
+              taskId: "task-1",
+              createdAt: task.createdAt,
+              updatedAt: task.updatedAt,
+            },
+          ],
+          events: [],
+          actions: [],
+        };
+      },
+      update: async () => task,
+      createSession: async () => ({
+        task,
+        session: {
+          id: taskSessionId,
+          title: "新会话",
+          taskId: "task-1",
+          createdAt: task.createdAt,
+          updatedAt: task.updatedAt,
+        },
+      }),
+    };
+    const serverWithTasks = createGatewayServer({
+      store,
+      core: builtinTextCore("好的"),
+      taskController: new TaskController(client as never),
+    });
+    servers.push(serverWithTasks);
+    await new Promise<void>((resolve) =>
+      serverWithTasks.listen(0, "127.0.0.1", resolve),
+    );
+    const taskBaseURL = `http://127.0.0.1:${(serverWithTasks.address() as AddressInfo).port}`;
+
+    const taskChat = await fetch(`${taskBaseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: taskSessionId,
+        clientRequestId: "task-chat-request-1",
+        messages: [
+          {
+            id: "task-user-message-1",
+            role: "user",
+            parts: [{ type: "text", text: "继续" }],
+          },
+        ],
+      }),
+    });
+    expect(taskChat.status).toBe(200);
+    const taskStream = await taskChat.text();
+    expect(taskStream).toContain("event: task-update");
+    expect(taskStream).toContain('"id":"task-1"');
+    expect(taskStream).toContain("event: run-finish");
+    expect(getCalls).toBeGreaterThanOrEqual(1);
+    const callsAfterTaskChat = getCalls;
+
+    const ordinary = await store.createSession({
+      clientRequestId: "session-request-ordinary",
+    });
+    expect(ordinary.session.taskId).toBeUndefined();
+    expect(getCalls).toBe(callsAfterTaskChat);
+    const ordinaryChat = await fetch(`${taskBaseURL}/api/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: ordinary.session.id,
+        clientRequestId: "ordinary-chat-request-1",
+        messages: [
+          {
+            id: "ordinary-user-message-1",
+            role: "user",
+            parts: [{ type: "text", text: "你好" }],
+          },
+        ],
+      }),
+    });
+    expect(ordinaryChat.status).toBe(200);
+    expect(await ordinaryChat.text()).not.toContain("task-update");
   });
 });

@@ -400,4 +400,69 @@ describe("GoHttpAgentStore", () => {
     expect(requestUrl).toBe("/internal/agent/plan/save");
     expect(requestBody).toEqual({ runId: "run-1", plan });
   });
+
+  it("forwards taskId when creating a task session and preserves not-found errors", async () => {
+    let requestUrl = "";
+    let requestBody: unknown;
+    let mode: "ok" | "missing" = "ok";
+    const baseURL = await startServer(async (request, response) => {
+      requestUrl = request.url ?? "";
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) {
+        chunks.push(Buffer.from(chunk));
+      }
+      requestBody = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      response.setHeader("content-type", "application/json");
+      if (mode === "missing") {
+        response.statusCode = 404;
+        response.end(
+          JSON.stringify({
+            error: {
+              code: "AGENT_TASK_NOT_FOUND",
+              kind: "not_found",
+              message: "任务不存在",
+              retryable: false,
+            },
+          }),
+        );
+        return;
+      }
+      response.end(
+        JSON.stringify({
+          data: {
+            session: {
+              id: "session-1",
+              title: "新会话",
+              taskId: "task-1",
+              createdAt: "2026-12-30T00:00:00.000Z",
+              updatedAt: "2026-12-30T00:00:00.000Z",
+            },
+          },
+        }),
+      );
+    });
+    const store = new GoHttpAgentStore({ baseURL, token: "test-token" });
+
+    await store.createSession({
+      clientRequestId: "session-request-1",
+      taskId: "task-1",
+    });
+
+    expect(requestUrl).toBe("/internal/agent/session/create");
+    expect(requestBody).toEqual({
+      clientRequestId: "session-request-1",
+      taskId: "task-1",
+    });
+
+    mode = "missing";
+    const error = await store
+      .createSession({ clientRequestId: "session-request-2", taskId: "missing" })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(GoHttpAgentStoreError);
+    expect(error).toMatchObject({
+      status: 404,
+      code: "AGENT_TASK_NOT_FOUND",
+      kind: "not_found",
+    });
+  });
 });

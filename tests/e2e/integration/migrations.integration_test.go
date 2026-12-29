@@ -58,6 +58,7 @@ func TestSQLiteMigrationsAreRecordedAndChecksumGuarded(t *testing.T) {
 		"009_agent_memories.sql",
 		"010_agent_context_snapshot.sql",
 		"011_agent_plan_part.sql",
+		"012_agent_tasks.sql",
 	} {
 		if len(applied[name]) != 64 {
 			t.Fatalf("migration %s checksum = %q", name, applied[name])
@@ -77,6 +78,178 @@ func TestSQLiteMigrationsAreRecordedAndChecksumGuarded(t *testing.T) {
 	_, err = testkit.OpenSQLite(ctx, path)
 	if err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("reopen error = %v, want checksum mismatch", err)
+	}
+}
+
+func TestSQLiteMigration012PreservesLegacySessionsRunsAndPlans(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "task-ledger-migration.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		CREATE TABLE schema_migrations (
+		  name TEXT PRIMARY KEY,
+		  checksum TEXT NOT NULL,
+		  applied_at TEXT NOT NULL
+		)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"001_initial.sql",
+		"002_agent.sql",
+		"003_agent_reasoning.sql",
+		"004_item_deletion_and_time.sql",
+		"005_agent_tools.sql",
+		"006_docs.sql",
+		"007_agent_tool_skill.sql",
+		"008_settings.sql",
+		"009_agent_memories.sql",
+		"010_agent_context_snapshot.sql",
+		"011_agent_plan_part.sql",
+	} {
+		body, contentErr := testkit.MigrationContent(name)
+		if contentErr != nil {
+			t.Fatal(contentErr)
+		}
+		checksum, checksumErr := testkit.MigrationChecksum(name)
+		if checksumErr != nil {
+			t.Fatal(checksumErr)
+		}
+		if _, execErr := db.ExecContext(ctx, body); execErr != nil {
+			t.Fatalf("apply %s: %v", name, execErr)
+		}
+		if _, execErr := db.ExecContext(
+			ctx,
+			`INSERT INTO schema_migrations (name, checksum, applied_at)
+			 VALUES (?, ?, '2026-12-29T00:00:00.000Z')`,
+			name,
+			checksum,
+		); execErr != nil {
+			t.Fatalf("record %s: %v", name, execErr)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO agent_sessions (
+		  id, title, client_request_id, activity_seq, created_at, updated_at
+		) VALUES (
+		  'legacy-task-agent-session', '旧会话', 'legacy-session-request', 0,
+		  '2026-12-29T00:00:00.000Z', '2026-12-29T00:00:00.000Z'
+		);
+		INSERT INTO agent_messages (
+		  id, session_id, seq, role, status, active_run_id, user_message_id,
+		  created_at, updated_at
+		) VALUES
+		  ('legacy-user', 'legacy-task-agent-session', 1, 'user', 'complete',
+		   NULL, NULL, '2026-12-29T00:00:00.000Z',
+		   '2026-12-29T00:00:00.000Z'),
+		  ('legacy-assistant', 'legacy-task-agent-session', 2, 'assistant',
+		   'streaming', 'legacy-run', 'legacy-user',
+		   '2026-12-29T00:00:00.000Z', '2026-12-29T00:00:00.000Z');
+		INSERT INTO agent_runs (
+		  id, session_id, user_message_id, assistant_message_id, status,
+		  client_request_id, next_event_sequence, started_at, created_at,
+		  updated_at
+		) VALUES (
+		  'legacy-run', 'legacy-task-agent-session', 'legacy-user',
+		  'legacy-assistant', 'running', 'legacy-run-request', 1,
+		  '2026-12-29T00:00:00.000Z', '2026-12-29T00:00:00.000Z',
+		  '2026-12-29T00:00:00.000Z'
+		);
+		INSERT INTO agent_message_parts (
+		  id, message_id, run_id, part_index, type, status, text_content,
+		  plan_json, created_at, updated_at
+		) VALUES
+		  ('legacy-plan-part', 'legacy-assistant', 'legacy-run', 0, 'plan',
+		   'streaming', '',
+		   '{"planId":"plan-1","revision":1,"explanation":"旧计划","steps":[{"id":"step-1","title":"确认","status":"pending"}]}',
+		   '2026-12-29T00:00:00.000Z', '2026-12-29T00:00:00.000Z'),
+		  ('legacy-text-part', 'legacy-assistant', 'legacy-run', 1, 'text',
+		   'streaming', '旧正文', NULL,
+		   '2026-12-29T00:00:00.000Z', '2026-12-29T00:00:00.000Z');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := testkit.OpenSQLite(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	detail, err := store.GetAgentSession(ctx, "legacy-task-agent-session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Session.TaskID != nil {
+		t.Fatalf("legacy session taskId = %v, want nil", detail.Session.TaskID)
+	}
+	if detail.ActiveRun == nil {
+		t.Fatal("legacy active run was not preserved")
+	}
+	foundPlan := false
+	foundText := false
+	for _, part := range detail.MessageParts {
+		if part.ID == "legacy-plan-part" && part.Plan != nil &&
+			part.Plan.PlanID == "plan-1" {
+			foundPlan = true
+		}
+		if part.ID == "legacy-text-part" && part.Text == "旧正文" {
+			foundText = true
+		}
+	}
+	if !foundPlan || !foundText {
+		t.Fatalf("legacy parts after 012 = %#v", detail.MessageParts)
+	}
+
+	verification, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer verification.Close()
+	for table, column := range map[string]string{
+		"agent_sessions": "task_id",
+		"agent_runs":     "task_id",
+	} {
+		var count int
+		if err := verification.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`,
+			table,
+			column,
+		).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("%s.%s column count = %d, want 1", table, column, count)
+		}
+	}
+	var legacyRunTaskID sql.NullString
+	if err := verification.QueryRowContext(
+		ctx,
+		`SELECT task_id FROM agent_runs WHERE id = 'legacy-run'`,
+	).Scan(&legacyRunTaskID); err != nil {
+		t.Fatal(err)
+	}
+	if legacyRunTaskID.Valid {
+		t.Fatalf("legacy run task_id = %q, want NULL", legacyRunTaskID.String)
+	}
+	for _, table := range []string{"agent_tasks", "agent_task_events"} {
+		var count int
+		if err := verification.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`,
+			table,
+		).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("table %s count = %d, want 1", table, count)
+		}
 	}
 }
 

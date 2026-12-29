@@ -97,6 +97,7 @@ export type CompleteRunInput = {
 export type AgentStore = {
   createSession(input: {
     clientRequestId: string;
+    taskId?: string;
   }): Promise<{ session: AgentSession }>;
   listSessions(): Promise<AgentSession[]>;
   getSession(input: { sessionId: string }): Promise<SessionDetail>;

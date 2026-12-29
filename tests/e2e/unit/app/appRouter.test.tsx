@@ -40,7 +40,7 @@ describe("AppRouter", () => {
     expect(
       await screen.findByRole(
         "heading",
-        { name: "Agent" },
+        { name: "我的 Agent" },
         { timeout: 5_000 },
       ),
     ).toBeVisible();
@@ -57,7 +57,7 @@ describe("AppRouter", () => {
       .find((route) => route.path === "/agent");
     const agentChildren = agentRoute?.children ?? [];
 
-    expect(agentChildren).toHaveLength(2);
+    expect(agentChildren).toHaveLength(3);
     for (const route of agentChildren) {
       const element = route.element;
       expect(isValidElement(element)).toBe(true);

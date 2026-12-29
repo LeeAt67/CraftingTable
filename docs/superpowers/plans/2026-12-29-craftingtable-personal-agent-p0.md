@@ -92,14 +92,14 @@ git -C "<worktree>" config --worktree worktree.base "leeatMvp @ <short-sha>"
 - Modify: `server/internal/platform/store/plan_store.go`
 - Modify: `tests/e2e/integration/migrations.integration_test.go`
 
-- [ ] 执行 §0.2：从 `leeatMvp` 创建 `feat/ag-29-task-ledger` worktree 并登记 owner / purpose / base。
-- [ ] 先写失败测试：`agent_tasks` 状态白名单与 `source_type` 约束；旧库从 `011` 升到 `012` 保留现有 Session / Run / 计划；普通聊天 `task_id` 保持 `NULL`；Task 事件追加；Task 状态按 `pending action` / `running run` 事实重算；用户完成、取消、归档、重开；取消 Task 的后续 Action 级联在 AG-31 补齐，本任务先锁定 Task 自身状态与事件。
-- [ ] 实现 `012_agent_tasks.sql`：`agent_tasks`、`agent_task_events`、`agent_sessions.task_id`、`agent_runs.task_id` 与索引，字段与约束遵循设计 §3.2。
-- [ ] 实现 `domain/task.go`：`TaskStatus`、`TaskSourceType`、`Task`、`TaskSource`、`TaskEvent` 与校验函数；`core/task_repository.go` 定义 `TaskRepository` 记录类型并嵌入 `GatewayRepository`。
-- [ ] 实现 `store/task_store.go`：`CreateAgentTask`（本任务只支持 `manual`，来源快照在 AG-30 补齐）、`ListAgentTasks`、`GetAgentTask`、`UpdateAgentTask`、`AppendAgentTaskEvent`、`recomputeTaskStatusTx`；所有写操作与事件在同一事务。
-- [ ] 修改 `agent_store.go`：创建 Session 支持可选 `taskId`；创建 Run（首次与重试）继承 Session 的 `task_id` 并校验一致；Run 创建、完成、失败、取消、中断、`RecoverInterruptedAgentRuns` 在同一事务内重算 Task 状态并追加 `run_started` / `run_finished`；Session 列表与详情返回 `taskId`。
-- [ ] 修改 `plan_store.go`：`SaveAgentPlan` 保留消息 Part 写入，并在 Run 绑定 Task 时同步写 `agent_tasks.plan_json` / `plan_revision` 与 `plan_updated` 事件。
-- [ ] 验证：`go test ./server/internal/agent/domain ./server/internal/platform/store ./tests/e2e/integration/...`、`go build ./...`、`go vet ./...`。
+- [x] 执行 §0.2：从 `leeatMvp` 创建 `feat/ag-29-task-ledger` worktree 并登记 owner / purpose / base。
+- [x] 先写失败测试：`agent_tasks` 状态白名单与 `source_type` 约束；旧库从 `011` 升到 `012` 保留现有 Session / Run / 计划；普通聊天 `task_id` 保持 `NULL`；Task 事件追加；Task 状态按 `pending action` / `running run` 事实重算；用户完成、取消、归档、重开；取消 Task 的后续 Action 级联在 AG-31 补齐，本任务先锁定 Task 自身状态与事件。
+- [x] 实现 `012_agent_tasks.sql`：`agent_tasks`、`agent_task_events`、`agent_sessions.task_id`、`agent_runs.task_id` 与索引，字段与约束遵循设计 §3.2。
+- [x] 实现 `domain/task.go`：`TaskStatus`、`TaskSourceType`、`Task`、`TaskSource`、`TaskEvent` 与校验函数；`core/task_repository.go` 定义 `TaskRepository` 记录类型并嵌入 `GatewayRepository`。
+- [x] 实现 `store/task_store.go`：`CreateAgentTask`（本任务只支持 `manual`，来源快照在 AG-30 补齐）、`ListAgentTasks`、`GetAgentTask`、`UpdateAgentTask`、`AppendAgentTaskEvent`、`recomputeTaskStatusTx`；所有写操作与事件在同一事务。
+- [x] 修改 `agent_store.go`：创建 Session 支持可选 `taskId`；创建 Run（首次与重试）继承 Session 的 `task_id` 并校验一致；Run 创建、完成、失败、取消、中断、`RecoverInterruptedAgentRuns` 在同一事务内重算 Task 状态并追加 `run_started` / `run_finished`；Session 列表与详情返回 `taskId`。
+- [x] 修改 `plan_store.go`：`SaveAgentPlan` 保留消息 Part 写入，并在 Run 绑定 Task 时同步写 `agent_tasks.plan_json` / `plan_revision` 与 `plan_updated` 事件。
+- [x] 验证：`go test ./server/internal/agent/domain ./server/internal/platform/store ./tests/e2e/integration/...`、`go build ./...`、`go vet ./...`。
 
 ### Task 3: Go 内部 Task API、Gateway 任务 API 与任务上下文
 
@@ -125,14 +125,14 @@ git -C "<worktree>" config --worktree worktree.base "leeatMvp @ <short-sha>"
 - Modify: `packages/agent-protocol/src/events.test.ts`
 - Modify: `packages/agent-protocol/src/protocol.test.ts`
 
-- [ ] 先写失败测试：`agent-protocol` 的 `AgentTaskSchema` 与 `task-update` 事件 Schema 往返；Go 内部 `task/create|list|get|update` 与 `task/session/create` 的参数、归属、404、幂等错误；Gateway `/api/agent/tasks*` 代理与统一错误体；Session 创建可带 `taskId`、不存在返回 404、聊天 Run 自动继承；Task 上下文只注入绑定 Task 的 Session，包含目标、来源、计划、进度并标注不可信；`update_task_progress` 仅 Task 会话可用且限制 500 字；计划更新后 Task 详情返回最新 `planRevision`。
-- [ ] 实现 Go `internal_task_controller.go` 并在 `internal_gateway_controller.go` 注册；`createSession` 接受可选 `taskId` 并校验存在。
-- [ ] 实现 Gateway `tasks/client.ts`、`tasks/controller.ts`，代理 `GET /api/agent/tasks`、`POST /api/agent/tasks`、`GET /api/agent/tasks/:taskId`、`PATCH /api/agent/tasks/:taskId`、`POST /api/agent/tasks/:taskId/sessions`；返回结构与设计 §4.2 一致（列表 `{ items }`，详情聚合 `sessions`、`plan`、`progressSummary`、`events`，预留 `actions` 空数组给 AG-31）。
-- [ ] 扩展 `GoHttpAgentStore` 与 `packages/agent/src/store/types.ts`：Session 类型增加可选 `taskId`；`createSession` 支持 `taskId`。
-- [ ] 实现 `tasks/context.ts` 与 `main.ts` 的 `systemContextProvider`：将现有会话记忆召回与 Task 上下文合并注入；普通聊天仅保留现有记忆召回。
-- [ ] 实现 `tools/task.ts` 的 `update_task_progress`（调用 Go `task/update` 写 `progressSummary`），并接入 `main.ts` 工具注册。
-- [ ] 扩展 `packages/agent-protocol`：新增 `AgentTaskSchema` 与 `task-update` 事件（完整 Task 快照）；Gateway 在 Task 状态、计划或进度变化且存在活跃 Run 时写入该事件，活跃 Run 流内按 `task.id` 幂等覆盖；无活跃 Run 时以 REST 返回为准。
-- [ ] 验证：`go test ./server/internal/agent/access/...`、`pnpm test:gateway`、`pnpm typecheck`；如改了 `agent-protocol` 先 `pnpm build:packages`。
+- [x] 先写失败测试：`agent-protocol` 的 `AgentTaskSchema` 与 `task-update` 事件 Schema 往返；Go 内部 `task/create|list|get|update` 与 `task/session/create` 的参数、归属、404、幂等错误；Gateway `/api/agent/tasks*` 代理与统一错误体；Session 创建可带 `taskId`、不存在返回 404、聊天 Run 自动继承；Task 上下文只注入绑定 Task 的 Session，包含目标、来源、计划、进度并标注不可信；`update_task_progress` 仅 Task 会话可用且限制 500 字；计划更新后 Task 详情返回最新 `planRevision`。
+- [x] 实现 Go `internal_task_controller.go` 并在 `internal_gateway_controller.go` 注册；`createSession` 接受可选 `taskId` 并校验存在。
+- [x] 实现 Gateway `tasks/client.ts`、`tasks/controller.ts`，代理 `GET /api/agent/tasks`、`POST /api/agent/tasks`、`GET /api/agent/tasks/:taskId`、`PATCH /api/agent/tasks/:taskId`、`POST /api/agent/tasks/:taskId/sessions`；返回结构与设计 §4.2 一致（列表 `{ items }`，详情聚合 `sessions`、`plan`、`progressSummary`、`events`，预留 `actions` 空数组给 AG-31）。
+- [x] 扩展 `GoHttpAgentStore` 与 `packages/agent/src/store/types.ts`：Session 类型增加可选 `taskId`；`createSession` 支持 `taskId`。
+- [x] 实现 `tasks/context.ts` 与 `main.ts` 的 `systemContextProvider`：将现有会话记忆召回与 Task 上下文合并注入；普通聊天仅保留现有记忆召回。
+- [x] 实现 `tools/task.ts` 的 `update_task_progress`（调用 Go `task/update` 写 `progressSummary`），并接入 `main.ts` 工具注册。
+- [x] 扩展 `packages/agent-protocol`：新增 `AgentTaskSchema` 与 `task-update` 事件（完整 Task 快照）；Gateway 在 Task 状态、计划或进度变化且存在活跃 Run 时写入该事件，活跃 Run 流内按 `task.id` 幂等覆盖；无活跃 Run 时以 REST 返回为准。
+- [x] 验证：`go test ./server/internal/agent/access/...`、`pnpm test:gateway`、`pnpm typecheck`；如改了 `agent-protocol` 先 `pnpm build:packages`。
 
 ### Task 4: 前端任务中心、任务详情与路由
 
@@ -156,14 +156,14 @@ git -C "<worktree>" config --worktree worktree.base "leeatMvp @ <short-sha>"
 - Modify: `src/router/index.tsx`
 - Create: `tests/e2e/unit/agent/agentTaskList.test.tsx`、`tests/e2e/unit/agent/agentTaskDetail.test.tsx`
 
-- [ ] 先写失败测试：`useAgent` 的 `onEvent` 回调把 `task-update` 交给 `agentTaskStore`；`agentTaskStore` 幂等 upsert、筛选、加载详情；任务列表状态/来源/计划进度/待确认数量展示；普通聊天不展示任务导航；侧栏分区与 `/agent`、`/agent/tasks/:taskId`、旧 `/agent/:sessionId` 路由；390px 无横向溢出。
-- [ ] 扩展 `useAgent` 可选 `onEvent`；`AgentRunProvider` 在收到 `task-update` 时调用 `agentTaskStore`。
-- [ ] 实现 `agentTaskTransport.ts`、`agentTaskModel.ts`、`agentTaskStore.ts`、`useAgentTaskEffect.ts`，保持 MVC：View 读 Store、Effect 调 Model。
-- [ ] 实现 `pages/agent/index.tsx` 的任务/对话入口与 `pages/agent/taskPage.tsx` 任务详情骨架：头部（标题、状态、来源链接、完成/取消/归档/重开、继续对话）、当前计划与进度（复用 `AgentPlanCard`）、关联 Sessions/Runs 与时间线、预留待确认动作区（AG-31 填充）。
-- [ ] 改造 `AgentSidebar`：`新建任务`、`新建对话`、任务分区与对话分区；记忆入口留到 AG-32。
-- [ ] 实现新建任务的最小流程：手动输入标题/目标后调用 `POST /api/agent/tasks` 并进入任务详情；首轮指令发送沿用现有聊天通道。
-- [ ] 验证：`pnpm typecheck`、`pnpm test:gateway`、相关 Vitest（`pnpm test -- tests/e2e/unit/agent/... packages/agent-react packages/agent-protocol`）。
-- [ ] 在 `feat/ag-29-task-ledger` 完成合并前检查：提交代码（Conventional Commits，仅暂存本需求文件），按 §0.3 等用户确认后合并；若尚未合并，保持需求状态 `待实现`。
+- [x] 先写失败测试：`useAgent` 的 `onEvent` 回调把 `task-update` 交给 `agentTaskStore`；`agentTaskStore` 幂等 upsert、筛选、加载详情；任务列表状态/来源/计划进度/待确认数量展示；普通聊天不展示任务导航；侧栏分区与 `/agent`、`/agent/tasks/:taskId`、旧 `/agent/:sessionId` 路由；390px 无横向溢出。
+- [x] 扩展 `useAgent` 可选 `onEvent`；`AgentRunProvider` 在收到 `task-update` 时调用 `agentTaskStore`。
+- [x] 实现 `agentTaskTransport.ts`、`agentTaskModel.ts`、`agentTaskStore.ts`、`useAgentTaskEffect.ts`，保持 MVC：View 读 Store、Effect 调 Model。
+- [x] 实现 `pages/agent/index.tsx` 的任务/对话入口与 `pages/agent/taskPage.tsx` 任务详情骨架：头部（标题、状态、来源链接、完成/取消/归档/重开、继续对话）、当前计划与进度（复用 `AgentPlanCard`）、关联 Sessions/Runs 与时间线、预留待确认动作区（AG-31 填充）。
+- [x] 改造 `AgentSidebar`：`新建任务`、`新建对话`、任务分区与对话分区；记忆入口留到 AG-32。
+- [x] 实现新建任务的最小流程：手动输入标题/目标后调用 `POST /api/agent/tasks` 并进入任务详情；首轮指令发送沿用现有聊天通道。
+- [x] 验证：`pnpm typecheck`、`pnpm test:gateway`、相关 Vitest（`pnpm test -- tests/e2e/unit/agent/... packages/agent-react packages/agent-protocol`）。
+- [x] 在 `feat/ag-29-task-ledger` 完成合并前检查：提交代码（Conventional Commits，仅暂存本需求文件），按 §0.3 等用户确认后合并；若尚未合并，保持需求状态 `待实现`。
 
 ---
 

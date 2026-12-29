@@ -75,6 +75,7 @@ export function createFakeAgentModel(): AgentSessionClient {
       const session: AgentSession = {
         id: createId(),
         title: "新会话",
+        ...(input.taskId ? { taskId: input.taskId } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
       };

@@ -61,7 +61,7 @@ export class GoHttpAgentStore implements AgentStore, AgentPlanStore {
     this.fetchImpl = options.fetch ?? fetch;
   }
 
-  async createSession(input: { clientRequestId: string }) {
+  async createSession(input: { clientRequestId: string; taskId?: string }) {
     return this.command<{ session: AgentSession }>(
       "/internal/agent/session/create",
       input,

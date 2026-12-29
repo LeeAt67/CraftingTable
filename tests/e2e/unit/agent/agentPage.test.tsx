@@ -1,10 +1,15 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import {
   resetAgentStore,
   useAgentStore,
 } from "@/controllers/stores/agentStore";
+import {
+  resetAgentTaskStore,
+  useAgentTaskStore,
+} from "@/controllers/stores/agentTaskStore";
 import AgentPage from "@/pages/agent";
 
 const effect = vi.hoisted(() => ({
@@ -20,9 +25,27 @@ vi.mock("@/controllers/effects/useAgentEffect", () => ({
   useAgentEffect: () => effect,
 }));
 
+const taskEffect = vi.hoisted(() => ({
+  loadTasks: vi.fn(async () => [[], null] as const),
+  loadTask: vi.fn(async () => [null, null] as const),
+  createTask: vi.fn(),
+  updateTask: vi.fn(),
+  createTaskSession: vi.fn(),
+}));
+
+vi.mock("@/controllers/effects/useAgentTaskEffect", () => ({
+  useAgentTaskEffect: () => taskEffect,
+}));
+
+function LocationDisplay() {
+  const location = useLocation();
+  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+}
+
 describe("AgentPage", () => {
   beforeEach(() => {
     resetAgentStore();
+    resetAgentTaskStore();
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
   });
@@ -105,5 +128,125 @@ describe("AgentPage", () => {
       screen.getByRole("textbox", { name: "发送给 Agent" }),
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "发送" })).toBeDisabled();
+  });
+
+  it("shows the task center at /agent with task and conversation entries", () => {
+    useAgentTaskStore.getState().setTasks([
+      {
+        id: "task-1",
+        title: "准备评审",
+        goal: "整理材料",
+        status: "open",
+        source: { type: "manual" },
+        planRevision: 0,
+        progressSummary: "",
+        createdAt: "2026-12-30T00:00:00.000Z",
+        updatedAt: "2026-12-30T00:00:01.000Z",
+      },
+    ]);
+    render(
+      <MemoryRouter initialEntries={["/agent"]}>
+        <Routes>
+          <Route path="/agent" element={<AgentPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "我的 Agent" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "准备评审" })).toBeVisible();
+    expect(
+      screen.getAllByRole("button", { name: "新建任务" }).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByRole("button", { name: "新建对话" }).length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it("opens the manual task form for ?new=task and navigates to the created task", async () => {
+    taskEffect.createTask.mockResolvedValueOnce([
+      {
+        id: "task-new",
+        title: "新任务",
+        goal: "完成目标",
+        status: "open",
+        source: { type: "manual" },
+        planRevision: 0,
+        progressSummary: "",
+        createdAt: "2026-12-30T00:00:00.000Z",
+        updatedAt: "2026-12-30T00:00:01.000Z",
+      },
+      null,
+    ]);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/agent?new=task"]}>
+        <Routes>
+          <Route path="/agent" element={<AgentPage />} />
+          <Route path="/agent/tasks/:taskId" element={<p>任务详情占位</p>} />
+        </Routes>
+        <LocationDisplay />
+      </MemoryRouter>,
+    );
+
+    const form = screen.getByRole("form", { name: "新建任务" });
+    await user.type(within(form).getByLabelText("标题"), "新任务");
+    await user.type(within(form).getByLabelText("目标"), "完成目标");
+    await user.click(within(form).getByRole("button", { name: "创建任务" }));
+
+    await waitFor(() => {
+      expect(taskEffect.createTask).toHaveBeenCalledWith({
+        title: "新任务",
+        goal: "完成目标",
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/agent/tasks/task-new",
+      );
+    });
+  });
+
+  it("shows task navigation only for a task-bound conversation", () => {
+    useAgentStore.getState().setSessions([
+      {
+        id: "session-task",
+        title: "任务对话",
+        taskId: "task-1",
+        createdAt: "2026-12-30T00:00:00.000Z",
+        updatedAt: "2026-12-30T00:00:01.000Z",
+      },
+      {
+        id: "session-plain",
+        title: "普通对话",
+        createdAt: "2026-12-30T00:00:00.000Z",
+        updatedAt: "2026-12-30T00:00:01.000Z",
+      },
+    ]);
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/agent/session-task"]}>
+        <Routes>
+          <Route path="/agent/:sessionId" element={<AgentPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const nav = screen.getByRole("navigation", { name: "任务导航" });
+    expect(
+      within(nav).getByRole("link", { name: "查看任务详情" }),
+    ).toHaveAttribute("href", "/agent/tasks/task-1");
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={["/agent/session-plain"]}>
+        <Routes>
+          <Route path="/agent/:sessionId" element={<AgentPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(
+      screen.queryByRole("navigation", { name: "任务导航" }),
+    ).toBeNull();
   });
 });

@@ -16,9 +16,15 @@ import {
   type AnswerQuestionActionInput,
   type SubmitGenerativeUiActionInput,
 } from "@/controllers/effects/useAgentEffect";
+import { useAgentTaskEffect } from "@/controllers/effects/useAgentTaskEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
+import { useAgentTaskStore } from "@/controllers/stores/agentTaskStore";
 import type { AgentError } from "@/models/agentContracts";
 import { projectAgentUiMessages } from "@/models/agentSdkAdapter";
+import {
+  AgentTaskSchema,
+  type AgentEvent,
+} from "@craftingtable/agent-protocol";
 
 type AgentRunContextValue = {
   sendMessage: (text: string) => void;
@@ -53,10 +59,32 @@ export function AgentRunProvider({
   children: ReactNode;
 }) {
   const effect = useAgentEffect();
+  const taskEffect = useAgentTaskEffect();
+  const handleAgentEvent = useCallback(
+    (event: AgentEvent) => {
+      if (event.type === "task-update") {
+        const parsed = AgentTaskSchema.safeParse(event.data);
+        if (parsed.success) {
+          useAgentTaskStore.getState().upsertTask(parsed.data);
+        }
+        return;
+      }
+      if (event.type === "plan-update") {
+        const taskId = useAgentStore
+          .getState()
+          .sessions.find((session) => session.id === sessionId)?.taskId;
+        if (taskId) {
+          void taskEffect.loadTask(taskId, { force: true });
+        }
+      }
+    },
+    [sessionId, taskEffect],
+  );
   const run = useAgent({
     sessionId,
     apiBase: import.meta.env.VITE_AGENT_GATEWAY_BASE ?? "/api/agent",
     initialMessages,
+    onEvent: handleAgentEvent,
   });
   const resumed = useRef(false);
   const syncedRunId = useRef<string | null>(null);

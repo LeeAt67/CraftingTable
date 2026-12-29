@@ -74,11 +74,79 @@ export type AgentPlanSnapshot = z.infer<typeof AgentPlanSnapshotSchema>;
 export const AgentSessionSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
+  taskId: z.string().min(1).optional(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
 
 export type AgentSession = z.infer<typeof AgentSessionSchema>;
+
+export const agentTaskStatuses = [
+  "open",
+  "in_progress",
+  "waiting_for_approval",
+  "completed",
+  "cancelled",
+  "archived",
+] as const;
+
+export const agentTaskSourceTypes = [
+  "today_item",
+  "doc",
+  "manual",
+] as const;
+
+export const AgentTaskSourceSchema = z.object({
+  type: z.enum(agentTaskSourceTypes),
+  id: z.string().min(1).optional(),
+  version: z.string().min(1).optional(),
+  label: z.string().optional(),
+  excerpt: z.string().optional(),
+  snapshot: z.unknown().optional(),
+});
+
+export type AgentTaskSource = z.infer<typeof AgentTaskSourceSchema>;
+
+export const AgentTaskSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  goal: z.string(),
+  status: z.enum(agentTaskStatuses),
+  source: AgentTaskSourceSchema,
+  primarySessionId: z.string().min(1).optional(),
+  plan: AgentPlanSnapshotSchema.optional(),
+  planRevision: z.number().int().nonnegative(),
+  progressSummary: z.string(),
+  result: z.unknown().optional(),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  completedAt: z.string().min(1).optional(),
+  archivedAt: z.string().min(1).optional(),
+});
+
+export type AgentTask = z.infer<typeof AgentTaskSchema>;
+
+export const AgentTaskEventSchema = z.object({
+  id: z.string().min(1),
+  taskId: z.string().min(1),
+  sessionId: z.string().min(1).optional(),
+  runId: z.string().min(1).optional(),
+  actionId: z.string().min(1).optional(),
+  type: z.string().min(1),
+  payload: z.record(z.unknown()),
+  createdAt: z.string().min(1),
+});
+
+export type AgentTaskEvent = z.infer<typeof AgentTaskEventSchema>;
+
+export const AgentTaskDetailSchema = z.object({
+  task: AgentTaskSchema,
+  sessions: z.array(AgentSessionSchema),
+  events: z.array(AgentTaskEventSchema),
+  actions: z.array(z.unknown()),
+});
+
+export type AgentTaskDetail = z.infer<typeof AgentTaskDetailSchema>;
 
 export const AgentMessageSchema = z.object({
   id: z.string().min(1),

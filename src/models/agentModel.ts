@@ -24,6 +24,7 @@ export type AgentSessionClient = {
   getSession: (sessionId: string) => Promise<Result<AgentSessionDetail>>;
   createSession: (input: {
     clientRequestId: string;
+    taskId?: string;
   }) => Promise<Result<{ session: AgentSession }>>;
   cancelRun: (input: {
     sessionId: string;
@@ -94,6 +95,7 @@ export function createApiAgentSessionClient(
             gatewayBaseUrl,
             input.clientRequestId,
             fetchImpl,
+            input.taskId,
           ),
           null,
         ];

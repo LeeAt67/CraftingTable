@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { AgentComposer } from "@/components/agent/agentComposer";
 import { AgentEmptyState } from "@/components/agent/agentEmptyState";
 import { AgentErrorBanner } from "@/components/agent/agentErrorBanner";
@@ -16,6 +16,7 @@ import {
 import { useAgentStore } from "@/controllers/stores/agentStore";
 import type { AgentSessionDetail } from "@/models/agentContracts";
 import { agentSessionDetailToUiMessages } from "@/models/agentSdkAdapter";
+import AgentTaskListPage from "./taskListPage";
 
 type RunActions = {
   sendMessage: (text: string) => void;
@@ -28,10 +29,12 @@ type RunActions = {
 
 function AgentPageView({
   sessionId,
+  taskId,
   actions,
   createSession,
 }: {
   sessionId: string | null;
+  taskId?: string;
   actions: RunActions | null;
   createSession: () => void;
 }) {
@@ -85,6 +88,20 @@ function AgentPageView({
   return (
     <section className="flex h-full min-w-0 flex-col bg-background">
       <h1 className="sr-only">Agent</h1>
+      {taskId && (
+        <nav
+          aria-label="任务导航"
+          className="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-4 py-2 text-xs text-textSecondary"
+        >
+          <span>任务会话</span>
+          <Link
+            to={`/agent/tasks/${taskId}`}
+            className="text-brand hover:underline"
+          >
+            查看任务详情
+          </Link>
+        </nav>
+      )}
       {error && !hasInlineFailure && (
         <AgentErrorBanner error={error} onRetry={retry} />
       )}
@@ -119,26 +136,32 @@ function AgentPageView({
 
 function AgentPageWithRun({
   sessionId,
+  taskId,
   createSession,
 }: {
   sessionId: string;
+  taskId?: string;
   createSession: () => void;
 }) {
   const actions = useAgentRunActions();
   return (
     <AgentPageView
       sessionId={sessionId}
+      taskId={taskId}
       actions={actions}
       createSession={createSession}
     />
   );
 }
 
-export default function AgentPage() {
+function AgentChatPage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const effect = useAgentEffect();
   const activeSessionId = useAgentStore((state) => state.activeSessionId);
+  const storedTaskId = useAgentStore((state) =>
+    state.sessions.find((session) => session.id === sessionId)?.taskId,
+  );
   const [detail, setDetail] = useState<AgentSessionDetail | null>(null);
 
   useEffect(() => {
@@ -176,6 +199,7 @@ export default function AgentPage() {
     [detail],
   );
   const runSessionId = sessionId ?? activeSessionId;
+  const taskId = detail?.session.taskId ?? storedTaskId;
 
   if (runSessionId) {
     return (
@@ -187,6 +211,7 @@ export default function AgentPage() {
       >
         <AgentPageWithRun
           sessionId={runSessionId}
+          taskId={taskId}
           createSession={() => void createSession()}
         />
       </AgentRunProvider>
@@ -200,4 +225,9 @@ export default function AgentPage() {
       createSession={() => void createSession()}
     />
   );
+}
+
+export default function AgentPage() {
+  const { sessionId } = useParams();
+  return sessionId ? <AgentChatPage /> : <AgentTaskListPage />;
 }

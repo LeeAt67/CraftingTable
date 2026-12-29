@@ -78,10 +78,11 @@ export async function createAgentSession(
   gatewayBaseUrl: string,
   clientRequestId: string,
   fetchImpl: AgentFetch,
+  taskId?: string,
 ) {
   return postJSON<{ session: AgentSession }>(
     `${gatewayBaseUrl}/session/create`,
-    { clientRequestId },
+    { clientRequestId, ...(taskId ? { taskId } : {}) },
     fetchImpl,
   );
 }

@@ -6,7 +6,7 @@ export type JournalEntry = {
 export class RunJournal {
   private readonly entries: JournalEntry[] = [];
   private readonly listeners = new Set<(entry: JournalEntry) => void>();
-  private readonly closeListeners = new Set<() => void>();
+  private readonly closeListeners = new Set<(error?: unknown) => void>();
   private nextSequence = 1;
   private closed = false;
 
@@ -15,10 +15,17 @@ export class RunJournal {
   }
 
   append(sse: string): JournalEntry {
+    return this.appendWithSequence(() => sse);
+  }
+
+  appendWithSequence(
+    build: (sequence: number) => string,
+  ): JournalEntry {
     if (this.closed) {
       throw new Error("Cannot append to a closed Run journal");
     }
-    const entry = { sequence: this.nextSequence++, sse };
+    const sequence = this.nextSequence++;
+    const entry = { sequence, sse: build(sequence) };
     this.entries.push(entry);
     for (const listener of this.listeners) {
       listener(entry);
@@ -35,23 +42,26 @@ export class RunJournal {
     return () => this.listeners.delete(listener);
   }
 
-  subscribeClose(listener: () => void): () => void {
+  subscribeClose(listener: (error?: unknown) => void): () => void {
     if (this.closed) {
-      listener();
+      listener(this.closeError);
       return () => undefined;
     }
     this.closeListeners.add(listener);
     return () => this.closeListeners.delete(listener);
   }
 
-  close(): void {
+  private closeError: unknown;
+
+  close(error?: unknown): void {
     if (this.closed) {
       return;
     }
+    this.closeError = error;
     this.closed = true;
     this.listeners.clear();
     for (const listener of this.closeListeners) {
-      listener();
+      listener(error);
     }
     this.closeListeners.clear();
   }

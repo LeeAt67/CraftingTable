@@ -48,6 +48,7 @@ func (e *RequestIDConflictError) Unwrap() error {
 type CreateSessionRecord struct {
 	ClientRequestID string
 	RequestHash     string
+	TaskID          string
 }
 
 type CreateSendRunRecord struct {
@@ -187,4 +188,5 @@ type MemoryRepository interface {
 type GatewayRepository interface {
 	Repository
 	MemoryRepository
+	TaskRepository
 }

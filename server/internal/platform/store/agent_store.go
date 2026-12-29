@@ -81,24 +81,48 @@ func (s *SQLiteStore) CreateAgentSession(
 			return fmt.Errorf("create session id: %w", err)
 		}
 		now := timestamp()
+		var taskID *string
+		if input.TaskID != "" {
+			if _, err := getTaskRecord(ctx, tx, input.TaskID); err != nil {
+				return err
+			}
+			taskID = &input.TaskID
+		}
 		session = domain.Session{
 			ID:        id,
 			Title:     "新会话",
+			TaskID:    taskID,
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
 		if _, err := tx.ExecContext(
 			ctx,
 			`INSERT INTO agent_sessions (
-			  id, title, client_request_id, activity_seq, created_at, updated_at
-			) VALUES (?, ?, ?, 0, ?, ?)`,
+			  id, title, task_id, client_request_id, activity_seq, created_at,
+			  updated_at
+			) VALUES (?, ?, ?, ?, 0, ?, ?)`,
 			session.ID,
 			session.Title,
+			nullableString(input.TaskID),
 			input.ClientRequestID,
 			now,
 			now,
 		); err != nil {
 			return fmt.Errorf("insert agent session: %w", err)
+		}
+		if input.TaskID != "" {
+			if _, err := tx.ExecContext(
+				ctx,
+				`UPDATE agent_tasks
+				 SET primary_session_id = COALESCE(primary_session_id, ?),
+				     updated_at = ?
+				 WHERE id = ?`,
+				session.ID,
+				now,
+				input.TaskID,
+			); err != nil {
+				return fmt.Errorf("bind primary task session: %w", err)
+			}
 		}
 		return insertIdempotency(
 			ctx,
@@ -119,7 +143,7 @@ func (s *SQLiteStore) ListAgentSessions(
 ) ([]domain.Session, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT id, title, created_at, updated_at
+		`SELECT id, title, task_id, created_at, updated_at
 		 FROM agent_sessions
 		 ORDER BY activity_seq DESC, updated_at DESC`,
 	)
@@ -130,15 +154,20 @@ func (s *SQLiteStore) ListAgentSessions(
 
 	sessions := make([]domain.Session, 0)
 	for rows.Next() {
-		var session domain.Session
+		var (
+			session domain.Session
+			taskID  sql.NullString
+		)
 		if err := rows.Scan(
 			&session.ID,
 			&session.Title,
+			&taskID,
 			&session.CreatedAt,
 			&session.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan agent session: %w", err)
 		}
+		session.TaskID = stringPointer(taskID)
 		sessions = append(sessions, session)
 	}
 	if err := rows.Err(); err != nil {
@@ -226,6 +255,10 @@ func (s *SQLiteStore) CreateAgentSendRun(
 		if err := ensureSessionIdle(ctx, tx, input.SessionID); err != nil {
 			return err
 		}
+		taskID, err := sessionTaskID(ctx, tx, input.SessionID)
+		if err != nil {
+			return err
+		}
 
 		userSeq, err := nextMessageSequence(ctx, tx, input.SessionID)
 		if err != nil {
@@ -301,12 +334,13 @@ func (s *SQLiteStore) CreateAgentSendRun(
 		if _, err := tx.ExecContext(
 			ctx,
 			`INSERT INTO agent_runs (
-			  id, session_id, user_message_id, assistant_message_id, status,
-			  client_request_id, next_event_sequence, started_at, created_at,
-			  updated_at
-			) VALUES (?, ?, ?, ?, 'running', ?, 1, ?, ?, ?)`,
+			  id, session_id, task_id, user_message_id, assistant_message_id,
+			  status, client_request_id, next_event_sequence, started_at,
+			  created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, 'running', ?, 1, ?, ?, ?)`,
 			runID,
 			input.SessionID,
+			nullableString(taskID.String),
 			input.UserMessageID,
 			assistantMessageID,
 			input.ClientRequestID,
@@ -374,6 +408,18 @@ func (s *SQLiteStore) CreateAgentSendRun(
 				return err
 			}
 		}
+		if taskID.Valid {
+			if err := startTaskRunTx(
+				ctx,
+				tx,
+				taskID.String,
+				input.SessionID,
+				runID,
+				now,
+			); err != nil {
+				return err
+			}
+		}
 		if err := insertIdempotency(
 			ctx,
 			tx,
@@ -429,6 +475,10 @@ func (s *SQLiteStore) CreateAgentRetryRun(
 		if err := ensureSessionIdle(ctx, tx, input.SessionID); err != nil {
 			return err
 		}
+		taskID, err := sessionTaskID(ctx, tx, input.SessionID)
+		if err != nil {
+			return err
+		}
 		var (
 			userMessageID string
 			status        domain.MessageStatus
@@ -471,12 +521,13 @@ func (s *SQLiteStore) CreateAgentRetryRun(
 		if _, err := tx.ExecContext(
 			ctx,
 			`INSERT INTO agent_runs (
-			  id, session_id, user_message_id, assistant_message_id, status,
-			  client_request_id, next_event_sequence, started_at, created_at,
-			  updated_at
-			) VALUES (?, ?, ?, ?, 'running', ?, 1, ?, ?, ?)`,
+			  id, session_id, task_id, user_message_id, assistant_message_id,
+			  status, client_request_id, next_event_sequence, started_at,
+			  created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, 'running', ?, 1, ?, ?, ?)`,
 			runID,
 			input.SessionID,
+			nullableString(taskID.String),
 			userMessageID,
 			input.AssistantMessageID,
 			input.ClientRequestID,
@@ -545,6 +596,18 @@ func (s *SQLiteStore) CreateAgentRetryRun(
 				return err
 			}
 		}
+		if taskID.Valid {
+			if err := startTaskRunTx(
+				ctx,
+				tx,
+				taskID.String,
+				input.SessionID,
+				runID,
+				now,
+			); err != nil {
+				return err
+			}
+		}
 		if err := insertIdempotency(
 			ctx,
 			tx,
@@ -580,6 +643,7 @@ func (s *SQLiteStore) FinalizeAgentRun(
 	return s.withTx(ctx, func(tx *sql.Tx) error {
 		var (
 			sessionID          string
+			taskID             sql.NullString
 			assistantMessageID string
 			status             domain.RunStatus
 			nextSequence       int
@@ -587,10 +651,17 @@ func (s *SQLiteStore) FinalizeAgentRun(
 		)
 		err := tx.QueryRowContext(
 			ctx,
-			`SELECT session_id, assistant_message_id, status, next_event_sequence
+			`SELECT session_id, task_id, assistant_message_id, status,
+			        next_event_sequence
 			 FROM agent_runs WHERE id = ?`,
 			input.RunID,
-		).Scan(&sessionID, &assistantMessageID, &status, &nextSequence)
+		).Scan(
+			&sessionID,
+			&taskID,
+			&assistantMessageID,
+			&status,
+			&nextSequence,
+		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return core.ErrRunNotFound
 		}
@@ -816,6 +887,19 @@ func (s *SQLiteStore) FinalizeAgentRun(
 		); err != nil {
 			return err
 		}
+		if taskID.Valid {
+			if err := finishTaskRunTx(
+				ctx,
+				tx,
+				taskID.String,
+				sessionID,
+				input.RunID,
+				input.Status,
+				now,
+			); err != nil {
+				return err
+			}
+		}
 		return touchSession(ctx, tx, sessionID, "", now)
 	})
 }
@@ -827,16 +911,24 @@ func (s *SQLiteStore) InterruptAgentRun(
 	return s.withTx(ctx, func(tx *sql.Tx) error {
 		var (
 			sessionID          string
+			taskID             sql.NullString
 			assistantMessageID string
 			status             domain.RunStatus
 			nextSequence       int
 		)
 		err := tx.QueryRowContext(
 			ctx,
-			`SELECT session_id, assistant_message_id, status, next_event_sequence
+			`SELECT session_id, task_id, assistant_message_id, status,
+			        next_event_sequence
 			 FROM agent_runs WHERE id = ?`,
 			input.RunID,
-		).Scan(&sessionID, &assistantMessageID, &status, &nextSequence)
+		).Scan(
+			&sessionID,
+			&taskID,
+			&assistantMessageID,
+			&status,
+			&nextSequence,
+		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return core.ErrRunNotFound
 		}
@@ -964,6 +1056,19 @@ func (s *SQLiteStore) InterruptAgentRun(
 				nextSequence+offset,
 				event.eventType,
 				event.payload,
+				now,
+			); err != nil {
+				return err
+			}
+		}
+		if taskID.Valid {
+			if err := finishTaskRunTx(
+				ctx,
+				tx,
+				taskID.String,
+				sessionID,
+				input.RunID,
+				domain.RunInterrupted,
 				now,
 			); err != nil {
 				return err
@@ -1141,7 +1246,8 @@ func (s *SQLiteStore) RecoverInterruptedAgentRuns(
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(
 			ctx,
-			`SELECT id, session_id, assistant_message_id, next_event_sequence
+			`SELECT id, session_id, task_id, assistant_message_id,
+			        next_event_sequence
 			 FROM agent_runs WHERE status = 'running'`,
 		)
 		if err != nil {
@@ -1150,6 +1256,7 @@ func (s *SQLiteStore) RecoverInterruptedAgentRuns(
 		type runningRun struct {
 			id                 string
 			sessionID          string
+			taskID             sql.NullString
 			assistantMessageID string
 			nextSequence       int
 		}
@@ -1159,6 +1266,7 @@ func (s *SQLiteStore) RecoverInterruptedAgentRuns(
 			if err := rows.Scan(
 				&run.id,
 				&run.sessionID,
+				&run.taskID,
 				&run.assistantMessageID,
 				&run.nextSequence,
 			); err != nil {
@@ -1289,6 +1397,19 @@ func (s *SQLiteStore) RecoverInterruptedAgentRuns(
 			); err != nil {
 				return err
 			}
+			if run.taskID.Valid {
+				if err := finishTaskRunTx(
+					ctx,
+					tx,
+					run.taskID.String,
+					run.sessionID,
+					run.id,
+					domain.RunInterrupted,
+					now,
+				); err != nil {
+					return err
+				}
+			}
 			if err := touchSession(ctx, tx, run.sessionID, "", now); err != nil {
 				return err
 			}
@@ -1366,15 +1487,19 @@ func getSessionRecord(
 	},
 	sessionID string,
 ) (domain.Session, error) {
-	var session domain.Session
+	var (
+		session       domain.Session
+		sessionTaskID sql.NullString
+	)
 	err := queryer.QueryRowContext(
 		ctx,
-		`SELECT id, title, created_at, updated_at
+		`SELECT id, title, task_id, created_at, updated_at
 		 FROM agent_sessions WHERE id = ?`,
 		sessionID,
 	).Scan(
 		&session.ID,
 		&session.Title,
+		&sessionTaskID,
 		&session.CreatedAt,
 		&session.UpdatedAt,
 	)
@@ -1384,6 +1509,7 @@ func getSessionRecord(
 	if err != nil {
 		return domain.Session{}, fmt.Errorf("load agent session: %w", err)
 	}
+	session.TaskID = stringPointer(sessionTaskID)
 	return session, nil
 }
 
@@ -1576,16 +1702,18 @@ func getRunRecord(
 	var (
 		run    domain.Run
 		status string
+		taskID sql.NullString
 	)
 	err := queryer.QueryRowContext(
 		ctx,
-		`SELECT id, session_id, user_message_id, assistant_message_id, status,
-		        next_event_sequence, created_at, updated_at
+		`SELECT id, session_id, task_id, user_message_id, assistant_message_id,
+		        status, next_event_sequence, created_at, updated_at
 		 FROM agent_runs WHERE id = ?`,
 		runID,
 	).Scan(
 		&run.ID,
 		&run.SessionID,
+		&taskID,
 		&run.UserMessageID,
 		&run.AssistantMessageID,
 		&status,
@@ -1599,6 +1727,7 @@ func getRunRecord(
 	if err != nil {
 		return domain.Run{}, fmt.Errorf("load agent run: %w", err)
 	}
+	run.TaskID = stringPointer(taskID)
 	run.Status = domain.RunStatus(status)
 	return run, nil
 }

@@ -1,9 +1,12 @@
-import { Bot, MessageSquare, SquarePen } from "lucide-react";
+import { Bot, ListTodo, MessageSquare, SquarePen } from "lucide-react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/utils";
 import { useAgentEffect } from "@/controllers/effects/useAgentEffect";
+import { useAgentTaskEffect } from "@/controllers/effects/useAgentTaskEffect";
 import { useAgentStore } from "@/controllers/stores/agentStore";
+import { useAgentTaskStore } from "@/controllers/stores/agentTaskStore";
+import { agentTaskStatusLabels } from "@/models/agentTaskContracts";
 
 function formatSessionTime(value: string) {
   const date = new Date(value);
@@ -24,7 +27,16 @@ export function AgentSidebar({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const sessions = useAgentStore((state) => state.sessions);
   const activeSessionId = useAgentStore((state) => state.activeSessionId);
+  const tasks = useAgentTaskStore((state) => state.tasks);
   const effect = useAgentEffect();
+  useAgentTaskEffect();
+  const conversationSessions = sessions.filter((session) => !session.taskId);
+  const activeTasks = tasks.filter(
+    (task) =>
+      task.status === "open" ||
+      task.status === "in_progress" ||
+      task.status === "waiting_for_approval",
+  );
 
   const createSession = async () => {
     const [created, error] = await effect.createSession();
@@ -62,29 +74,93 @@ export function AgentSidebar({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
 
-      {!embedded && (
+      <div className={cn("mb-3 grid shrink-0 gap-1.5", embedded && "grid-cols-2")}>
+        <Button
+          type="button"
+          variant="outline"
+          aria-label="新建任务"
+          title="新建任务"
+          onClick={() => navigate("/agent?new=task")}
+          className="h-9 min-w-0 justify-center rounded-lg border-border bg-surface px-0 text-textPrimary shadow-none hover:border-brand/35 hover:bg-brandSoft min-[768px]:justify-start min-[768px]:px-2"
+        >
+          <ListTodo aria-hidden="true" size={15} />
+          <span
+            className={cn(
+              "truncate",
+              !embedded && "hidden min-[768px]:inline",
+            )}
+          >
+            新建任务
+          </span>
+        </Button>
         <Button
           type="button"
           variant="ghost"
-          aria-label="新建会话"
-          title="新建会话"
+          aria-label="新建对话"
+          title="新建对话"
           onClick={() => void createSession()}
-          className="h-9 w-full shrink-0 justify-center rounded-lg px-0 text-textPrimary hover:bg-surface min-[768px]:justify-start min-[768px]:px-2"
+          className="h-9 min-w-0 justify-center rounded-lg px-0 text-textPrimary hover:bg-surface min-[768px]:justify-start min-[768px]:px-2"
         >
-          <SquarePen aria-hidden="true" size={16} />
-          <span className="hidden min-[768px]:inline">新建会话</span>
+          <SquarePen aria-hidden="true" size={15} />
+          <span
+            className={cn(
+              "truncate",
+              !embedded && "hidden min-[768px]:inline",
+            )}
+          >
+            新建对话
+          </span>
         </Button>
-      )}
+      </div>
 
       <nav
-        aria-label="会话列表"
+        aria-label="任务列表"
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
       >
         <p className="mb-2 px-2.5 text-[10px] font-medium text-textSecondary">
-          {embedded ? "最近会话" : "会话"}
+          任务
         </p>
         <div className="space-y-1">
-          {sessions.map((session) => (
+          {activeTasks.slice(0, 8).map((task) => (
+            <NavLink
+              key={task.id}
+              to={`/agent/tasks/${task.id}`}
+              aria-label={task.title}
+              title={`${task.title} · ${agentTaskStatusLabels[task.status]}`}
+              className={cn(
+                "group flex min-w-0 items-center gap-2 rounded-lg border border-transparent px-1.5 text-textSecondary transition-colors hover:bg-surfaceSubtle hover:text-textPrimary",
+                embedded
+                  ? "h-8 justify-start"
+                  : "h-9 justify-center min-[768px]:h-8 min-[768px]:justify-start",
+              )}
+            >
+              <ListTodo
+                aria-hidden="true"
+                size={15}
+                className="shrink-0 opacity-70"
+              />
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-left text-sm",
+                  !embedded && "hidden min-[768px]:block",
+                )}
+              >
+                {task.title}
+              </span>
+            </NavLink>
+          ))}
+          {activeTasks.length === 0 && (
+            <p className="px-2.5 py-2 text-xs text-textSecondary">
+              暂无进行中的任务
+            </p>
+          )}
+        </div>
+
+        <p className="mb-2 mt-4 px-2.5 text-[10px] font-medium text-textSecondary">
+          {embedded ? "最近对话" : "对话"}
+        </p>
+        <div className="space-y-1">
+          {conversationSessions.map((session) => (
             <NavLink
               key={session.id}
               to={`/agent/${session.id}`}
@@ -121,8 +197,8 @@ export function AgentSidebar({ embedded = false }: { embedded?: boolean }) {
               </span>
             </NavLink>
           ))}
-          {sessions.length === 0 && (
-            <p className="px-2.5 py-2 text-xs text-textSecondary">暂无会话</p>
+          {conversationSessions.length === 0 && (
+            <p className="px-2.5 py-2 text-xs text-textSecondary">暂无对话</p>
           )}
         </div>
       </nav>

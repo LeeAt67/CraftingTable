@@ -44,7 +44,7 @@ export class MemoryAgentStore implements AgentStore, AgentPlanStore {
     }
   >();
 
-  async createSession(input: { clientRequestId: string }) {
+  async createSession(input: { clientRequestId: string; taskId?: string }) {
     const existing = [...this.sessions.values()].find(
       (session) => session.id === `session-${input.clientRequestId}`,
     );
@@ -55,6 +55,7 @@ export class MemoryAgentStore implements AgentStore, AgentPlanStore {
     const session: AgentSession = {
       id: `session-${++this.sequence}`,
       title: "新会话",
+      ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
       createdAt: now,
       updatedAt: now,
     };

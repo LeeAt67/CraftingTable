@@ -25,12 +25,16 @@ func (s *SQLiteStore) SaveAgentPlan(
 		if err := ensureAgentRunRunning(ctx, tx, input.RunID); err != nil {
 			return err
 		}
-		var assistantMessageID string
+		var (
+			assistantMessageID string
+			taskID             sql.NullString
+		)
 		if err := tx.QueryRowContext(
 			ctx,
-			`SELECT assistant_message_id FROM agent_runs WHERE id = ?`,
+			`SELECT assistant_message_id, task_id
+			 FROM agent_runs WHERE id = ?`,
 			input.RunID,
-		).Scan(&assistantMessageID); err != nil {
+		).Scan(&assistantMessageID, &taskID); err != nil {
 			return fmt.Errorf("load plan run target: %w", err)
 		}
 
@@ -57,17 +61,28 @@ func (s *SQLiteStore) SaveAgentPlan(
 			if input.Plan.Revision < previous.Revision {
 				return nil
 			}
+			now := timestamp()
 			if _, err := tx.ExecContext(
 				ctx,
 				`UPDATE agent_message_parts
 				 SET plan_json = ?, updated_at = ?
 				 WHERE id = ? AND run_id = ? AND type = 'plan'`,
 				string(planJSON),
-				timestamp(),
+				now,
 				existingID,
 				input.RunID,
 			); err != nil {
 				return fmt.Errorf("update agent plan: %w", err)
+			}
+			if taskID.Valid {
+				return syncTaskPlanTx(
+					ctx,
+					tx,
+					taskID.String,
+					input.Plan,
+					planJSON,
+					now,
+				)
 			}
 			return nil
 		}
@@ -114,6 +129,16 @@ func (s *SQLiteStore) SaveAgentPlan(
 			now,
 		); err != nil {
 			return fmt.Errorf("insert agent plan part: %w", err)
+		}
+		if taskID.Valid {
+			return syncTaskPlanTx(
+				ctx,
+				tx,
+				taskID.String,
+				input.Plan,
+				planJSON,
+				now,
+			)
 		}
 		return nil
 	})
