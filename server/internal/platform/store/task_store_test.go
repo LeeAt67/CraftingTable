@@ -2,12 +2,16 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/leeat/craftingtable/server/internal/agent/core"
 	"github.com/leeat/craftingtable/server/internal/agent/domain"
+	"github.com/leeat/craftingtable/server/internal/docs"
+	"github.com/leeat/craftingtable/server/internal/today"
 )
 
 func openTaskStore(t *testing.T) (*SQLiteStore, context.Context) {
@@ -338,5 +342,317 @@ func TestAgentTaskSourceConstraintAtDatabaseBoundary(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("task count = %d, want 0", count)
+	}
+}
+
+func createDocForTest(
+	t *testing.T,
+	sqlite *SQLiteStore,
+	ctx context.Context,
+	title string,
+	content string,
+) docs.Node {
+	t.Helper()
+	node, err := sqlite.CreateNode(ctx, docs.CreateNodeInput{
+		Kind:  docs.NodeKindDocument,
+		Title: title,
+	})
+	if err != nil {
+		t.Fatalf("create doc node: %v", err)
+	}
+	if content != "" {
+		if _, err := sqlite.SaveContent(ctx, docs.SaveContentInput{
+			ID:      node.ID,
+			Content: content,
+		}); err != nil {
+			t.Fatalf("save doc content: %v", err)
+		}
+		node, err = sqlite.GetNode(ctx, node.ID)
+		if err != nil {
+			t.Fatalf("reload doc node: %v", err)
+		}
+	}
+	return node
+}
+
+func TestAgentTaskFromTodayItemSourceSnapshotAndIdempotency(t *testing.T) {
+	sqlite, ctx := openTaskStore(t)
+	item, err := sqlite.CreateItem(ctx, today.CreateItemInput{
+		Title: "准备评审",
+	})
+	if err != nil {
+		t.Fatalf("create today item: %v", err)
+	}
+	longDescription := strings.Repeat("描", todaySourceDescriptionLimit+50)
+	item, err = sqlite.UpdateItem(ctx, today.UpdateItemInput{
+		ID:          item.ID,
+		Description: &longDescription,
+	})
+	if err != nil {
+		t.Fatalf("update today item: %v", err)
+	}
+
+	input := core.CreateTaskFromSourceRecord{
+		Source: core.TaskSourceInput{
+			Type:     domain.TaskSourceTodayItem,
+			ID:       item.ID,
+			Date:     "2026-12-29",
+			Timezone: "Asia/Shanghai",
+		},
+		Instruction:     "帮我拆解并安排到明天",
+		ClientRequestID: "today-source-request",
+		RequestHash:     "today-source-hash",
+	}
+	task, session, err := sqlite.CreateAgentTaskFromSource(ctx, input)
+	if err != nil {
+		t.Fatalf("create task from today item: %v", err)
+	}
+	if task.Title != "准备评审" || task.Goal != "帮我拆解并安排到明天" {
+		t.Fatalf("task = %#v", task)
+	}
+	if task.Status != domain.TaskOpen ||
+		task.Source.Type != domain.TaskSourceTodayItem ||
+		task.Source.ID == nil || *task.Source.ID != item.ID {
+		t.Fatalf("task source = %#v", task.Source)
+	}
+	if task.Source.Version == nil || *task.Source.Version != item.UpdatedAt {
+		t.Fatalf("source version = %v, want %s", task.Source.Version, item.UpdatedAt)
+	}
+	if task.Source.Label != "准备评审" {
+		t.Fatalf("source label = %q", task.Source.Label)
+	}
+	if task.PrimarySessionID == nil || *task.PrimarySessionID != session.ID {
+		t.Fatalf("primarySessionId = %v, want %s", task.PrimarySessionID, session.ID)
+	}
+	if session.TaskID == nil || *session.TaskID != task.ID {
+		t.Fatalf("session taskId = %v, want %s", session.TaskID, task.ID)
+	}
+	var snapshot todayItemSourceSnapshot
+	if err := json.Unmarshal(task.Source.Snapshot, &snapshot); err != nil {
+		t.Fatalf("decode snapshot: %v", err)
+	}
+	if snapshot.ID != item.ID ||
+		snapshot.Title != item.Title ||
+		snapshot.Status != string(item.Status) ||
+		snapshot.Date != "2026-12-29" ||
+		snapshot.Timezone != "Asia/Shanghai" ||
+		snapshot.UpdatedAt != item.UpdatedAt {
+		t.Fatalf("snapshot = %#v", snapshot)
+	}
+	if !snapshot.DescriptionTruncated ||
+		len([]rune(snapshot.Description)) != todaySourceDescriptionLimit {
+		t.Fatalf("snapshot description truncated=%v length=%d",
+			snapshot.DescriptionTruncated, len([]rune(snapshot.Description)))
+	}
+
+	detail, err := sqlite.GetAgentTask(ctx, task.ID)
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	if len(detail.Sessions) != 1 || detail.Sessions[0].ID != session.ID {
+		t.Fatalf("detail sessions = %#v", detail.Sessions)
+	}
+	if len(detail.Events) != 1 || detail.Events[0].Type != "task_created" {
+		t.Fatalf("detail events = %#v", detail.Events)
+	}
+	if detail.Task.Source.Available == nil || !*detail.Task.Source.Available {
+		t.Fatalf("source should be available before delete: %#v",
+			detail.Task.Source.Available)
+	}
+
+	replayedTask, replayedSession, err := sqlite.CreateAgentTaskFromSource(ctx, input)
+	if err != nil {
+		t.Fatalf("replay source task: %v", err)
+	}
+	if replayedTask.ID != task.ID || replayedSession.ID != session.ID {
+		t.Fatalf("replay = %s/%s, want %s/%s",
+			replayedTask.ID, replayedSession.ID, task.ID, session.ID)
+	}
+	conflictInput := input
+	conflictInput.RequestHash = "different-hash"
+	if _, _, err := sqlite.CreateAgentTaskFromSource(ctx, conflictInput); !errors.Is(err, core.ErrIdempotencyConflict) {
+		t.Fatalf("conflict error = %v, want ErrIdempotencyConflict", err)
+	}
+
+	if _, err := sqlite.DeleteItem(ctx, item.ID); err != nil {
+		t.Fatalf("delete today item: %v", err)
+	}
+	afterDelete, err := sqlite.GetAgentTask(ctx, task.ID)
+	if err != nil {
+		t.Fatalf("get task after source delete: %v", err)
+	}
+	if string(afterDelete.Task.Source.Snapshot) != string(task.Source.Snapshot) {
+		t.Fatalf("snapshot changed after source delete")
+	}
+	if afterDelete.Task.Source.Available == nil ||
+		*afterDelete.Task.Source.Available {
+		t.Fatalf("source should be unavailable after delete: %#v",
+			afterDelete.Task.Source.Available)
+	}
+	if _, _, err := sqlite.CreateAgentTaskFromSource(ctx, core.CreateTaskFromSourceRecord{
+		Source:          input.Source,
+		ClientRequestID: "deleted-source-request",
+		RequestHash:     "deleted-source-hash",
+	}); !errors.Is(err, core.ErrTaskSourceNotFound) {
+		t.Fatalf("deleted source error = %v, want ErrTaskSourceNotFound", err)
+	}
+}
+
+func TestAgentTaskFromDocSourceSelectionExcerptAndValidation(t *testing.T) {
+	sqlite, ctx := openTaskStore(t)
+	doc := createDocForTest(t, sqlite, ctx, "评审文档", "第一段内容")
+	selection := strings.Repeat("选", docSourceTextLimit+10)
+
+	task, session, err := sqlite.CreateAgentTaskFromSource(ctx, core.CreateTaskFromSourceRecord{
+		Source: core.TaskSourceInput{
+			Type:          domain.TaskSourceDoc,
+			ID:            doc.ID,
+			SelectionText: selection,
+		},
+		Instruction:     "把这段整理成行动项",
+		ClientRequestID: "doc-source-selection",
+		RequestHash:     "doc-source-selection-hash",
+	})
+	if err != nil {
+		t.Fatalf("create task from doc selection: %v", err)
+	}
+	if task.Title != "评审文档" ||
+		task.Goal != "把这段整理成行动项" ||
+		task.Source.Type != domain.TaskSourceDoc ||
+		task.Source.Version == nil || *task.Source.Version != doc.UpdatedAt {
+		t.Fatalf("task = %#v", task)
+	}
+	var snapshot docSourceSnapshot
+	if err := json.Unmarshal(task.Source.Snapshot, &snapshot); err != nil {
+		t.Fatalf("decode doc snapshot: %v", err)
+	}
+	if !snapshot.HasSelection ||
+		!snapshot.Truncated ||
+		snapshot.ID != doc.ID ||
+		snapshot.Title != doc.Title ||
+		snapshot.UpdatedAt != doc.UpdatedAt ||
+		len([]rune(snapshot.SelectedText)) != docSourceTextLimit {
+		t.Fatalf("snapshot = %#v", snapshot)
+	}
+	if task.Source.Excerpt != snapshot.SelectedText {
+		t.Fatalf("source excerpt does not match selected text")
+	}
+	if session.TaskID == nil || *session.TaskID != task.ID {
+		t.Fatalf("session taskId = %v", session.TaskID)
+	}
+
+	longContent := strings.Repeat("文", docSourceTextLimit+25)
+	longDoc := createDocForTest(t, sqlite, ctx, "长文档", longContent)
+	excerptTask, _, err := sqlite.CreateAgentTaskFromSource(ctx, core.CreateTaskFromSourceRecord{
+		Source: core.TaskSourceInput{
+			Type: domain.TaskSourceDoc,
+			ID:   longDoc.ID,
+		},
+		ClientRequestID: "doc-source-excerpt",
+		RequestHash:     "doc-source-excerpt-hash",
+	})
+	if err != nil {
+		t.Fatalf("create task from doc excerpt: %v", err)
+	}
+	if excerptTask.Goal != "处理：长文档" {
+		t.Fatalf("fallback goal = %q", excerptTask.Goal)
+	}
+	var excerptSnapshot docSourceSnapshot
+	if err := json.Unmarshal(excerptTask.Source.Snapshot, &excerptSnapshot); err != nil {
+		t.Fatalf("decode excerpt snapshot: %v", err)
+	}
+	if excerptSnapshot.HasSelection ||
+		!excerptSnapshot.Truncated ||
+		excerptSnapshot.SelectedText != "" ||
+		len([]rune(excerptSnapshot.Excerpt)) != docSourceTextLimit {
+		t.Fatalf("excerpt snapshot = %#v", excerptSnapshot)
+	}
+
+	folder, err := sqlite.CreateNode(ctx, docs.CreateNodeInput{
+		Kind:  docs.NodeKindFolder,
+		Title: "文件夹",
+	})
+	if err != nil {
+		t.Fatalf("create folder: %v", err)
+	}
+	beforeCount := countTaskRows(t, sqlite, ctx, "agent_tasks")
+	if _, _, err := sqlite.CreateAgentTaskFromSource(ctx, core.CreateTaskFromSourceRecord{
+		Source: core.TaskSourceInput{
+			Type: domain.TaskSourceDoc,
+			ID:   folder.ID,
+		},
+		ClientRequestID: "folder-source",
+		RequestHash:     "folder-source-hash",
+	}); !errors.Is(err, core.ErrTaskSourceInvalid) {
+		t.Fatalf("folder source error = %v, want ErrTaskSourceInvalid", err)
+	}
+	if got := countTaskRows(t, sqlite, ctx, "agent_tasks"); got != beforeCount {
+		t.Fatalf("task count after folder error = %d, want %d", got, beforeCount)
+	}
+	if _, _, err := sqlite.CreateAgentTaskFromSource(ctx, core.CreateTaskFromSourceRecord{
+		Source: core.TaskSourceInput{
+			Type: domain.TaskSourceDoc,
+			ID:   "missing-doc",
+		},
+		ClientRequestID: "missing-doc-source",
+		RequestHash:     "missing-doc-source-hash",
+	}); !errors.Is(err, core.ErrTaskSourceNotFound) {
+		t.Fatalf("missing doc source error = %v, want ErrTaskSourceNotFound", err)
+	}
+	if _, _, err := sqlite.CreateAgentTaskFromSource(ctx, core.CreateTaskFromSourceRecord{
+		Source: core.TaskSourceInput{
+			Type: domain.TaskSourceTodayItem,
+			ID:   doc.ID,
+		},
+		ClientRequestID: "bad-today-date",
+		RequestHash:     "bad-today-date-hash",
+	}); !errors.Is(err, core.ErrTaskSourceNotFound) {
+		t.Fatalf("today lookup with doc id error = %v, want ErrTaskSourceNotFound", err)
+	}
+}
+
+func countTaskRows(t *testing.T, sqlite *SQLiteStore, ctx context.Context, table string) int {
+	t.Helper()
+	var count int
+	if err := sqlite.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&count); err != nil {
+		t.Fatalf("count %s: %v", table, err)
+	}
+	return count
+}
+
+func TestAgentTaskFromSourceRejectsInvalidTodayDateAndTimezone(t *testing.T) {
+	sqlite, ctx := openTaskStore(t)
+	item, err := sqlite.CreateItem(ctx, today.CreateItemInput{Title: "准备评审"})
+	if err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+	for _, source := range []core.TaskSourceInput{
+		{
+			Type:     domain.TaskSourceTodayItem,
+			ID:       item.ID,
+			Date:     "2026/12/29",
+			Timezone: "Asia/Shanghai",
+		},
+		{
+			Type:     domain.TaskSourceTodayItem,
+			ID:       item.ID,
+			Date:     "2026-12-29",
+			Timezone: "Mars/Olympus",
+		},
+	} {
+		_, _, err := sqlite.CreateAgentTaskFromSource(ctx, core.CreateTaskFromSourceRecord{
+			Source:          source,
+			ClientRequestID: "invalid-today-source-" + source.Date,
+			RequestHash:     "invalid-today-source-hash-" + source.Date,
+		})
+		if !errors.Is(err, core.ErrTaskSourceInvalid) {
+			t.Fatalf("source %#v error = %v, want ErrTaskSourceInvalid", source, err)
+		}
+	}
+	if got := countTaskRows(t, sqlite, ctx, "agent_tasks"); got != 0 {
+		t.Fatalf("task count = %d, want 0", got)
+	}
+	if got := countTaskRows(t, sqlite, ctx, "agent_idempotency_keys"); got != 0 {
+		t.Fatalf("idempotency key count = %d, want 0", got)
 	}
 }

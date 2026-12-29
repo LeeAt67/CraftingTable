@@ -44,6 +44,7 @@ describe("TaskController", () => {
     const client = {
       list: vi.fn(),
       create: vi.fn(),
+      createFromSource: vi.fn(),
       get: vi.fn(async () => detail),
       update: vi.fn(async () => detail.task),
       createSession: vi.fn(),
@@ -86,6 +87,7 @@ describe("TaskController", () => {
       {
         list: vi.fn(),
         create: vi.fn(),
+        createFromSource: vi.fn(),
         get: vi.fn(async () => {
           throw new Error("offline");
         }),

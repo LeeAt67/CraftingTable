@@ -27,12 +27,13 @@ const (
 )
 
 type TaskSource struct {
-	Type     TaskSourceType  `json:"type"`
-	ID       *string         `json:"id,omitempty"`
-	Version  *string         `json:"version,omitempty"`
-	Label    string          `json:"label,omitempty"`
-	Excerpt  string          `json:"excerpt,omitempty"`
-	Snapshot json.RawMessage `json:"snapshot,omitempty"`
+	Type      TaskSourceType  `json:"type"`
+	ID        *string         `json:"id,omitempty"`
+	Version   *string         `json:"version,omitempty"`
+	Label     string          `json:"label,omitempty"`
+	Excerpt   string          `json:"excerpt,omitempty"`
+	Snapshot  json.RawMessage `json:"snapshot,omitempty"`
+	Available *bool           `json:"available,omitempty"`
 }
 
 type Task struct {

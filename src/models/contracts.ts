@@ -37,8 +37,13 @@ export type UpdateItemInput = {
   endAt?: string;
 };
 
+export type TodayLoadOptions = {
+  date?: string;
+  timezone?: string;
+};
+
 export interface TodayModel {
-  listToday(): Promise<Item[]>;
+  listToday(options?: TodayLoadOptions): Promise<Item[]>;
   listCategories(): Promise<Category[]>;
   createItem(input: CreateItemInput): Promise<Item>;
   updateItem(input: UpdateItemInput): Promise<Item>;

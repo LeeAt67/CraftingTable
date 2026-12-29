@@ -3,7 +3,12 @@ import { ArrowLeft } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AgentErrorBanner } from "@/components/agent/agentErrorBanner";
 import { AgentTaskDetailView } from "@/components/agent/agentTaskDetail";
+import { AgentTaskInitialRunPanel } from "@/components/agent/agentTaskInitialRun";
 import { Button } from "@/components/ui/button";
+import {
+  readAgentTaskLaunchHandoff,
+  type AgentTaskLaunchHandoff,
+} from "@/controllers/agentTaskLaunchHandoff";
 import { useAgentTaskEffect } from "@/controllers/effects/useAgentTaskEffect";
 import { useAgentTaskStore } from "@/controllers/stores/agentTaskStore";
 import type { AgentTaskUpdateInput } from "@/models/agentTaskContracts";
@@ -20,9 +25,13 @@ export default function AgentTaskPage() {
   );
   const error = useAgentTaskStore((state) => state.error);
   const [busy, setBusy] = useState(false);
+  const [handoff, setHandoff] = useState<AgentTaskLaunchHandoff | null>(
+    () => readAgentTaskLaunchHandoff(taskId),
+  );
 
   useEffect(() => {
     if (taskId) {
+      setHandoff(readAgentTaskLaunchHandoff(taskId));
       void effect.loadTask(taskId, { force: true });
     }
   }, [effect, taskId]);
@@ -85,6 +94,20 @@ export default function AgentTaskPage() {
         )}
         {!detail && phase === "error" && !error && (
           <p className="py-10 text-sm text-textSecondary">任务不存在或已被删除。</p>
+        )}
+        {detail && handoff && (
+          <div className="mb-3">
+            <AgentTaskInitialRunPanel
+              key={handoff.clientRequestId}
+              handoff={handoff}
+              onSettled={() => {
+                setHandoff(null);
+                return effect
+                  .loadTask(taskId, { force: true })
+                  .then(() => undefined);
+              }}
+            />
+          </div>
         )}
         {detail && (
           <AgentTaskDetailView

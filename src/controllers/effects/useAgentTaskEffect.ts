@@ -5,6 +5,7 @@ import { useAgentTaskStore } from "@/controllers/stores/agentTaskStore";
 import type { AgentError, Result } from "@/models/agentContracts";
 import type {
   AgentTask,
+  AgentTaskCreateFromSourceInput,
   AgentTaskDetail,
   AgentTaskFilter,
   AgentTaskUpdateInput,
@@ -133,6 +134,27 @@ export function createAgentTaskEffect(
     }
   };
 
+  const createTaskFromSource = async (
+    input: AgentTaskCreateFromSourceInput,
+  ) => {
+    try {
+      const [created, error] = await model.createTaskFromSource(input);
+      if (error) {
+        reportFailure(error);
+        return [null, error] as const;
+      }
+      useAgentTaskStore.getState().upsertTask(created.task);
+      useAgentStore.getState().upsertSession(created.session);
+      useAgentTaskStore.getState().setError(null);
+      notifier.success("已创建任务");
+      return [created, null] as const;
+    } catch (cause) {
+      const error = internalError("创建任务失败", cause);
+      reportFailure(error);
+      return [null, error] as const;
+    }
+  };
+
   const updateTask = async (
     taskId: string,
     input: AgentTaskUpdateInput,
@@ -177,6 +199,7 @@ export function createAgentTaskEffect(
     loadTasks,
     loadTask,
     createTask,
+    createTaskFromSource,
     updateTask,
     createTaskSession,
   };

@@ -21,4 +21,21 @@ describe("ApiModel", () => {
       "服务暂时不可用，请稍后重试",
     );
   });
+
+  it("loads the requested Today date with the browser timezone", async () => {
+    const fetch = vi.fn(async () => Response.json({ data: [] }));
+    vi.stubGlobal("fetch", fetch);
+
+    await apiModel.listToday({
+      date: "2026-12-29",
+      timezone: "Asia/Shanghai",
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/today?date=2026-12-29&tz=Asia%2FShanghai",
+      expect.objectContaining({
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  });
 });

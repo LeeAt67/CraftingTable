@@ -58,6 +58,7 @@ func (c *InternalGatewayController) Register(router *httpapi.Router) {
 		"POST /internal/agent/memory/delete":           c.deleteMemory,
 		"GET /internal/agent/memory/list":              c.listMemories,
 		"POST /internal/agent/task/create":             c.createTask,
+		"POST /internal/agent/task/create-from-source": c.createTaskFromSource,
 		"GET /internal/agent/task/list":                c.listTasks,
 		"GET /internal/agent/task/get":                 c.getTask,
 		"POST /internal/agent/task/update":             c.updateTask,

@@ -181,12 +181,12 @@ git -C "<worktree>" config --worktree worktree.base "leeatMvp @ <short-sha>"
 - Create: `apps/agent-gateway/src/tools/docs.test.ts`
 - Modify: `apps/agent-gateway/src/main.ts`
 
-- [ ] 执行 §0.2：确认 AG-29 已合并到最新 `leeatMvp`（或用户明确同意以指定基线继续），从 `leeatMvp` 创建 `feat/ag-30-context-entry`。
-- [ ] 先写失败测试：Today 事项来源快照包含 ID、标题、状态、日期、描述截断和 `updated_at`；Docs 来源包含文档 ID、标题、版本、选区文本截断（最多 4000 字符并标记 `truncated`）；已删除来源、文件夹、不存在 ID 返回错误且不创建 Task；`POST /api/agent/tasks/from-source` 返回 `{ task, session }`；来源更新/删除后 Task 仍可读且快照不变；`docs_list` / `docs_get` 只读、正文按预算截断、不暴露写操作。
-- [ ] 实现 `task_store.go` 的 `CreateAgentTaskFromSource`：在事务内读取 `items` 或 `doc_nodes` 当前行并生成来源快照，创建 Task 与首个 Session；来源解析在 Go 完成，不接受客户端伪造快照。
-- [ ] 扩展 Go 内部 `task/create` 或新增 `task/create-from-source` 请求类型，并在 Gateway `tasks/controller.ts` 暴露 `POST /api/agent/tasks/from-source`。
-- [ ] 实现 `tools/docs.ts`：`docs_list` 调用 `/api/v1/docs/tree`，`docs_get` 调用 `/api/v1/docs/item?id=`，按现有上下文裁剪约定截断内容；在 `main.ts` 注册到工具表与 Docs 技能（如现有技能机制需要）。
-- [ ] 验证：`go test ./server/internal/platform/store ./server/internal/agent/access/...`、`pnpm test:gateway`。
+- [x] 执行 §0.2：确认 AG-29 已合并到最新 `leeatMvp`（或用户明确同意以指定基线继续），从 `leeatMvp` 创建 `feat/ag-30-context-entry`。
+- [x] 先写失败测试：Today 事项来源快照包含 ID、标题、状态、日期、描述截断和 `updated_at`；Docs 来源包含文档 ID、标题、版本、选区文本截断（最多 4000 字符并标记 `truncated`）；已删除来源、文件夹、不存在 ID 返回错误且不创建 Task；`POST /api/agent/tasks/from-source` 返回 `{ task, session }`；来源更新/删除后 Task 仍可读且快照不变；`docs_list` / `docs_get` 只读、正文按预算截断、不暴露写操作。
+- [x] 实现 `task_store.go` 的 `CreateAgentTaskFromSource`：在事务内读取 `items` 或 `doc_nodes` 当前行并生成来源快照，创建 Task 与首个 Session；来源解析在 Go 完成，不接受客户端伪造快照。
+- [x] 扩展 Go 内部 `task/create` 或新增 `task/create-from-source` 请求类型，并在 Gateway `tasks/controller.ts` 暴露 `POST /api/agent/tasks/from-source`。
+- [x] 实现 `tools/docs.ts`：`docs_list` 调用 `/api/v1/docs/tree`，`docs_get` 调用 `/api/v1/docs/item?id=`，按现有上下文裁剪约定截断内容；在 `main.ts` 注册到工具表与 Docs 技能（如现有技能机制需要）。
+- [x] 验证：`go test ./server/internal/platform/store ./server/internal/agent/access/...`、`pnpm test:gateway`。
 
 ### Task 6: 前端 Today / Docs 入口与共享发起组件
 
@@ -201,11 +201,11 @@ git -C "<worktree>" config --worktree worktree.base "leeatMvp @ <short-sha>"
 - Modify: `src/pages/docs/docPage.tsx` 与 Docs 单元测试
 - Modify: `src/router/index.tsx`（确保任务创建后跳转可达）
 
-- [ ] 先写失败测试：Today 条目菜单出现“交给 Agent”，输入层展示来源条与可选指令，提交调用 from-source 并跳转 `/agent/tasks/:taskId`；Docs 有选区时携带选中的 Markdown 文本、可取消携带，无选区只携带文档引用；提交期间防重复、失败保留输入并显示行内错误；首轮 Run 失败时 Task 保留且任务详情提供“重新发送”；390px 与键盘操作。
-- [ ] 实现 `agentTaskLauncher.tsx`：来源摘要、可选指令输入、提交/取消、行内错误、禁用重复提交。
-- [ ] 在 `itemTimeline.tsx` 的条目操作区接入 Today 入口；在 `docPage.tsx` 工具栏接入 Docs 入口，并让 `DocEditor` 提供当前选区文本读取能力。
-- [ ] 实现 `createTaskFromSource` 模型与 Effect：创建成功写入 `agentTaskStore`、导航到任务详情；以首条用户消息走现有聊天发送；首轮失败保留 Task 并提供重试入口（不重复创建 Task）。
-- [ ] 验证：`pnpm typecheck`、相关 Vitest；`feat/ag-30-context-entry` 合并前按 §0.3 执行。
+- [x] 先写失败测试：Today 条目菜单出现“交给 Agent”，输入层展示来源条与可选指令，提交调用 from-source 并跳转 `/agent/tasks/:taskId`；Docs 有选区时携带选中的 Markdown 文本、可取消携带，无选区只携带文档引用；提交期间防重复、失败保留输入并显示行内错误；首轮 Run 失败时 Task 保留且任务详情提供“重新发送”；390px 与键盘操作。
+- [x] 实现 `agentTaskLauncher.tsx`：来源摘要、可选指令输入、提交/取消、行内错误、禁用重复提交。
+- [x] 在 `itemTimeline.tsx` 的条目操作区接入 Today 入口；在 `docPage.tsx` 工具栏接入 Docs 入口，并让 `DocEditor` 提供当前选区文本读取能力。
+- [x] 实现 `createTaskFromSource` 模型与 Effect：创建成功写入 `agentTaskStore`、导航到任务详情；以首条用户消息走现有聊天发送；首轮失败保留 Task 并提供重试入口（不重复创建 Task）。
+- [x] 验证：`pnpm typecheck`、相关 Vitest；`feat/ag-30-context-entry` 合并前按 §0.3 执行。
 
 ---
 

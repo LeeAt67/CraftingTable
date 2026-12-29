@@ -1,7 +1,8 @@
-import { Download, Folder, Library, Upload } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Bot, Download, Folder, Library, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { AgentTaskLauncher } from "@/components/agent/agentTaskLauncher";
 import { DocEditor } from "@/components/docs/docEditor";
 import {
   documentTitleFromFilename,
@@ -37,6 +38,8 @@ export default function DocPage() {
   const navigate = useNavigate();
   const effect = useDocsEffect();
   const fileInput = useRef<HTMLInputElement>(null);
+  const [selectionText, setSelectionText] = useState("");
+  const [launcherOpen, setLauncherOpen] = useState(false);
 
   const activeNode = useDocsStore((state) => state.activeNode);
   const draftTitle = useDocsStore((state) => state.draftTitle);
@@ -48,6 +51,8 @@ export default function DocPage() {
     if (nodeId) {
       void effect.openNode(nodeId);
     }
+    setSelectionText("");
+    setLauncherOpen(false);
   }, [effect, nodeId]);
 
   useEffect(() => {
@@ -213,6 +218,15 @@ export default function DocPage() {
             type="button"
             variant="ghost"
             size="sm"
+            onClick={() => setLauncherOpen(true)}
+          >
+            <Bot aria-hidden="true" size={14} />
+            交给 Agent
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => fileInput.current?.click()}
           >
             <Upload aria-hidden="true" size={14} />
@@ -249,12 +263,30 @@ export default function DocPage() {
           <DocEditor
             documentId={activeNode.id}
             initialMarkdown={activeNode.content}
+            onSelectionTextChange={setSelectionText}
             onChange={(markdown) =>
               effect.applyContentChange(activeNode.id, markdown)
             }
           />
         </div>
       </div>
+
+      {launcherOpen && (
+        <AgentTaskLauncher
+          open
+          source={{
+            type: "doc",
+            id: activeNode.id,
+            title: draftTitle.trim() || activeNode.title,
+            selectionText,
+          }}
+          prepare={async () => {
+            await effect.flushSave();
+            return !isSaveBlocked(useDocsStore.getState().saveStatus);
+          }}
+          onClose={() => setLauncherOpen(false)}
+        />
+      )}
     </section>
   );
 }

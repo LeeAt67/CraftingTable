@@ -27,6 +27,64 @@ export type AgentTaskUpdateInput = {
   status?: "open" | "completed" | "cancelled" | "archived";
 };
 
+export type AgentTaskSourceInput =
+  | {
+      type: "today_item";
+      id: string;
+      date?: string;
+      timezone?: string;
+    }
+  | {
+      type: "doc";
+      id: string;
+      selection?: { text: string };
+    };
+
+export type AgentTaskCreateFromSourceInput = {
+  source: AgentTaskSourceInput;
+  instruction?: string;
+  clientRequestId?: string;
+};
+
+export type TodayItemSourceSnapshot = {
+  type?: string;
+  id?: string;
+  title?: string;
+  kind?: string;
+  status?: string;
+  date?: string;
+  timezone?: string;
+  description?: string;
+  descriptionTruncated?: boolean;
+  startAt?: string;
+  endAt?: string;
+  updatedAt?: string;
+};
+
+export type DocSourceSnapshot = {
+  type?: string;
+  id?: string;
+  title?: string;
+  updatedAt?: string;
+  hasSelection?: boolean;
+  selectedText?: string;
+  excerpt?: string;
+  truncated?: boolean;
+};
+
+export function taskSourceSnapshot(
+  source: AgentTaskSource,
+): Record<string, unknown> | null {
+  if (
+    source.snapshot === null ||
+    typeof source.snapshot !== "object" ||
+    Array.isArray(source.snapshot)
+  ) {
+    return null;
+  }
+  return source.snapshot as Record<string, unknown>;
+}
+
 export const agentTaskStatusLabels: Record<AgentTaskStatus, string> = {
   open: "待处理",
   in_progress: "进行中",

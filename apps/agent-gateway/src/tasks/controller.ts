@@ -1,6 +1,11 @@
-import type { AgentTask, AgentTaskDetail } from "@craftingtable/agent-protocol";
+import type {
+  AgentSession,
+  AgentTask,
+  AgentTaskDetail,
+} from "@craftingtable/agent-protocol";
 import type { RunManager } from "../runs/manager";
 import type {
+  TaskCreateFromSourceInput,
   TaskClient,
   TaskListInput,
   TaskUpdateInput,
@@ -8,7 +13,7 @@ import type {
 
 type TaskClientPort = Pick<
   TaskClient,
-  "list" | "create" | "get" | "update" | "createSession"
+  "list" | "create" | "createFromSource" | "get" | "update" | "createSession"
 >;
 
 export class TaskController {
@@ -31,6 +36,12 @@ export class TaskController {
 
   create(input: { title: string; goal: string }): Promise<{ task: AgentTask }> {
     return this.client.create(input).then((task) => ({ task }));
+  }
+
+  createFromSource(
+    input: TaskCreateFromSourceInput,
+  ): Promise<{ task: AgentTask; session: AgentSession }> {
+    return this.client.createFromSource(input);
   }
 
   get(taskId: string): Promise<AgentTaskDetail> {

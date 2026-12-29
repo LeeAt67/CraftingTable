@@ -1408,6 +1408,29 @@ describe("Agent Gateway", () => {
         calls.push({ op: "create", args: [input] });
         return task;
       },
+      createFromSource: async (input: {
+        source: { id: string };
+      }) => {
+        calls.push({ op: "createFromSource", args: [input] });
+        if (input.source.id === "missing") {
+          throw new TaskClientError(
+            404,
+            "AGENT_TASK_SOURCE_NOT_FOUND",
+            "来源不存在或已被删除",
+          );
+        }
+        return {
+          task: {
+            ...task,
+            source: {
+              type: "today_item" as const,
+              id: input.source.id,
+              label: "准备评审",
+            },
+          },
+          session: detail.sessions[0],
+        };
+      },
       get: async (taskId: string) => {
         calls.push({ op: "get", args: [taskId] });
         if (taskId === "missing") {
@@ -1462,6 +1485,61 @@ describe("Agent Gateway", () => {
       goal: "",
     });
     expect(invalidCreate.response.status).toBe(400);
+
+    const fromSource = await postJson(
+      `${baseURL}/api/agent/tasks/from-source`,
+      {
+        clientRequestId: "source-request-1",
+        source: {
+          type: "today_item",
+          id: "item-1",
+          date: "2026-12-29",
+          timezone: "Asia/Shanghai",
+        },
+        instruction: "整理议程",
+      },
+    );
+    expect(fromSource.response.status).toBe(200);
+    expect(fromSource.body.data.task.source).toMatchObject({
+      type: "today_item",
+      id: "item-1",
+    });
+    expect(fromSource.body.data.session.taskId).toBe("task-1");
+    expect(calls).toContainEqual({
+      op: "createFromSource",
+      args: [
+        {
+          clientRequestId: "source-request-1",
+          source: {
+            type: "today_item",
+            id: "item-1",
+            date: "2026-12-29",
+            timezone: "Asia/Shanghai",
+          },
+          instruction: "整理议程",
+        },
+      ],
+    });
+
+    const invalidFromSource = await postJson(
+      `${baseURL}/api/agent/tasks/from-source`,
+      {
+        source: { type: "doc", id: "" },
+      },
+    );
+    expect(invalidFromSource.response.status).toBe(400);
+    expect(invalidFromSource.body.error.code).toBe("VALIDATION_ERROR");
+
+    const missingFromSource = await postJson(
+      `${baseURL}/api/agent/tasks/from-source`,
+      {
+        source: { type: "today_item", id: "missing" },
+      },
+    );
+    expect(missingFromSource.response.status).toBe(404);
+    expect(missingFromSource.body.error.code).toBe(
+      "AGENT_TASK_SOURCE_NOT_FOUND",
+    );
 
     const fetched = await getJson(`${baseURL}/api/agent/tasks/task-1`);
     expect(fetched.response.status).toBe(200);

@@ -16,6 +16,7 @@ import { cn } from "@/components/utils";
 import type { AgentPlanPart } from "@/models/agentContracts";
 import {
   agentTaskStatusLabels,
+  taskSourceSnapshot,
   type AgentTaskDetail,
   type AgentTaskStatus,
   type AgentTaskUpdateInput,
@@ -62,14 +63,34 @@ function taskPlanPart(detail: AgentTaskDetail): AgentPlanPart | null {
 
 function sourceLink(detail: AgentTaskDetail) {
   const { source } = detail.task;
+  const snapshot = taskSourceSnapshot(source);
+  const snapshotTitle =
+    typeof snapshot?.title === "string" && snapshot.title.trim()
+      ? snapshot.title
+      : null;
   if (source.type === "doc" && source.id) {
-    return { href: `/docs/${source.id}`, label: source.label || "打开文档" };
+    return {
+      href:
+        source.available === false ? null : `/docs/${source.id}`,
+      label:
+        snapshotTitle || source.label || "打开文档",
+    };
   }
   if (source.type === "today_item") {
-    const date = source.version?.slice(0, 10);
+    const snapshotDate = snapshot?.date;
+    const date =
+      typeof snapshotDate === "string" && snapshotDate
+        ? snapshotDate
+        : source.version?.slice(0, 10);
     return {
-      href: date ? `/?date=${encodeURIComponent(date)}` : "/",
-      label: source.label || "打开 Today",
+      href:
+        source.available === false
+          ? null
+          : date
+            ? `/?date=${encodeURIComponent(date)}`
+            : "/",
+      label:
+        snapshotTitle || source.label || "打开 Today",
     };
   }
   return null;
@@ -169,12 +190,18 @@ export function AgentTaskDetailView({
             <CalendarDays aria-hidden="true" size={14} />
           )}
           {source ? (
-            <Link
-              to={source.href}
-              className="min-w-0 break-words [overflow-wrap:anywhere] text-brand hover:underline"
-            >
-              来源：{source.label}
-            </Link>
+            source.href ? (
+              <Link
+                to={source.href}
+                className="min-w-0 break-words [overflow-wrap:anywhere] text-brand hover:underline"
+              >
+                来源：{source.label}
+              </Link>
+            ) : (
+              <span className="min-w-0 break-words [overflow-wrap:anywhere] text-textSecondary">
+                来源已删除：{source.label}
+              </span>
+            )
           ) : (
             <span>来源：手动创建</span>
           )}

@@ -1,9 +1,15 @@
-import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import {
+  EditorContent,
+  useEditor,
+  useEditorState,
+  type Editor,
+} from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { Bold, Code, Italic, Link2, List, ListOrdered, Quote, Strikethrough } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/utils";
 
@@ -11,15 +17,46 @@ type Props = {
   documentId: string;
   initialMarkdown: string;
   onChange: (markdown: string) => void;
+  onSelectionTextChange?: (text: string) => void;
   ariaLabel?: string;
 };
+
+function readSelectionMarkdown(editor: Editor): string {
+  const { from, to, empty } = editor.state.selection;
+  if (empty || from === to) {
+    return "";
+  }
+  try {
+    const json = editor.state.doc.slice(from, to).content.toJSON();
+    const manager = (
+      editor.storage as {
+        markdown?: { manager?: { serialize: (value: unknown) => string } };
+      }
+    ).markdown?.manager;
+    if (manager) {
+      const markdown = manager.serialize(json);
+      if (markdown.trim()) {
+        return markdown;
+      }
+    }
+  } catch {
+    // 序列化失败时退回纯文本选区。
+  }
+  return editor.state.doc.textBetween(from, to, "\n\n", "\n");
+}
 
 export function DocEditor({
   documentId,
   initialMarkdown,
   onChange,
+  onSelectionTextChange,
   ariaLabel = "文档正文",
 }: Props) {
+  const selectionCallbackRef = useRef(onSelectionTextChange);
+  useEffect(() => {
+    selectionCallbackRef.current = onSelectionTextChange;
+  }, [onSelectionTextChange]);
+
   const editor = useEditor(
     {
       extensions: [
@@ -37,6 +74,9 @@ export function DocEditor({
       },
       onUpdate: ({ editor: instance }) => {
         onChange(instance.getMarkdown());
+      },
+      onSelectionUpdate: ({ editor: instance }) => {
+        selectionCallbackRef.current?.(readSelectionMarkdown(instance));
       },
     },
     [documentId],

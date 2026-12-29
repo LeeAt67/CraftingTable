@@ -46,7 +46,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const apiModel: TodayModel = {
-  listToday: () => request<Item[]>("/today"),
+  listToday: (options) => {
+    const search = new URLSearchParams();
+    if (options?.date) {
+      search.set("date", options.date);
+    }
+    if (options?.timezone) {
+      search.set("tz", options.timezone);
+    }
+    const suffix = search.size > 0 ? `?${search.toString()}` : "";
+    return request<Item[]>(`/today${suffix}`);
+  },
   listCategories: () => request<Category[]>("/categories"),
   createItem: (input: CreateItemInput) =>
     request<Item>("/item/create", {

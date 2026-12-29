@@ -7,10 +7,46 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/leeat/craftingtable/server/internal/agent/core"
 	"github.com/leeat/craftingtable/server/internal/agent/domain"
+	"github.com/leeat/craftingtable/server/internal/docs"
 )
+
+const (
+	idempotencyTaskFromSource   = "task.from_source"
+	todaySourceDescriptionLimit = 2000
+	docSourceTextLimit          = 4000
+	taskSourceLabelLimit        = 200
+)
+
+type todayItemSourceSnapshot struct {
+	Type                 string `json:"type"`
+	ID                   string `json:"id"`
+	Title                string `json:"title"`
+	Kind                 string `json:"kind,omitempty"`
+	Status               string `json:"status"`
+	Date                 string `json:"date,omitempty"`
+	Timezone             string `json:"timezone,omitempty"`
+	Description          string `json:"description"`
+	DescriptionTruncated bool   `json:"descriptionTruncated"`
+	StartAt              string `json:"startAt,omitempty"`
+	EndAt                string `json:"endAt,omitempty"`
+	UpdatedAt            string `json:"updatedAt"`
+}
+
+type docSourceSnapshot struct {
+	Type         string `json:"type"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	UpdatedAt    string `json:"updatedAt"`
+	HasSelection bool   `json:"hasSelection"`
+	SelectedText string `json:"selectedText"`
+	Excerpt      string `json:"excerpt"`
+	Truncated    bool   `json:"truncated"`
+}
 
 const selectTask = `
 SELECT
@@ -98,6 +134,428 @@ func (s *SQLiteStore) CreateAgentTask(
 	return task, nil
 }
 
+func (s *SQLiteStore) CreateAgentTaskFromSource(
+	ctx context.Context,
+	input core.CreateTaskFromSourceRecord,
+) (domain.Task, domain.Session, error) {
+	if input.Source.Type != domain.TaskSourceTodayItem &&
+		input.Source.Type != domain.TaskSourceDoc {
+		return domain.Task{}, domain.Session{}, fmt.Errorf(
+			"%w: source type %q is not supported",
+			core.ErrTaskSourceInvalid,
+			input.Source.Type,
+		)
+	}
+	if strings.TrimSpace(input.Source.ID) == "" {
+		return domain.Task{}, domain.Session{}, fmt.Errorf(
+			"%w: source id is required",
+			core.ErrTaskSourceInvalid,
+		)
+	}
+	if strings.TrimSpace(input.ClientRequestID) == "" ||
+		strings.TrimSpace(input.RequestHash) == "" {
+		return domain.Task{}, domain.Session{}, fmt.Errorf(
+			"%w: client request id is required",
+			core.ErrTaskInvalid,
+		)
+	}
+
+	var (
+		task    domain.Task
+		session domain.Session
+	)
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		sessionID, _, found, err := lookupIdempotency(
+			ctx,
+			tx,
+			idempotencyTaskFromSource,
+			input.ClientRequestID,
+			input.RequestHash,
+		)
+		if err != nil {
+			return err
+		}
+		if found {
+			if sessionID == "" {
+				return requestIDConflict(input.ClientRequestID)
+			}
+			existingSession, err := getSessionRecord(ctx, tx, sessionID)
+			if err != nil {
+				return err
+			}
+			if existingSession.TaskID == nil || *existingSession.TaskID == "" {
+				return fmt.Errorf(
+					"task source session %s is not bound to a task",
+					sessionID,
+				)
+			}
+			existingTask, err := getTaskRecord(ctx, tx, *existingSession.TaskID)
+			if err != nil {
+				return err
+			}
+			task = existingTask
+			session = existingSession
+			return nil
+		}
+
+		source, title, err := resolveTaskSourceTx(ctx, tx, input.Source)
+		if err != nil {
+			return err
+		}
+		goal := strings.TrimSpace(input.Instruction)
+		if goal == "" {
+			goal = "处理：" + title
+		}
+		now := timestamp()
+		taskID, err := newID()
+		if err != nil {
+			return fmt.Errorf("create task id: %w", err)
+		}
+		sessionID, err = newID()
+		if err != nil {
+			return fmt.Errorf("create task session id: %w", err)
+		}
+		task = domain.Task{
+			ID:              taskID,
+			Title:           title,
+			Goal:            goal,
+			Status:          domain.TaskOpen,
+			Source:          source,
+			ProgressSummary: "",
+			CreatedAt:       now,
+			UpdatedAt:       now,
+		}
+		if err := task.Validate(); err != nil {
+			return fmt.Errorf("%w: %v", core.ErrTaskInvalid, err)
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO agent_tasks (
+			  id, title, goal, status, source_type, source_id, source_version,
+			  source_label, source_excerpt, source_snapshot_json,
+			  plan_revision, progress_summary, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?)`,
+			task.ID,
+			task.Title,
+			task.Goal,
+			string(task.Status),
+			string(task.Source.Type),
+			nullableStringPointer(task.Source.ID),
+			nullableStringPointer(task.Source.Version),
+			nullableString(task.Source.Label),
+			nullableString(task.Source.Excerpt),
+			nullableRawJSON(task.Source.Snapshot),
+			task.CreatedAt,
+			task.UpdatedAt,
+		); err != nil {
+			return fmt.Errorf("insert agent task: %w", err)
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO agent_sessions (
+			  id, title, task_id, client_request_id, activity_seq, created_at,
+			  updated_at
+			) VALUES (?, ?, ?, ?, 0, ?, ?)`,
+			sessionID,
+			"新会话",
+			taskID,
+			sessionID,
+			now,
+			now,
+		); err != nil {
+			return fmt.Errorf("insert agent task session: %w", err)
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE agent_tasks
+			 SET primary_session_id = ?
+			 WHERE id = ?`,
+			sessionID,
+			taskID,
+		); err != nil {
+			return fmt.Errorf("bind primary task session: %w", err)
+		}
+		if err := appendTaskEventTx(
+			ctx,
+			tx,
+			task.ID,
+			"",
+			"",
+			"",
+			"task_created",
+			map[string]any{
+				"title":       task.Title,
+				"goal":        task.Goal,
+				"sourceType":  task.Source.Type,
+				"sourceId":    input.Source.ID,
+				"sourceLabel": task.Source.Label,
+				"sessionId":   sessionID,
+			},
+			now,
+		); err != nil {
+			return err
+		}
+		if err := insertIdempotency(
+			ctx,
+			tx,
+			idempotencyTaskFromSource,
+			input.ClientRequestID,
+			input.RequestHash,
+			sessionID,
+			"",
+		); err != nil {
+			return err
+		}
+		task.PrimarySessionID = &sessionID
+		session = domain.Session{
+			ID:        sessionID,
+			Title:     "新会话",
+			TaskID:    &taskID,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.Task{}, domain.Session{}, err
+	}
+	return task, session, nil
+}
+
+func resolveTaskSourceTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	input core.TaskSourceInput,
+) (domain.TaskSource, string, error) {
+	switch input.Type {
+	case domain.TaskSourceTodayItem:
+		return resolveTodayItemSourceTx(ctx, tx, input)
+	case domain.TaskSourceDoc:
+		return resolveDocSourceTx(ctx, tx, input)
+	default:
+		return domain.TaskSource{}, "", fmt.Errorf(
+			"%w: source type %q is not supported",
+			core.ErrTaskSourceInvalid,
+			input.Type,
+		)
+	}
+}
+
+func resolveTodayItemSourceTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	input core.TaskSourceInput,
+) (domain.TaskSource, string, error) {
+	var (
+		id          string
+		kind        string
+		title       string
+		status      string
+		description sql.NullString
+		startAt     sql.NullString
+		endAt       sql.NullString
+		updatedAt   string
+	)
+	err := tx.QueryRowContext(
+		ctx,
+		`SELECT id, kind, title, status, description, start_at, end_at,
+		        updated_at
+		 FROM items
+		 WHERE id = ? AND deleted_at IS NULL`,
+		strings.TrimSpace(input.ID),
+	).Scan(
+		&id,
+		&kind,
+		&title,
+		&status,
+		&description,
+		&startAt,
+		&endAt,
+		&updatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.TaskSource{}, "", core.ErrTaskSourceNotFound
+	}
+	if err != nil {
+		return domain.TaskSource{}, "", fmt.Errorf(
+			"load today item source: %w",
+			err,
+		)
+	}
+
+	date, timezone, err := normalizeTodaySourceDate(input.Date, input.Timezone)
+	if err != nil {
+		return domain.TaskSource{}, "", err
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "Today 事项"
+	}
+	taskTitle, _ := truncateTaskSourceRunes(title, taskSourceLabelLimit)
+	rawDescription := ""
+	if description.Valid {
+		rawDescription = description.String
+	}
+	truncatedDescription, descriptionTruncated := truncateTaskSourceRunes(
+		rawDescription,
+		todaySourceDescriptionLimit,
+	)
+	snapshot := todayItemSourceSnapshot{
+		Type:                 string(domain.TaskSourceTodayItem),
+		ID:                   id,
+		Title:                title,
+		Kind:                 kind,
+		Status:               status,
+		Date:                 date,
+		Timezone:             timezone,
+		Description:          truncatedDescription,
+		DescriptionTruncated: descriptionTruncated,
+		StartAt:              startAt.String,
+		EndAt:                endAt.String,
+		UpdatedAt:            updatedAt,
+	}
+	rawSnapshot, err := json.Marshal(snapshot)
+	if err != nil {
+		return domain.TaskSource{}, "", fmt.Errorf(
+			"encode today item source snapshot: %w",
+			err,
+		)
+	}
+	source := domain.TaskSource{
+		Type:     domain.TaskSourceTodayItem,
+		ID:       &id,
+		Version:  &updatedAt,
+		Label:    taskTitle,
+		Excerpt:  truncatedDescription,
+		Snapshot: rawSnapshot,
+	}
+	return source, taskTitle, nil
+}
+
+func resolveDocSourceTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	input core.TaskSourceInput,
+) (domain.TaskSource, string, error) {
+	var (
+		id        string
+		kind      string
+		title     string
+		content   string
+		updatedAt string
+	)
+	err := tx.QueryRowContext(
+		ctx,
+		`SELECT id, kind, title, content, updated_at
+		 FROM doc_nodes
+		 WHERE id = ? AND deleted_at IS NULL`,
+		strings.TrimSpace(input.ID),
+	).Scan(&id, &kind, &title, &content, &updatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.TaskSource{}, "", core.ErrTaskSourceNotFound
+	}
+	if err != nil {
+		return domain.TaskSource{}, "", fmt.Errorf(
+			"load doc source: %w",
+			err,
+		)
+	}
+	if kind != string(docs.NodeKindDocument) {
+		return domain.TaskSource{}, "", fmt.Errorf(
+			"%w: source node is not a document",
+			core.ErrTaskSourceInvalid,
+		)
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = docs.DefaultDocumentTitle
+	}
+	taskTitle, _ := truncateTaskSourceRunes(title, taskSourceLabelLimit)
+
+	hasSelection := strings.TrimSpace(input.SelectionText) != ""
+	var (
+		selectedText string
+		excerpt      string
+		truncated    bool
+	)
+	if hasSelection {
+		selectedText, truncated = truncateTaskSourceRunes(
+			input.SelectionText,
+			docSourceTextLimit,
+		)
+		excerpt = selectedText
+	} else {
+		excerpt, truncated = truncateTaskSourceRunes(
+			content,
+			docSourceTextLimit,
+		)
+	}
+	snapshot := docSourceSnapshot{
+		Type:         string(domain.TaskSourceDoc),
+		ID:           id,
+		Title:        title,
+		UpdatedAt:    updatedAt,
+		HasSelection: hasSelection,
+		SelectedText: selectedText,
+		Excerpt:      excerpt,
+		Truncated:    truncated,
+	}
+	rawSnapshot, err := json.Marshal(snapshot)
+	if err != nil {
+		return domain.TaskSource{}, "", fmt.Errorf(
+			"encode doc source snapshot: %w",
+			err,
+		)
+	}
+	source := domain.TaskSource{
+		Type:     domain.TaskSourceDoc,
+		ID:       &id,
+		Version:  &updatedAt,
+		Label:    taskTitle,
+		Excerpt:  excerpt,
+		Snapshot: rawSnapshot,
+	}
+	return source, taskTitle, nil
+}
+
+func normalizeTodaySourceDate(
+	dateValue string,
+	timezoneValue string,
+) (string, string, error) {
+	date := strings.TrimSpace(dateValue)
+	timezone := strings.TrimSpace(timezoneValue)
+	location := time.Local
+	if timezone != "" {
+		loaded, err := time.LoadLocation(timezone)
+		if err != nil {
+			return "", "", fmt.Errorf(
+				"%w: timezone must be a valid IANA timezone",
+				core.ErrTaskSourceInvalid,
+			)
+		}
+		location = loaded
+	}
+	if date == "" {
+		return time.Now().In(location).Format("2006-01-02"), timezone, nil
+	}
+	parsed, err := time.ParseInLocation("2006-01-02", date, location)
+	if err != nil {
+		return "", "", fmt.Errorf(
+			"%w: date must be YYYY-MM-DD",
+			core.ErrTaskSourceInvalid,
+		)
+	}
+	return parsed.Format("2006-01-02"), timezone, nil
+}
+
+func truncateTaskSourceRunes(value string, limit int) (string, bool) {
+	if limit <= 0 || utf8.RuneCountInString(value) <= limit {
+		return value, false
+	}
+	runes := []rune(value)
+	return string(runes[:limit]), true
+}
+
 func (s *SQLiteStore) ListAgentTasks(
 	ctx context.Context,
 	filter core.TaskListFilter,
@@ -154,6 +612,14 @@ func (s *SQLiteStore) GetAgentTask(
 	if err != nil {
 		return domain.TaskDetail{}, err
 	}
+	if task.Source.Type == domain.TaskSourceTodayItem ||
+		task.Source.Type == domain.TaskSourceDoc {
+		available, err := taskSourceAvailableTx(ctx, tx, task.Source)
+		if err != nil {
+			return domain.TaskDetail{}, err
+		}
+		task.Source.Available = &available
+	}
 	sessions, err := listSessionsByTask(ctx, tx, taskID)
 	if err != nil {
 		return domain.TaskDetail{}, err
@@ -167,6 +633,42 @@ func (s *SQLiteStore) GetAgentTask(
 		Sessions: sessions,
 		Events:   events,
 	}, nil
+}
+
+func taskSourceAvailableTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	source domain.TaskSource,
+) (bool, error) {
+	if source.ID == nil || strings.TrimSpace(*source.ID) == "" {
+		return false, nil
+	}
+	var exists int
+	var err error
+	switch source.Type {
+	case domain.TaskSourceTodayItem:
+		err = tx.QueryRowContext(
+			ctx,
+			`SELECT 1 FROM items WHERE id = ? AND deleted_at IS NULL`,
+			*source.ID,
+		).Scan(&exists)
+	case domain.TaskSourceDoc:
+		err = tx.QueryRowContext(
+			ctx,
+			`SELECT 1 FROM doc_nodes
+			 WHERE id = ? AND kind = 'document' AND deleted_at IS NULL`,
+			*source.ID,
+		).Scan(&exists)
+	default:
+		return true, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check task source availability: %w", err)
+	}
+	return true, nil
 }
 
 func (s *SQLiteStore) UpdateAgentTask(

@@ -16,6 +16,24 @@ type internalCreateTaskRequest struct {
 	Goal  string `json:"goal"`
 }
 
+type internalTaskSourceSelection struct {
+	Text string `json:"text"`
+}
+
+type internalTaskSourceRequest struct {
+	Type      string                       `json:"type"`
+	ID        string                       `json:"id"`
+	Date      string                       `json:"date,omitempty"`
+	Timezone  string                       `json:"timezone,omitempty"`
+	Selection *internalTaskSourceSelection `json:"selection,omitempty"`
+}
+
+type internalCreateTaskFromSourceRequest struct {
+	ClientRequestID string                    `json:"clientRequestId"`
+	Source          internalTaskSourceRequest `json:"source"`
+	Instruction     string                    `json:"instruction"`
+}
+
 func (c *InternalGatewayController) createTask(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -40,6 +58,57 @@ func (c *InternalGatewayController) createTask(
 		return
 	}
 	httpapi.OK(w, http.StatusOK, map[string]any{"task": task})
+}
+
+func (c *InternalGatewayController) createTaskFromSource(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	var request internalCreateTaskFromSourceRequest
+	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
+		!validAgentIdentifier(request.ClientRequestID) ||
+		!validAgentIdentifier(request.Source.ID) {
+		failValidation(w, r, "任务来源参数无效")
+		return
+	}
+	sourceType := domain.TaskSourceType(strings.TrimSpace(request.Source.Type))
+	if sourceType != domain.TaskSourceTodayItem &&
+		sourceType != domain.TaskSourceDoc {
+		failValidation(w, r, "任务来源类型无效")
+		return
+	}
+	selectionText := ""
+	if request.Source.Selection != nil {
+		selectionText = request.Source.Selection.Text
+	}
+	hash, err := requestHash(request)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	task, session, err := c.repository.CreateAgentTaskFromSource(
+		r.Context(),
+		core.CreateTaskFromSourceRecord{
+			Source: core.TaskSourceInput{
+				Type:          sourceType,
+				ID:            request.Source.ID,
+				Date:          request.Source.Date,
+				Timezone:      request.Source.Timezone,
+				SelectionText: selectionText,
+			},
+			Instruction:     request.Instruction,
+			ClientRequestID: request.ClientRequestID,
+			RequestHash:     hash,
+		},
+	)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	httpapi.OK(w, http.StatusOK, map[string]any{
+		"task":    task,
+		"session": session,
+	})
 }
 
 func (c *InternalGatewayController) listTasks(

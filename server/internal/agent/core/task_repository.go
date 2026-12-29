@@ -8,8 +8,10 @@ import (
 )
 
 var (
-	ErrTaskNotFound = errors.New("agent task not found")
-	ErrTaskInvalid  = errors.New("agent task invalid")
+	ErrTaskNotFound       = errors.New("agent task not found")
+	ErrTaskInvalid        = errors.New("agent task invalid")
+	ErrTaskSourceNotFound = errors.New("agent task source not found")
+	ErrTaskSourceInvalid  = errors.New("agent task source invalid")
 )
 
 type CreateTaskRecord struct {
@@ -36,8 +38,27 @@ type CreateTaskSessionRecord struct {
 	RequestHash     string
 }
 
+type TaskSourceInput struct {
+	Type          domain.TaskSourceType
+	ID            string
+	Date          string
+	Timezone      string
+	SelectionText string
+}
+
+type CreateTaskFromSourceRecord struct {
+	Source          TaskSourceInput
+	Instruction     string
+	ClientRequestID string
+	RequestHash     string
+}
+
 type TaskRepository interface {
 	CreateAgentTask(context.Context, CreateTaskRecord) (domain.Task, error)
+	CreateAgentTaskFromSource(
+		context.Context,
+		CreateTaskFromSourceRecord,
+	) (domain.Task, domain.Session, error)
 	ListAgentTasks(context.Context, TaskListFilter) ([]domain.Task, error)
 	GetAgentTask(context.Context, string) (domain.TaskDetail, error)
 	UpdateAgentTask(context.Context, UpdateTaskRecord) (domain.Task, error)

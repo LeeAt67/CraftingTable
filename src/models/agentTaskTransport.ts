@@ -7,6 +7,7 @@ import {
 import { agentRequestError, type AgentFetch } from "@/models/agentTransport";
 import type {
   AgentTask,
+  AgentTaskCreateFromSourceInput,
   AgentTaskDetail,
   AgentTaskFilter,
   AgentTaskUpdateInput,
@@ -88,6 +89,19 @@ export async function createAgentTask(
     body: JSON.stringify(input),
   });
   return readEnvelope<{ task: AgentTask }>(response);
+}
+
+export async function createAgentTaskFromSource(
+  gatewayBaseUrl: string,
+  input: AgentTaskCreateFromSourceInput,
+  fetchImpl: AgentFetch,
+) {
+  const response = await fetchImpl(`${gatewayBaseUrl}/tasks/from-source`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return readEnvelope<{ task: AgentTask; session: AgentSession }>(response);
 }
 
 export async function getAgentTask(

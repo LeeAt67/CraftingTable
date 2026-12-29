@@ -175,6 +175,14 @@ func writeAgentServiceError(
 		status, body.Code, body.Kind, body.Message, body.Retryable =
 			http.StatusBadRequest, "AGENT_TASK_INVALID", "validation",
 			"任务参数无效", false
+	case errors.Is(err, core.ErrTaskSourceNotFound):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusNotFound, "AGENT_TASK_SOURCE_NOT_FOUND", "not_found",
+			"来源不存在或已被删除", false
+	case errors.Is(err, core.ErrTaskSourceInvalid):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusBadRequest, "AGENT_TASK_SOURCE_INVALID", "validation",
+			"来源类型或内容无效", false
 	}
 	if logger != nil && status >= http.StatusInternalServerError {
 		logger.Error(

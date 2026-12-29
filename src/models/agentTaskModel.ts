@@ -7,12 +7,14 @@ import {
 import type { AgentFetch } from "@/models/agentTransport";
 import type {
   AgentTask,
+  AgentTaskCreateFromSourceInput,
   AgentTaskDetail,
   AgentTaskFilter,
   AgentTaskUpdateInput,
 } from "@/models/agentTaskContracts";
 import {
   createAgentTask,
+  createAgentTaskFromSource,
   createAgentTaskSession,
   getAgentTask,
   listAgentTasks,
@@ -26,6 +28,9 @@ export type AgentTaskClient = {
     title: string;
     goal: string;
   }) => Promise<Result<AgentTask>>;
+  createTaskFromSource: (
+    input: AgentTaskCreateFromSourceInput,
+  ) => Promise<Result<{ task: AgentTask; session: AgentSession }>>;
   updateTask: (
     taskId: string,
     input: AgentTaskUpdateInput,
@@ -92,6 +97,20 @@ export function createApiAgentTaskClient(
         return [null, modelError(cause, "创建任务失败")];
       }
     },
+    async createTaskFromSource(input) {
+      try {
+        return [
+          await createAgentTaskFromSource(
+            gatewayBaseUrl,
+            input,
+            fetchImpl,
+          ),
+          null,
+        ];
+      } catch (cause) {
+        return [null, modelError(cause, "创建任务失败")];
+      }
+    },
     async updateTask(taskId, input) {
       try {
         return [
@@ -131,6 +150,14 @@ function fakeId() {
 export function createFakeAgentTaskModel(): AgentTaskClient {
   const details = new Map<string, AgentTaskDetail>();
   const sessionsByRequestId = new Map<string, string>();
+  const sourceRequests = new Map<
+    string,
+    {
+      inputKey: string;
+      taskId: string;
+      sessionId: string;
+    }
+  >();
   const nowValue = now();
 
   const setDetail = (detail: AgentTaskDetail) => {
@@ -202,6 +229,123 @@ export function createFakeAgentTaskModel(): AgentTaskClient {
         actions: [],
       });
       return [{ ...task }, null];
+    },
+    async createTaskFromSource(input) {
+      const instruction = input.instruction?.trim() ?? "";
+      const requestKey = input.clientRequestId?.trim();
+      const inputKey = JSON.stringify(input);
+      const existing = requestKey ? sourceRequests.get(requestKey) : undefined;
+      if (existing) {
+        if (existing.inputKey !== inputKey) {
+          return [
+            null,
+            {
+              code: "AGENT_REQUEST_ID_CONFLICT",
+              kind: "conflict",
+              message: "相同请求标识对应了不同请求内容",
+              retryable: false,
+            },
+          ];
+        }
+        const detail = details.get(existing.taskId);
+        const session = detail?.sessions.find(
+          (candidate) => candidate.id === existing.sessionId,
+        );
+        if (detail && session) {
+          return [
+            { task: { ...detail.task }, session: { ...session } },
+            null,
+          ];
+        }
+      }
+
+      const timestamp = now();
+      const taskId = fakeId();
+      const session: AgentSession = {
+        id: fakeId(),
+        title: "新会话",
+        taskId,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      const fallbackTitle =
+        input.source.type === "today_item" ? "今日事项" : "文档任务";
+      const goal = instruction || `处理：${fallbackTitle}`;
+      const task: AgentTask = {
+        id: taskId,
+        title: fallbackTitle,
+        goal,
+        status: "open",
+        source:
+          input.source.type === "today_item"
+            ? {
+                type: "today_item",
+                id: input.source.id,
+                version: timestamp,
+                label: fallbackTitle,
+                excerpt: "",
+                snapshot: {
+                  type: "today_item",
+                  id: input.source.id,
+                  title: fallbackTitle,
+                  status: "planned",
+                  date: input.source.date,
+                  timezone: input.source.timezone,
+                  description: "",
+                  descriptionTruncated: false,
+                  updatedAt: timestamp,
+                },
+              }
+            : {
+                type: "doc",
+                id: input.source.id,
+                version: timestamp,
+                label: fallbackTitle,
+                excerpt: input.source.selection?.text ?? "",
+                snapshot: {
+                  type: "doc",
+                  id: input.source.id,
+                  title: fallbackTitle,
+                  updatedAt: timestamp,
+                  hasSelection: Boolean(input.source.selection?.text.trim()),
+                  selectedText: input.source.selection?.text ?? "",
+                  excerpt: input.source.selection?.text ?? "",
+                  truncated: false,
+                },
+              },
+        primarySessionId: session.id,
+        planRevision: 0,
+        progressSummary: "",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      setDetail({
+        task,
+        sessions: [session],
+        events: [
+          {
+            id: fakeId(),
+            taskId: task.id,
+            type: "task_created",
+            payload: {
+              title: task.title,
+              goal: task.goal,
+              sourceType: task.source.type,
+              sourceId: task.source.id,
+            },
+            createdAt: timestamp,
+          },
+        ],
+        actions: [],
+      });
+      if (requestKey) {
+        sourceRequests.set(requestKey, {
+          inputKey,
+          taskId: task.id,
+          sessionId: session.id,
+        });
+      }
+      return [{ task: { ...task }, session: { ...session } }, null];
     },
     async updateTask(taskId, input) {
       const detail = details.get(taskId);

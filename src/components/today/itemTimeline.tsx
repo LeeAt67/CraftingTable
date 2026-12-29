@@ -1,4 +1,4 @@
-import { CalendarDays, Check, Circle } from "lucide-react";
+import { Bot, CalendarDays, Check, Circle } from "lucide-react";
 import { useSettingsStore } from "@/controllers/stores/settingsStore";
 import type { Item } from "@/models/contracts";
 import type { TimeFormat } from "@/models/settingsContracts";
@@ -6,6 +6,7 @@ import type { TimeFormat } from "@/models/settingsContracts";
 type Props = {
   items: Item[];
   onToggle: (item: Item) => void;
+  onDelegate?: (item: Item) => void;
 };
 
 export function formatItemTime(
@@ -22,7 +23,7 @@ export function formatItemTime(
   }).format(new Date(value));
 }
 
-export function ItemTimeline({ items, onToggle }: Props) {
+export function ItemTimeline({ items, onToggle, onDelegate }: Props) {
   const timeFormat = useSettingsStore((state) => state.settings.timeFormat);
 
   if (items.length === 0) {
@@ -80,6 +81,17 @@ export function ItemTimeline({ items, onToggle }: Props) {
                   {item.title}
                 </p>
               </div>
+              {onDelegate && (
+                <button
+                  type="button"
+                  onClick={() => onDelegate(item)}
+                  aria-label={`交给 Agent：${item.title}`}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-textSecondary transition-colors hover:bg-surfaceSubtle hover:text-textPrimary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  <Bot aria-hidden="true" size={13} />
+                  <span>交给 Agent</span>
+                </button>
+              )}
             </div>
           </article>
         </li>

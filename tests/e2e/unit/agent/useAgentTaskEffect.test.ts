@@ -47,6 +47,21 @@ function createClient(overrides: Partial<AgentTaskClient> = {}): AgentTaskClient
     listTasks: vi.fn<AgentTaskClient["listTasks"]>(async () => [[task], null]),
     getTask: vi.fn<AgentTaskClient["getTask"]>(async () => [detail, null]),
     createTask: vi.fn<AgentTaskClient["createTask"]>(async () => [task, null]),
+    createTaskFromSource: vi.fn<AgentTaskClient["createTaskFromSource"]>(
+      async () => [
+        {
+          task,
+          session: {
+            id: "session-1",
+            title: "新会话",
+            taskId: task.id,
+            createdAt: task.createdAt,
+            updatedAt: task.updatedAt,
+          },
+        },
+        null,
+      ],
+    ),
     updateTask: vi.fn<AgentTaskClient["updateTask"]>(async () => [
       detail,
       null,
@@ -156,6 +171,50 @@ describe("AgentTaskEffect", () => {
         (item) => item.id === session?.session.id,
       )?.taskId,
     ).toBe("task-1");
+  });
+
+  it("creates a source-bound task and registers its first session", async () => {
+    const sourceTask: AgentTask = {
+      ...task,
+      source: {
+        type: "today_item",
+        id: "item-1",
+        label: "准备评审",
+        snapshot: { type: "today_item", id: "item-1" },
+      },
+    };
+    const sourceSession = {
+      id: "session-source",
+      title: "新会话",
+      taskId: sourceTask.id,
+      createdAt: sourceTask.createdAt,
+      updatedAt: sourceTask.updatedAt,
+    };
+    const createTaskFromSource = vi.fn<
+      AgentTaskClient["createTaskFromSource"]
+    >(async () => [{ task: sourceTask, session: sourceSession }, null]);
+    const client = createClient({ createTaskFromSource });
+    const effect = createAgentTaskEffect(client);
+    const input = {
+      source: {
+        type: "today_item" as const,
+        id: "item-1",
+        date: "2026-12-30",
+        timezone: "Asia/Shanghai",
+      },
+      instruction: "整理材料",
+      clientRequestId: "source-request-1",
+    };
+
+    const [created, error] = await effect.createTaskFromSource(input);
+
+    expect(error).toBeNull();
+    expect(created?.task).toEqual(sourceTask);
+    expect(createTaskFromSource).toHaveBeenCalledWith(input);
+    expect(useAgentTaskStore.getState().tasks).toContainEqual(sourceTask);
+    expect(useAgentStore.getState().sessions).toContainEqual(sourceSession);
+    expect(useAgentTaskStore.getState().error).toBeNull();
+    expect(toast.success).toHaveBeenCalledWith("已创建任务");
   });
 
   it("loads tasks on hook mount", async () => {

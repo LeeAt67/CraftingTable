@@ -193,4 +193,29 @@ describe("AgentTaskDetailView", () => {
       "评审提纲已整理完成",
     );
   });
+
+  it("shows the snapshot title without a link when the source was deleted", () => {
+    const detailWithDeletedSource = detail();
+    detailWithDeletedSource.task.source = {
+      type: "doc",
+      id: "doc-1",
+      label: "旧标题",
+      snapshot: { title: "接口设计快照" },
+      available: false,
+    };
+    render(
+      <MemoryRouter>
+        <AgentTaskDetailView
+          detail={detailWithDeletedSource}
+          onUpdate={() => undefined}
+          onContinue={() => undefined}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.queryByRole("link", { name: /来源/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("来源已删除：接口设计快照")).toBeVisible();
+  });
 });

@@ -1,7 +1,11 @@
 import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { useTodayStore } from "@/controllers/stores/todayStore";
-import type { CreateItemInput, TodayModel } from "@/models/contracts";
+import type {
+  CreateItemInput,
+  TodayLoadOptions,
+  TodayModel,
+} from "@/models/contracts";
 import { todayModel } from "@/models/todayModel";
 
 type Notifier = {
@@ -22,11 +26,11 @@ export function createTodayEffect(
   model: TodayModel,
   notify: Notifier = defaultNotifier,
 ) {
-  const loadToday = async () => {
+  const loadToday = async (options?: TodayLoadOptions) => {
     useTodayStore.getState().setLoading();
     try {
       const [items, categories] = await Promise.all([
-        model.listToday(),
+        model.listToday(options),
         model.listCategories(),
       ]);
       useTodayStore.getState().setReady(items, categories);
@@ -80,12 +84,20 @@ export function createTodayEffect(
   };
 }
 
-export function useTodayEffect(model: TodayModel = todayModel) {
+export function useTodayEffect(
+  model: TodayModel = todayModel,
+  options: TodayLoadOptions = {},
+) {
   const effect = useMemo(() => createTodayEffect(model), [model]);
+  const date = options.date;
+  const timezone = options.timezone;
 
   useEffect(() => {
-    void effect.loadToday();
-  }, [effect]);
+    void effect.loadToday({
+      ...(date ? { date } : {}),
+      ...(timezone ? { timezone } : {}),
+    });
+  }, [date, effect, timezone]);
 
   return effect;
 }

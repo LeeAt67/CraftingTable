@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { AgentStore } from "@craftingtable/agent";
 import type {
@@ -85,6 +86,44 @@ const createTaskSessionRequestSchema = z
   })
   .strict();
 
+const taskSourceSelectionSchema = z
+  .object({
+    text: z.string().max(200_000),
+  })
+  .strict();
+
+const todayItemTaskSourceSchema = z
+  .object({
+    type: z.literal("today_item"),
+    id: z.string().trim().min(1).max(200),
+    date: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    timezone: z.string().trim().min(1).max(100).optional(),
+  })
+  .strict();
+
+const docTaskSourceSchema = z
+  .object({
+    type: z.literal("doc"),
+    id: z.string().trim().min(1).max(200),
+    selection: taskSourceSelectionSchema.optional(),
+  })
+  .strict();
+
+const createTaskFromSourceRequestSchema = z
+  .object({
+    clientRequestId: z.string().trim().min(1).max(200).optional(),
+    source: z.discriminatedUnion("type", [
+      todayItemTaskSourceSchema,
+      docTaskSourceSchema,
+    ]),
+    instruction: z.string().trim().max(4_000).optional(),
+  })
+  .strict();
+
 export function createGatewayServer(options: GatewayServerOptions) {
   const manager = new RunManager();
   const questionBroker = new QuestionBroker();
@@ -156,6 +195,34 @@ export function createGatewayServer(options: GatewayServerOptions) {
         }
         writeJson(response, 200, {
           data: await options.taskController.create(parsed.data),
+        });
+        return;
+      }
+      if (
+        request.method === "POST" &&
+        url.pathname === "/api/agent/tasks/from-source"
+      ) {
+        if (!options.taskController) {
+          writeError(
+            response,
+            503,
+            "AGENT_TASKS_NOT_CONFIGURED",
+            "任务服务尚未配置",
+          );
+          return;
+        }
+        const parsed = createTaskFromSourceRequestSchema.safeParse(
+          await readJson<unknown>(request),
+        );
+        if (!parsed.success) {
+          writeError(response, 400, "VALIDATION_ERROR", "任务来源参数无效");
+          return;
+        }
+        writeJson(response, 200, {
+          data: await options.taskController.createFromSource({
+            ...parsed.data,
+            clientRequestId: parsed.data.clientRequestId ?? randomUUID(),
+          }),
         });
         return;
       }

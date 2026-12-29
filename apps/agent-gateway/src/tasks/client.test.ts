@@ -55,6 +55,23 @@ describe("TaskClient", () => {
           },
         });
       }
+      if (url.includes("/task/create-from-source")) {
+        return response({
+          data: {
+            task: {
+              ...task,
+              source: { type: "today_item", id: "item-1" },
+            },
+            session: {
+              id: "session-1",
+              title: "新会话",
+              taskId: task.id,
+              createdAt: task.createdAt,
+              updatedAt: task.updatedAt,
+            },
+          },
+        });
+      }
       if (url.includes("/task/get")) {
         return response({
           data: {
@@ -77,6 +94,18 @@ describe("TaskClient", () => {
     expect(await client.create({ title: "准备评审", goal: "整理材料" })).toEqual(
       task,
     );
+    const fromSource = await client.createFromSource({
+      clientRequestId: "source-request",
+      source: {
+        type: "today_item",
+        id: "item-1",
+        date: "2026-12-29",
+        timezone: "Asia/Shanghai",
+      },
+      instruction: "帮我安排到明天",
+    });
+    expect(fromSource.task.source.type).toBe("today_item");
+    expect(fromSource.session.id).toBe("session-1");
     expect((await client.get("task/1")).task.id).toBe("task-1");
     expect(await client.update("task-1", { progressSummary: "一半" })).toEqual(
       task,
@@ -89,6 +118,7 @@ describe("TaskClient", () => {
     expect(requests.map((request) => request.url)).toEqual([
       "http://127.0.0.1:4000/internal/agent/task/list?status=open&limit=10",
       "http://127.0.0.1:4000/internal/agent/task/create",
+      "http://127.0.0.1:4000/internal/agent/task/create-from-source",
       "http://127.0.0.1:4000/internal/agent/task/get?taskId=task%2F1",
       "http://127.0.0.1:4000/internal/agent/task/update",
       "http://127.0.0.1:4000/internal/agent/task/session/create",
@@ -101,11 +131,24 @@ describe("TaskClient", () => {
       method: "POST",
       body: { title: "准备评审", goal: "整理材料" },
     });
-    expect(requests[3].body).toEqual({
+    expect(requests[2]).toMatchObject({
+      method: "POST",
+      body: {
+        clientRequestId: "source-request",
+        source: {
+          type: "today_item",
+          id: "item-1",
+          date: "2026-12-29",
+          timezone: "Asia/Shanghai",
+        },
+        instruction: "帮我安排到明天",
+      },
+    });
+    expect(requests[4].body).toEqual({
       taskId: "task-1",
       progressSummary: "一半",
     });
-    expect(requests[4].body).toEqual({
+    expect(requests[5].body).toEqual({
       taskId: "task-1",
       clientRequestId: "session-request",
     });

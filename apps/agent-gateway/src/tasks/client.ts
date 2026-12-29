@@ -61,6 +61,29 @@ export type TaskUpdateInput = {
   status?: "open" | "completed" | "cancelled" | "archived";
 };
 
+export type TaskSourceSelection = {
+  text: string;
+};
+
+export type TaskSourceInput =
+  | {
+      type: "today_item";
+      id: string;
+      date?: string;
+      timezone?: string;
+    }
+  | {
+      type: "doc";
+      id: string;
+      selection?: TaskSourceSelection;
+    };
+
+export type TaskCreateFromSourceInput = {
+  clientRequestId: string;
+  source: TaskSourceInput;
+  instruction?: string;
+};
+
 export class TaskClient {
   private readonly baseURL: string;
   private readonly token: string;
@@ -95,6 +118,17 @@ export class TaskClient {
       input,
     );
     return taskResponseSchema.parse(payload).data.task;
+  }
+
+  async createFromSource(
+    input: TaskCreateFromSourceInput,
+  ): Promise<{ task: AgentTask; session: AgentSession }> {
+    const payload = await this.request<unknown>(
+      "POST",
+      "/internal/agent/task/create-from-source",
+      input,
+    );
+    return taskSessionResponseSchema.parse(payload).data;
   }
 
   async get(taskId: string): Promise<AgentTaskDetail> {

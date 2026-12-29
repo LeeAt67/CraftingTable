@@ -161,6 +161,98 @@ describe("API Agent task model", () => {
       retryable: false,
     });
   });
+
+  it("creates a task from source through the gateway and preserves source errors", async () => {
+    const requests: Array<{
+      url: string;
+      method: string;
+      body?: unknown;
+    }> = [];
+    const fetchImpl = vi.fn<AgentFetch>(async (input, init) => {
+      const url = String(input);
+      requests.push({
+        url,
+        method: init?.method ?? "GET",
+        body:
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      if (
+        url.endsWith("/tasks/from-source") &&
+        typeof init?.body === "string" &&
+        !init.body.includes("missing-doc")
+      ) {
+        return Response.json({
+          data: {
+            task,
+            session: {
+              id: "session-1",
+              title: "新会话",
+              taskId: task.id,
+              createdAt: task.createdAt,
+              updatedAt: task.updatedAt,
+            },
+          },
+        });
+      }
+      return Response.json(
+        {
+          error: {
+            code: "AGENT_TASK_SOURCE_NOT_FOUND",
+            kind: "not_found",
+            message: "来源不存在或已被删除",
+            retryable: false,
+          },
+        },
+        { status: 404 },
+      );
+    });
+    const model = createApiAgentTaskClient({
+      gatewayBaseUrl: "http://gateway.test/api/agent",
+      fetchImpl,
+    });
+
+    const [created, createError] = await model.createTaskFromSource({
+      clientRequestId: "source-request-1",
+      source: {
+        type: "today_item",
+        id: "item-1",
+        date: "2026-12-30",
+        timezone: "Asia/Shanghai",
+      },
+      instruction: "整理材料",
+    });
+    expect(createError).toBeNull();
+    expect(created?.task).toEqual(task);
+    expect(created?.session.taskId).toBe(task.id);
+    expect(requests).toEqual([
+      {
+        url: "http://gateway.test/api/agent/tasks/from-source",
+        method: "POST",
+        body: {
+          clientRequestId: "source-request-1",
+          source: {
+            type: "today_item",
+            id: "item-1",
+            date: "2026-12-30",
+            timezone: "Asia/Shanghai",
+          },
+          instruction: "整理材料",
+        },
+      },
+    ]);
+
+    const [missing, missingError] = await model.createTaskFromSource({
+      clientRequestId: "source-request-2",
+      source: { type: "doc", id: "missing-doc" },
+    });
+    expect(missing).toBeNull();
+    expect(missingError).toMatchObject({
+      code: "AGENT_TASK_SOURCE_NOT_FOUND",
+      kind: "not_found",
+      message: "来源不存在或已被删除",
+      retryable: false,
+    });
+  });
 });
 
 describe("fake Agent task model", () => {
@@ -203,5 +295,68 @@ describe("fake Agent task model", () => {
     expect(first?.session.taskId).toBe(created!.id);
     expect(replayed?.session.id).toBe(first?.session.id);
     expect(second?.session.id).not.toBe(first?.session.id);
+  });
+
+  it("creates source-bound tasks with snapshots, idempotency and no accidental replay", async () => {
+    const model = createFakeAgentTaskModel();
+    const input = {
+      clientRequestId: "source-request-1",
+      source: {
+        type: "today_item" as const,
+        id: "item-1",
+        date: "2026-12-30",
+        timezone: "Asia/Shanghai",
+      },
+    };
+
+    const [first, firstError] = await model.createTaskFromSource(input);
+    expect(firstError).toBeNull();
+    expect(first?.task.goal).toBe("处理：今日事项");
+    expect(first?.task.source).toMatchObject({
+      type: "today_item",
+      id: "item-1",
+      snapshot: {
+        type: "today_item",
+        id: "item-1",
+        date: "2026-12-30",
+        timezone: "Asia/Shanghai",
+      },
+    });
+    expect(first?.session.taskId).toBe(first?.task.id);
+
+    const [replayed] = await model.createTaskFromSource(input);
+    expect(replayed?.task.id).toBe(first?.task.id);
+    expect(replayed?.session.id).toBe(first?.session.id);
+
+    const [conflict, conflictError] = await model.createTaskFromSource({
+      ...input,
+      instruction: "另一条指令",
+    });
+    expect(conflict).toBeNull();
+    expect(conflictError?.code).toBe("AGENT_REQUEST_ID_CONFLICT");
+
+    const [withoutRequestId] = await model.createTaskFromSource({
+      source: {
+        type: "doc",
+        id: "doc-1",
+        selection: { text: "**重点**内容" },
+      },
+      instruction: "整理成行动项",
+    });
+    const [secondWithoutRequestId] = await model.createTaskFromSource({
+      source: {
+        type: "doc",
+        id: "doc-1",
+        selection: { text: "**重点**内容" },
+      },
+      instruction: "整理成行动项",
+    });
+    expect(withoutRequestId?.task.id).not.toBe(secondWithoutRequestId?.task.id);
+    expect(withoutRequestId?.task.source.snapshot).toMatchObject({
+      type: "doc",
+      id: "doc-1",
+      hasSelection: true,
+      selectedText: "**重点**内容",
+    });
   });
 });

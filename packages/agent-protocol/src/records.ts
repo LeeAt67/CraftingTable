@@ -103,6 +103,7 @@ export const AgentTaskSourceSchema = z.object({
   label: z.string().optional(),
   excerpt: z.string().optional(),
   snapshot: z.unknown().optional(),
+  available: z.boolean().optional(),
 });
 
 export type AgentTaskSource = z.infer<typeof AgentTaskSourceSchema>;

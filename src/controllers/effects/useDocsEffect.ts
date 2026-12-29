@@ -180,7 +180,7 @@ export function createDocsEffect(
     return saveSequence;
   };
 
-  const flushPendingTitle = () => {
+  const flushPendingTitle = (): Promise<void> | null => {
     if (titleTimer) {
       clearTimeout(titleTimer);
       titleTimer = null;
@@ -188,12 +188,16 @@ export function createDocsEffect(
     const target = pendingTitle;
     pendingTitle = null;
     if (!target) {
-      return;
+      return null;
     }
-    void model
+    return model
       .renameNode({ id: target.id, title: target.title })
-      .then((summary) => useDocsStore.getState().replaceSummary(summary))
-      .catch((error) => notify.error(messageOf(error)));
+      .then((summary) => {
+        useDocsStore.getState().replaceSummary(summary);
+      })
+      .catch((error) => {
+        notify.error(messageOf(error));
+      });
   };
 
   const flushSave = async () => {
@@ -201,19 +205,25 @@ export function createDocsEffect(
       clearTimeout(contentTimer);
       contentTimer = null;
     }
-    flushPendingTitle();
+    const titleFlush = flushPendingTitle();
     const target = pendingSave;
     pendingSave = null;
     if (target) {
       await persistContent(target);
+      if (titleFlush) {
+        await titleFlush;
+      }
       return;
+    }
+    if (titleFlush) {
+      await titleFlush;
     }
     await saveSequence;
   };
 
   const flushTitleIfPending = (id: string) => {
     if (pendingTitle?.id === id) {
-      flushPendingTitle();
+      void flushPendingTitle();
     }
   };
 
