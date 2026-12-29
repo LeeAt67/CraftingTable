@@ -18,6 +18,10 @@ const toolActionLabels: Record<string, string> = {
   today_search: "查找任务与日程",
   today_get_item: "读取任务或日程",
   today_summary: "汇总今日安排",
+  memory_write: "写入记忆",
+  memory_search: "搜索记忆",
+  memory_delete: "删除记忆",
+  submit_plan: "生成执行计划",
 };
 
 function actionSummary(parts: AgentToolPartModel[]) {

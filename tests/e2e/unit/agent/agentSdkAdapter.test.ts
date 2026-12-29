@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { CraftingTableUIMessage } from "@craftingtable/agent-react";
+import type { AgentPlanSnapshot } from "@craftingtable/agent-protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentMessageList } from "@/components/agent/agentMessageList";
 import {
@@ -462,10 +463,82 @@ describe("agentSdkAdapter", () => {
         if (part.type === "reasoning") {
           return part.type;
         }
+        if (part.type === "plan") {
+          return part.type;
+        }
         return typeof part.toolName === "string"
           ? part.toolName
           : part.type;
       }),
     ).toEqual(["第一段", "today_search", "第二段"]);
+  });
+
+  it("restores a persisted plan through UI projection and refresh", () => {
+    const plan: AgentPlanSnapshot = {
+      planId: "plan-1",
+      revision: 4,
+      explanation: "先查询任务，再汇总结果。",
+      steps: [
+        { id: "search", title: "查询今天的任务", status: "completed" },
+        { id: "summary", title: "汇总安排", status: "in_progress" },
+      ],
+    };
+    const detail = {
+      session: {
+        id: "session-1",
+        title: "计划恢复",
+        createdAt: "2026-12-29T00:00:00.000Z",
+        updatedAt: "2026-12-29T00:00:04.000Z",
+      },
+      messages: [
+        {
+          id: "assistant-1",
+          sessionId: "session-1",
+          seq: 1,
+          role: "assistant",
+          status: "streaming",
+          activeRunId: "run-1",
+          createdAt: "2026-12-29T00:00:00.000Z",
+          updatedAt: "2026-12-29T00:00:04.000Z",
+        },
+      ],
+      messageParts: [
+        {
+          id: "plan-part-1",
+          messageId: "assistant-1",
+          runId: "run-1",
+          index: 0,
+          type: "plan",
+          status: "streaming",
+          content: { type: "plan", plan },
+          createdAt: "2026-12-29T00:00:00.000Z",
+          updatedAt: "2026-12-29T00:00:04.000Z",
+        },
+      ],
+      toolInvocations: [],
+      activeRun: null,
+      nextMessageCursor: null,
+    } satisfies AgentSessionDetail;
+
+    const uiMessages = agentSessionDetailToUiMessages(detail);
+    expect(uiMessages[0].parts[0]).toMatchObject({
+      id: "plan-part-1",
+      type: "plan",
+      plan,
+      state: "streaming",
+    });
+
+    const projected = projectAgentUiMessages("session-1", uiMessages);
+    expect(projected.parts[0]).toMatchObject({
+      id: "plan-part-1",
+      messageId: "assistant-1",
+      runId: "run-1",
+      type: "plan",
+      status: "streaming",
+      content: {
+        type: "plan",
+        plan,
+      },
+    });
   });
 });

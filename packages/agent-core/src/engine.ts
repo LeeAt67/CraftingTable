@@ -1,6 +1,7 @@
 import type {
   AgentError,
   AgentEvent,
+  AgentPlanSnapshot,
 } from "@craftingtable/agent-protocol";
 import {
   type ModelPort,
@@ -28,12 +29,27 @@ import {
 } from "@craftingtable/agent-tools";
 import {
   ModelToolSchemaError,
-  buildModelMessages,
   buildModelToolList,
 } from "./context";
+import {
+  ContextManager,
+  RuntimeContextBudgetError,
+  attachContextUsage,
+  type ContextSnapshot,
+} from "./context-manager";
 import { parseSkillLoadArguments } from "./builtins/skill-load";
 import { AgentEventFactory } from "./events";
 import { evaluateAgentStop, prepareAgentStep } from "./loop";
+import {
+  SUBMIT_PLAN_TOOL_NAME,
+  advancePlanSnapshot,
+  convergePlanSnapshot,
+  createInitialPlanSnapshot,
+  createSubmitPlanModelTool,
+  parseSubmitPlanArguments,
+  planExecutionContext,
+  type SubmitPlanInput,
+} from "./planning";
 import {
   resolveAgentPolicies,
   type AgentPolicies,
@@ -210,6 +226,15 @@ function modelFailure(error: unknown, signal: AbortSignal): AgentError {
       retryable: false,
     };
   }
+  if (error instanceof RuntimeContextBudgetError) {
+    return {
+      code: error.code,
+      kind: error.kind,
+      message: error.message,
+      retryable: error.retryable,
+      details: error.details,
+    };
+  }
   if (error instanceof AgentStreamFailure) {
     return error.agentError;
   }
@@ -225,6 +250,96 @@ function modelFailure(error: unknown, signal: AbortSignal): AgentError {
         : "Model stream failed",
     retryable: true,
   };
+}
+
+const PLANNING_INSTRUCTIONS = [
+  "Before executing the user's request, call submit_plan exactly once.",
+  "Return a concise ordered plan with 1 to 8 steps.",
+  "Each step must contain only an id and title; do not include status.",
+].join("\n");
+
+async function requestPlan(options: {
+  model: ModelPort;
+  request: ModelRequest;
+  signal: AbortSignal;
+  policies: AgentPolicies;
+}): Promise<SubmitPlanInput | undefined> {
+  for (
+    let attempt = 0;
+    attempt <= options.policies.modelRetries;
+    attempt += 1
+  ) {
+    const toolCalls: ModelToolCall[] = [];
+    try {
+      for await (const event of options.model.stream(options.request, {
+        signal: options.signal,
+        ...(options.policies.modelIdleTimeoutMs === undefined
+          ? {}
+          : { idleTimeoutMs: options.policies.modelIdleTimeoutMs }),
+      })) {
+        if (options.signal.aborted) {
+          throw new AgentStreamFailure(cancelledError());
+        }
+        if (event.type === "tool-call") {
+          toolCalls.push({
+            providerCallId: event.providerCallId,
+            toolName: event.toolName,
+            arguments: event.arguments,
+          });
+        } else if (event.type === "error") {
+          throw new AgentStreamFailure(event.error);
+        }
+      }
+    } catch (error) {
+      if (options.signal.aborted) {
+        throw error;
+      }
+      const failure = modelFailure(error, options.signal);
+      if (failure.retryable && attempt < options.policies.modelRetries) {
+        continue;
+      }
+      return undefined;
+    }
+
+    const call = toolCalls[0];
+    if (
+      toolCalls.length !== 1 ||
+      call.toolName !== SUBMIT_PLAN_TOOL_NAME
+    ) {
+      return undefined;
+    }
+    const parsed = parseSubmitPlanArguments(call.arguments);
+    return parsed.ok
+      ? {
+          explanation: parsed.explanation,
+          steps: parsed.steps,
+        }
+      : undefined;
+  }
+  return undefined;
+}
+
+async function* publishPlanSnapshot(options: {
+  store: AgentRunStore;
+  runId: string;
+  plan: AgentPlanSnapshot;
+  events: AgentEventFactory;
+  trace?: TraceSink;
+  now: () => Date;
+}): AsyncGenerator<AgentEvent, void> {
+  if (!options.store.savePlan) {
+    throw new Error("Agent store does not support plan persistence");
+  }
+  await options.store.savePlan({
+    runId: options.runId,
+    plan: options.plan,
+  });
+  const event = options.events.create("plan-update", options.plan);
+  try {
+    options.trace?.record(createTraceEvent(event, "plan.update"));
+  } catch {
+  }
+  yield event;
 }
 
 function createTraceEvent(
@@ -515,6 +630,12 @@ export function createAgentCore(
   options: CreateAgentCoreOptions,
 ): AgentCore {
   const policies = resolveAgentPolicies(options.policies);
+  const contextManager = new ContextManager({
+    contextWindowTokens: policies.contextWindowTokens,
+    outputReserveTokens: policies.outputReserveTokens,
+    safetyMarginTokens: policies.safetyMarginTokens,
+    toolMessageMaxTokens: policies.toolMessageMaxTokens,
+  });
   const now = options.now ?? (() => new Date());
   const idFactory = options.idFactory ?? defaultIdFactory;
   const skills = options.skills;
@@ -532,6 +653,7 @@ export function createAgentCore(
       return executeRun(input, callOptions, {
         ...options,
         policies,
+        contextManager,
         now,
         idFactory,
         skills,
@@ -549,6 +671,7 @@ async function* executeRun(
   callOptions: AgentRunCallOptions,
   options: CreateAgentCoreOptions & {
     policies: AgentPolicies;
+    contextManager: ContextManager;
     now: () => Date;
     idFactory: (prefix: string) => string;
     skills: SkillRegistry | undefined;
@@ -640,9 +763,83 @@ async function* executeRun(
   let reasoningText = "";
   let terminal: AgentTerminalResult | undefined;
   let currentStep: StepState | undefined;
+  let currentContextSnapshot: ContextSnapshot | undefined;
   let currentStepFailure: AgentError | undefined;
+  let plan: AgentPlanSnapshot | undefined;
+  let planPersistenceFailed = false;
 
-  for (let stepIndex = 0; stepIndex < options.policies.maxSteps; stepIndex += 1) {
+  if (options.policies.planningEnabled) {
+    const planningTools = [createSubmitPlanModelTool()];
+    try {
+      const prepared = options.contextManager.prepare({
+        stepIndex: -1,
+        instructions: [baseInstructions, PLANNING_INSTRUCTIONS]
+          .filter((value): value is string => Boolean(value))
+          .join("\n\n"),
+        ...(input.systemContext === undefined
+          ? {}
+          : { systemContext: input.systemContext }),
+        ...(input.history === undefined
+          ? {}
+          : { history: input.history }),
+        userMessage: input.userMessage,
+        conversation: [],
+        tools: planningTools,
+      });
+      const planned = await requestPlan({
+        model: options.model,
+        request: {
+          messages: prepared.messages,
+          tools: [...prepared.tools],
+          toolChoice: "required",
+        },
+        signal,
+        policies: options.policies,
+      });
+      if (planned) {
+        const initialPlan = createInitialPlanSnapshot({
+          planId: options.idFactory("plan"),
+          explanation: planned.explanation,
+          steps: planned.steps,
+        });
+        try {
+          yield* publishPlanSnapshot({
+            store: options.store,
+            runId,
+            plan: initialPlan,
+            events,
+            trace: options.trace,
+            now: options.now,
+          });
+          plan = initialPlan;
+        } catch (error) {
+          planPersistenceFailed = true;
+          terminal = {
+            status: "failed",
+            error: errorFromUnknown(
+              error,
+              "PERSISTENCE_SAVE_PLAN_FAILED",
+              "persistence",
+              "Failed to persist plan update",
+            ),
+          };
+        }
+      }
+    } catch {
+      if (signal.aborted) {
+        terminal = { status: "cancelled", error: cancelledError() };
+      }
+    }
+    if (signal.aborted) {
+      terminal = { status: "cancelled", error: cancelledError() };
+    }
+  }
+
+  for (
+    let stepIndex = 0;
+    !terminal && stepIndex < options.policies.maxSteps;
+    stepIndex += 1
+  ) {
     const stepId = options.idFactory(`step-${stepIndex}`);
     currentStep = {
       runId,
@@ -650,6 +847,7 @@ async function* executeRun(
       kind: "model",
       index: stepIndex,
     };
+    currentContextSnapshot = undefined;
     currentStepFailure = undefined;
 
     try {
@@ -692,21 +890,36 @@ async function* executeRun(
     });
     let modelResult: ModelStepResult;
     try {
+      const tools = buildModelToolList({
+        tools: options.registeredTools,
+        exposedNames: stepPlan.activeToolNames,
+        skillNames: options.enabledSkillNames,
+      });
+      const prepared = options.contextManager.prepare({
+        stepIndex,
+        ...(stepPlan.instructions === undefined
+          ? {}
+          : { instructions: stepPlan.instructions }),
+        ...(input.systemContext === undefined && plan === undefined
+          ? {}
+          : {
+              systemContext: [
+                input.systemContext,
+                plan ? planExecutionContext(plan) : undefined,
+              ]
+                .filter((value): value is string => Boolean(value))
+                .join("\n\n"),
+            }),
+        activeSkills,
+        ...(input.history === undefined ? {} : { history: input.history }),
+        userMessage: input.userMessage,
+        conversation,
+        tools,
+      });
+      currentContextSnapshot = prepared.snapshot;
       const request: ModelRequest = {
-        messages: buildModelMessages({
-          ...(stepPlan.instructions === undefined
-            ? {}
-            : { instructions: stepPlan.instructions }),
-          ...(input.history === undefined ? {} : { history: input.history }),
-          userMessage: input.userMessage,
-          activeSkills,
-          conversation,
-        }),
-        tools: buildModelToolList({
-          tools: options.registeredTools,
-          exposedNames: stepPlan.activeToolNames,
-          skillNames: options.enabledSkillNames,
-        }),
+        messages: prepared.messages,
+        tools: [...prepared.tools],
         toolChoice: stepPlan.toolChoice,
       };
       modelResult = yield* runModelStep({
@@ -720,6 +933,12 @@ async function* executeRun(
         trace: options.trace,
         now: options.now,
       });
+      if (modelResult.usage && currentContextSnapshot) {
+        currentContextSnapshot = attachContextUsage(
+          currentContextSnapshot,
+          modelResult.usage,
+        );
+      }
     } catch (error) {
       const agentError = modelFailure(error, signal);
       terminal = {
@@ -1092,16 +1311,49 @@ async function* executeRun(
         ? {}
         : { finishReason: modelResult.finishReason }),
     });
+    let nextPlan: AgentPlanSnapshot | undefined;
     if (stop.stopped) {
       switch (stop.reason) {
-        case "model-finished":
-          terminal = {
-            status: "completed",
-            ...(stop.finishReason === undefined
-              ? {}
-              : { finishReason: stop.finishReason }),
-          };
+        case "model-finished": {
+          if (plan) {
+            const activeIndex = plan.steps.findIndex(
+              (step) => step.status === "in_progress",
+            );
+            if (activeIndex >= 0 && activeIndex < plan.steps.length - 1) {
+              if (stepIndex + 1 >= options.policies.maxSteps) {
+                terminal = {
+                  status: "failed",
+                  error: runtimeError(
+                    "RUNTIME_MAX_STEPS",
+                    "本次请求需要的处理步骤过多，请重试或拆分请求",
+                    { maxSteps: options.policies.maxSteps },
+                  ),
+                };
+                currentStepFailure = terminal.error;
+              } else {
+                nextPlan = advancePlanSnapshot(plan);
+              }
+            } else {
+              if (activeIndex >= 0) {
+                nextPlan = advancePlanSnapshot(plan);
+              }
+              terminal = {
+                status: "completed",
+                ...(stop.finishReason === undefined
+                  ? {}
+                  : { finishReason: stop.finishReason }),
+              };
+            }
+          } else {
+            terminal = {
+              status: "completed",
+              ...(stop.finishReason === undefined
+                ? {}
+                : { finishReason: stop.finishReason }),
+            };
+          }
           break;
+        }
         case "cancelled":
           terminal = { status: "cancelled", error: cancelledError() };
           currentStepFailure = terminal.error;
@@ -1151,6 +1403,9 @@ async function* executeRun(
         ...(currentStepFailure === undefined
           ? {}
           : { error: currentStepFailure }),
+        ...(currentContextSnapshot === undefined
+          ? {}
+          : { contextSnapshot: currentContextSnapshot }),
         finishedAt: options.now().toISOString(),
       });
     } catch (error) {
@@ -1198,6 +1453,31 @@ async function* executeRun(
       currentStep = undefined;
     }
 
+    if (nextPlan) {
+      try {
+        yield* publishPlanSnapshot({
+          store: options.store,
+          runId,
+          plan: nextPlan,
+          events,
+          trace: options.trace,
+          now: options.now,
+        });
+        plan = nextPlan;
+      } catch (error) {
+        planPersistenceFailed = true;
+        terminal = {
+          status: "failed",
+          error: errorFromUnknown(
+            error,
+            "PERSISTENCE_SAVE_PLAN_FAILED",
+            "persistence",
+            "Failed to persist plan update",
+          ),
+        };
+      }
+    }
+
     if (terminal) {
       break;
     }
@@ -1214,6 +1494,9 @@ async function* executeRun(
         ...currentStep,
         status,
         ...(error === undefined ? {} : { error }),
+        ...(currentContextSnapshot === undefined
+          ? {}
+          : { contextSnapshot: currentContextSnapshot }),
         finishedAt: options.now().toISOString(),
       });
     } catch (persistenceError) {
@@ -1244,6 +1527,36 @@ async function* executeRun(
         "Run exited without a terminal state",
       ),
     };
+  }
+
+  if (plan && !planPersistenceFailed) {
+    const converged = convergePlanSnapshot(
+      plan,
+      terminal.status === "cancelled" ? "cancelled" : "failed",
+    );
+    if (converged !== plan) {
+      try {
+        yield* publishPlanSnapshot({
+          store: options.store,
+          runId,
+          plan: converged,
+          events,
+          trace: options.trace,
+          now: options.now,
+        });
+        plan = converged;
+      } catch (error) {
+        terminal = {
+          status: "failed",
+          error: errorFromUnknown(
+            error,
+            "PERSISTENCE_SAVE_PLAN_FAILED",
+            "persistence",
+            "Failed to persist plan update",
+          ),
+        };
+      }
+    }
   }
   yield* terminalEvents({
     terminal,

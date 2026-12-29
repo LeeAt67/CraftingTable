@@ -164,7 +164,7 @@ Q-09 是对单元测试、Gateway 测试与 E2E 测试的跨层用例完整性�
 | AG-06 | MCP Client、Subagent、Handoff 与 Multi-Agent | P2 | 提案 | [调研 §5.3、§6 P2](./research/2026-11-06-general-agent-comparison.md)；Skills 已拆到 AG-10 |
 | AG-07 | Trace 平台、Artifact 清单与正式 Eval | P1 | 提案 | [调研 §5.3、§6 P1](./research/2026-11-06-general-agent-comparison.md) |
 | AG-08 | 服务端多供应商归一化 | P2 | 提案 | [调研 §5.3、§7、§10](./research/2026-11-06-general-agent-comparison.md)；按既定计划后置，前端只消费统一契约 |
-| AG-09 | 上下文工程：token 预算、上下文裁剪与摘要、检索压缩及 Step 级上下文快照 | P1 | 待实现 | [调研 §5.2、§6 P1](./research/2026-11-06-general-agent-comparison.md)、[规划、记忆与上下文设计 §4](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md)、[实施计划 Task 3](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md) |
+| AG-09 | 上下文工程：token 预算、上下文裁剪与摘要、检索压缩及 Step 级上下文快照 | P1 | 已实现 | [调研 §5.2、§6 P1](./research/2026-11-06-general-agent-comparison.md)、[规划、记忆与上下文设计 §4](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md)、[实施计划 Task 3](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md) |
 | AG-10 | Agent SDK、npm 拆包、Skills 与 Run 级工具白名单 | P0 | 已实现 | [Agent SDK 与 npm 拆包设计](./superpowers/specs/2026-12-04-craftingtable-agent-sdk-design.md)保留早期决策；最终运行时继续使用 CraftingTable 自包含实现，不依赖 Vercel AI SDK |
 | AG-11 | 参考 Vercel 开源源码构建 CraftingTable 自包含 Agent Runtime，按 protocol / SSE / model / core / tools / skills / observability / react 拆包 | P0 | 已实现 | [源码衍生 Runtime 与 Studio 设计 §1-§12、§15-§16](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md)、[实施计划](./superpowers/plans/2026-12-04-craftingtable-agent-source-runtime.md)；本架构继续作为 AG-16 的实现基线 |
 | AG-12 | 提供 Agent Studio，统一管理 Skill 版本并查看 Session、Run、Step、Tool 与 Trace 时间线 | P1 | 提案 | [源码衍生 Runtime 与 Studio 设计 §13](./superpowers/specs/2026-12-04-craftingtable-agent-source-runtime-design.md) |
@@ -174,13 +174,13 @@ Q-09 是对单元测试、Gateway 测试与 E2E 测试的跨层用例完整性�
 | AG-16 | 保留自研 Agent Core 与 `ModelPort`，参考 Vercel AI SDK 源码改造显式停止条件、步骤级动态工具暴露、Skill catalog、标准 `loadSkill` 与确定性工具输入修复 | P0 | 已实现 | [源码对齐与工具调用硬化设计 §4-§10](./superpowers/specs/2026-12-11-craftingtable-agent-source-runtime-hardening.md#4-目标机制)、[实施计划](./superpowers/plans/2026-12-11-craftingtable-agent-source-runtime-hardening.md) |
 | AG-17 | 为 Agent Chat 增加对话内 Generative UI：受控卡片、指标、比较、图表、测验和阻塞式表单 | P1 | 已实现 | [参考调研](./research/2026-12-16-agent-generative-ui-reference-research.md)、[交互测绘](./research/2026-12-17-chatgpt-generative-ui-interactions-report.md)、[设计](./superpowers/specs/2026-12-16-craftingtable-agent-generative-ui-design.md)、[实施计划](./superpowers/plans/2026-12-16-craftingtable-agent-generative-ui.md) |
 | AG-18 | 为 Generative UI display 增加受控本地视图切换，不创建用户消息或新 Agent Run | P1 | 已实现 | [ChatGPT 交互测绘 §3、§11](./research/2026-12-17-chatgpt-generative-ui-interactions-report.md#3-七类交互语义)、[设计](./superpowers/specs/2026-12-17-craftingtable-agent-generative-ui-local-state-design.md)、[实施计划](./superpowers/plans/2026-12-17-craftingtable-agent-generative-ui-local-state.md) |
-| AG-19 | 设计 Agent 长期记忆架构：以原始事件和事实为事实源，支持画像、行为、偏好与经验的分层蒸馏、图谱索引、可追溯检索、纠正和失效；首版至少提供 SQLite 记忆表的写入、检索、删除与会话隔离 | P1 | 待实现 | [规划、记忆与上下文设计 §3](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md)、[实施计划 Task 4](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md)；首版仅做会话级 SQLite 记忆，图谱与蒸馏后续独立设计 |
+| AG-19 | 设计 Agent 长期记忆架构：以原始事件和事实为事实源，支持画像、行为、偏好与经验的分层蒸馏、图谱索引、可追溯检索、纠正和失效；首版至少提供 SQLite 记忆表的写入、检索、删除与会话隔离 | P1 | 已实现 | [规划、记忆与上下文设计 §3](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md)、[实施计划 Task 4](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md)；首版仅做会话级 SQLite 记忆，图谱与蒸馏后续独立设计 |
 | AG-20 | 将同一助手消息中的 Reasoning 与普通工具调用收束为统一的回合活动摘要，工具组使用确定性动作摘要并保留二级工具明细，`ask_question` 保持独立交互卡 | P2 | 已实现 | [工具调用收束设计](./superpowers/specs/2026-12-21-craftingtable-agent-tool-call-grouping-design.md)、[实施计划](./superpowers/plans/2026-12-21-craftingtable-agent-tool-call-grouping.md) |
 | AG-21 | 为 Agent 增加 Web 搜索能力，允许模型检索公开网页并将结果用于当前对话 | P1 | 提案 | 待补 |
 | AG-22 | 构建可重复的 Agent Harness 评测体系：场景数据集、轨迹与状态评分、故障注入、成本/延迟指标、基线对比和 CI 回归 | P1 | 已实现 | [Agent Harness 评测调研 §1、§6-§10](./research/2026-12-23-craftingtable-agent-harness-evaluation-research.md)、[设计](./superpowers/specs/2026-12-23-craftingtable-agent-harness-eval-design.md)、[实施计划](./superpowers/plans/2026-12-23-craftingtable-agent-harness-eval.md)；与 AG-07 平台化边界见调研 §1.2 |
 | AG-23 | 将 Agent Harness 真实模型评测 SOP 封装为可复用 skill，统一 baseline/candidate 比较、产物读取、失败归因与合入判断 | P2 | 已实现 | [运营 Skill 设计](./superpowers/specs/2026-12-24-agent-harness-eval-operations-skill-design.md)；唯一事实源为 `skills/agent-harness-eval/SKILL.md` |
 | AG-24 | 接入 Bot 集群任务工作流：统一接入 Meegle 缺陷、MR AICR 与 E2E 失败，支持协调员、修复 Worker、质量审查、提交风控、交付员与独立确认台的三阶段协同及审批/风控双令牌、幂等交付 | P1 | 提案 | 待补；现状为独立 Bot 集群确认台（8776）与协调器已运行，尚未接入 CraftingTable |
-| AG-28 | 为 Agent 增加显式规划阶段：执行前生成可追踪计划，按步骤调度工具调用，并在 UI 中展示每一步的待执行、进行中、完成、失败或跳过状态 | P1 | 待实现 | [规划、记忆与上下文设计 §2](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md)、[实施计划 Task 5-7](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md)；长期记忆见 AG-19，token 预算见 AG-09 |
+| AG-28 | 为 Agent 增加显式规划阶段：执行前生成可追踪计划，按步骤调度工具调用，并在 UI 中展示每一步的待执行、进行中、完成、失败或跳过状态 | P1 | 已实现 | [规划、记忆与上下文设计 §2](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md)、[实施计划 Task 5-7](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md)；长期记忆见 AG-19，token 预算见 AG-09 |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -296,8 +296,8 @@ Q-09 是对单元测试、Gateway 测试与 E2E 测试的跨层用例完整性�
 | [Agent Generative UI 实施计划](./superpowers/plans/2026-12-16-craftingtable-agent-generative-ui.md) | 计划 | AG-17 | 已交付 |
 | [Generative UI 本地视图切换设计](./superpowers/specs/2026-12-17-craftingtable-agent-generative-ui-local-state-design.md) | 设计 | AG-18 | 已实现；白名单 `tabs` block |
 | [Generative UI 本地视图切换计划](./superpowers/plans/2026-12-17-craftingtable-agent-generative-ui-local-state.md) | 计划 | AG-18 | 已交付 |
-| [Agent 规划、会话记忆与上下文工程设计](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md) | 设计 | AG-09、AG-19、AG-28 | 待实现 |
-| [Agent 规划、会话记忆与上下文工程计划](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md) | 计划 | AG-09、AG-19、AG-28 | 待交付 |
+| [Agent 规划、会话记忆与上下文工程设计](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md) | 设计 | AG-09、AG-19、AG-28 | 已实现 |
+| [Agent 规划、会话记忆与上下文工程计划](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md) | 计划 | AG-09、AG-19、AG-28 | 已交付 |
 | [工具调用收束设计](./superpowers/specs/2026-12-21-craftingtable-agent-tool-call-grouping-design.md) | 设计 | AG-20 | 已实现 |
 | [工具调用收束计划](./superpowers/plans/2026-12-21-craftingtable-agent-tool-call-grouping.md) | 计划 | AG-20 | 已交付 |
 | [Agent Harness 评测调研](./research/2026-12-23-craftingtable-agent-harness-evaluation-research.md) | 调研 | AG-22 | 调研完成，已形成设计与实现 |

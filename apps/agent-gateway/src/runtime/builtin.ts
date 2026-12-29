@@ -14,6 +14,10 @@ import type {
 } from "@craftingtable/agent-core";
 import type { AgentEvent } from "@craftingtable/agent-protocol";
 import type { QuestionBroker } from "../questions/broker";
+import {
+  isAgentPlanStore,
+  type SaveAgentPlanInput,
+} from "../store/planStore";
 import type { UiBroker } from "../ui/broker";
 
 export type BuiltinCoreContext = {
@@ -127,6 +131,9 @@ export class AgentStoreRunAdapter implements AgentRunStore {
       ...(input.error === undefined
         ? {}
         : { errorCode: input.error.code }),
+      ...(input.contextSnapshot === undefined
+        ? {}
+        : { contextSnapshot: input.contextSnapshot }),
     });
   }
 
@@ -169,6 +176,13 @@ export class AgentStoreRunAdapter implements AgentRunStore {
       encodedBytes: input.encodedBytes,
       durationMs: input.durationMs,
     });
+  }
+
+  async savePlan(input: SaveAgentPlanInput): Promise<void> {
+    if (!isAgentPlanStore(this.#store)) {
+      throw new Error("Agent store does not support plan persistence");
+    }
+    await this.#store.savePlan(input);
   }
 
   async finishRun(input: FinishAgentRunRecord): Promise<void> {

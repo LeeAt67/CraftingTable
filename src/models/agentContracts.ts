@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AgentPlanSnapshot } from "@craftingtable/agent-protocol";
 
 export const agentErrorCodes = [
   "VALIDATION_ERROR",
@@ -196,11 +197,25 @@ export type AgentToolPart = AgentMessagePartBase & {
   content: AgentToolPartContent;
 };
 
+export type AgentPlanStepStatus =
+  AgentPlanSnapshot["steps"][number]["status"];
+
+export type AgentPlanPartContent = {
+  type: "plan";
+  plan: AgentPlanSnapshot;
+};
+
+export type AgentPlanPart = AgentMessagePartBase & {
+  type: "plan";
+  content: AgentPlanPartContent;
+};
+
 export type AgentMessagePart =
   | AgentTextPart
   | AgentReasoningPart
   | AgentErrorPart
-  | AgentToolPart;
+  | AgentToolPart
+  | AgentPlanPart;
 
 export type AgentRunStatus =
   | "running"

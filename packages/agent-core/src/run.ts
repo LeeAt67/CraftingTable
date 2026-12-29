@@ -9,6 +9,7 @@ export type AgentRunInput = {
   assistantMessageId?: string;
   traceId?: string;
   instructions?: string;
+  systemContext?: string;
   history?: readonly ModelMessage[];
   context?: Record<string, unknown>;
 };

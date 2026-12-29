@@ -3,6 +3,8 @@ import { ToolRegistry } from "@craftingtable/agent-tools";
 import { createGatewayServer } from "./server";
 import { loadGatewayConfig } from "./config";
 import { createGatewayModelPort } from "./provider";
+import { MemoryClient } from "./memory/client";
+import { recallMemorySystemContext } from "./memory/recall";
 import { GoHttpAgentStore } from "./store/goHttpAgentStore";
 import {
   createTodayRuntimeSkills,
@@ -15,6 +17,7 @@ import {
   registerKnowledgeRuntimeSkill,
 } from "./tools/knowledge";
 import { createRenderUiTool } from "./tools/renderUi";
+import { createMemoryTools } from "./tools/memory";
 
 async function main() {
   const config = loadGatewayConfig();
@@ -23,6 +26,10 @@ async function main() {
     token: config.internalToken,
   });
   await store.recoverInterrupted();
+  const memoryClient = new MemoryClient({
+    baseURL: config.goAPIURL,
+    token: config.internalToken,
+  });
   const modelPort = createGatewayModelPort(config);
   const baseTools = createTodayRuntimeTools(config.goAPIURL);
   const instructions =
@@ -31,6 +38,8 @@ async function main() {
   const server = createGatewayServer({
     store,
     instructions,
+    systemContextProvider: ({ sessionId }) =>
+      recallMemorySystemContext(memoryClient, sessionId),
     ...(modelPort
       ? {
           createCore: ({ runStore, questionBroker, uiBroker }) => {
@@ -46,6 +55,7 @@ async function main() {
                 internalToken: config.knowledgeInternalToken,
               }),
               createRenderUiTool(uiBroker),
+              ...createMemoryTools(memoryClient),
             ]);
             const skills = createTodayRuntimeSkills(tools);
             registerKnowledgeRuntimeSkill(skills, tools);
@@ -55,7 +65,14 @@ async function main() {
               skills,
               store: runStore,
               instructions,
-              policies: { maxSteps: config.maxSteps },
+              policies: {
+                maxSteps: config.maxSteps,
+                planningEnabled: true,
+                contextWindowTokens: config.contextWindowTokens,
+                outputReserveTokens: config.outputReserveTokens,
+                safetyMarginTokens: config.safetyMarginTokens,
+                toolMessageMaxTokens: config.toolMessageMaxTokens,
+              },
             });
           },
         }

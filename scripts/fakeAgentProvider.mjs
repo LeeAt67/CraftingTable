@@ -351,6 +351,12 @@ function toolNameForMessage(messages, toolMessage) {
   return "";
 }
 
+function hasTool(payload, name) {
+  return Array.isArray(payload.tools) && payload.tools.some((tool) => {
+    return tool?.function?.name === name || tool?.name === name;
+  });
+}
+
 function latestToolOutcome(messages) {
   const toolMessage = latestToolMessage(messages);
   if (!toolMessage || typeof toolMessage.content !== "string") {
@@ -502,10 +508,43 @@ const server = createServer((request, response) => {
     });
     response.flushHeaders();
 
+    if (hasTool(payload, "submit_plan")) {
+      const dedicatedPlan = prompt.includes("显式规划测试");
+      streamToolCall(response, "submit_plan", {
+        explanation: dedicatedPlan
+          ? "拆成三个可追踪步骤完成请求。"
+          : "检查并完成当前请求。",
+        steps: dedicatedPlan
+          ? [
+              { id: "inspect", title: "检查当前请求" },
+              { id: "process", title: "处理关键内容" },
+              { id: "respond", title: "整理并返回结果" },
+            ]
+          : [{ id: "complete", title: "处理当前请求" }],
+      });
+      return;
+    }
+
     const outcome = latestToolOutcome(messages);
     if (outcome) {
       writeChunk(response, finalReply(outcome));
       setTimeout(() => finish(response), 120);
+      return;
+    }
+
+    if (prompt.includes("显式规划测试")) {
+      const planContext = messages.find(
+        (message) =>
+          message.role === "system" &&
+          typeof message.content === "string" &&
+          message.content.includes("Current runtime execution plan"),
+      )?.content;
+      const index = Number.parseInt(
+        String(planContext).match(/"index":(\d+)/)?.[1] ?? "1",
+        10,
+      );
+      writeChunk(response, `规划步骤 ${index} 已完成。`);
+      setTimeout(() => finish(response), 1_000);
       return;
     }
 

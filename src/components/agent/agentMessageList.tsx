@@ -3,6 +3,7 @@ import { AlertCircle } from "lucide-react";
 import { AgentCatStatusMark } from "@/components/icons";
 import { AgentActivityPanel } from "@/components/agent/agentActivityPanel";
 import { AgentMarkdown } from "@/components/agent/agentMarkdown";
+import { AgentPlanCard } from "@/components/agent/agentPlanCard";
 import { AgentQuestionCard } from "@/components/agent/agentQuestionCard";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
 import { AgentUserMessage } from "@/components/agent/agentUserMessage";
@@ -22,6 +23,7 @@ import { useAgentStore } from "@/controllers/stores/agentStore";
 import type {
   AgentMessage,
   AgentMessagePart,
+  AgentPlanPart,
   AgentReasoningPart,
   AgentToolPart as AgentToolPartModel,
 } from "@/models/agentContracts";
@@ -192,6 +194,26 @@ function isOrdinaryToolPart(
   );
 }
 
+function isPlanPart(part: AgentMessagePart): part is AgentPlanPart {
+  return part.type === "plan";
+}
+
+function planAnnouncement(parts: AgentMessagePart[]) {
+  const steps = parts
+    .filter(isPlanPart)
+    .flatMap((part) => part.content.plan.steps);
+  if (steps.length === 0) {
+    return null;
+  }
+  if (steps.some((step) => step.status === "in_progress")) {
+    return "Agent 正在执行计划";
+  }
+  if (steps.some((step) => step.status === "pending")) {
+    return "Agent 正在规划任务";
+  }
+  return "Agent 正在汇总结果";
+}
+
 function MessageBody({
   message,
   parts,
@@ -215,9 +237,13 @@ function MessageBody({
     (part): part is AgentReasoningPart =>
       part.type === "reasoning" && part.content.text.length > 0,
   );
+  const planParts = parts.filter(isPlanPart);
   const toolParts = parts.filter(isOrdinaryToolPart);
   const remainingParts: AgentMessagePart[] = parts.filter(
-    (part) => part.type !== "reasoning" && !isOrdinaryToolPart(part),
+    (part) =>
+      part.type !== "reasoning" &&
+      part.type !== "plan" &&
+      !isOrdinaryToolPart(part),
   );
   const answerStarted = parts.some(
     (part) => part.type === "text" && part.content.text.length > 0,
@@ -225,6 +251,7 @@ function MessageBody({
 
   if (
     reasoningParts.length === 0 &&
+    planParts.length === 0 &&
     toolParts.length === 0 &&
     remainingParts.length === 0
   ) {
@@ -237,6 +264,9 @@ function MessageBody({
 
   return (
     <div className="space-y-2">
+      {planParts.map((part) => (
+        <AgentPlanCard key={part.id} part={part} />
+      ))}
       {(reasoningParts.length > 0 || toolParts.length > 0) && (
         <AgentActivityPanel
           reasoningParts={reasoningParts}
@@ -246,7 +276,7 @@ function MessageBody({
         />
       )}
       {remainingParts.map((part) => (
-        part.type === "tool" ? (
+        part.type === "plan" ? null : part.type === "tool" ? (
           part.content.toolName === "ask_question" ? (
             <AgentQuestionCard
               key={part.id}
@@ -467,6 +497,10 @@ function runAnnouncement(
     });
     if (isWaitingForForm) {
       return "Agent 正在等待你填写表单";
+    }
+    const planState = planAnnouncement(visibleParts);
+    if (planState) {
+      return planState;
     }
     const hasTool = visibleParts.some((part) => part.type === "tool");
     if (hasTool) {

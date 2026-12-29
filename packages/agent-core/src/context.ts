@@ -7,7 +7,7 @@ import {
   type SkillDefinition,
 } from "@craftingtable/agent-skills";
 import type { ToolDefinition } from "@craftingtable/agent-tools";
-import { INTERACTIVE_BUILTIN_TOOL_NAMES } from "./builtins/generative-ui";
+import { ALWAYS_VISIBLE_BUILTIN_TOOL_NAMES } from "./builtins/memory";
 import { createSkillLoadModelTool } from "./builtins/skill-load";
 
 type InternalZodDefinition = {
@@ -240,7 +240,7 @@ export function exposedToolNames(options: {
   if (!options.hasSkills) {
     return options.toolNames;
   }
-  const interactiveBuiltinsAvailable = INTERACTIVE_BUILTIN_TOOL_NAMES.filter(
+  const interactiveBuiltinsAvailable = ALWAYS_VISIBLE_BUILTIN_TOOL_NAMES.filter(
     (name) => options.toolNames.includes(name),
   );
   if (options.activeSkills.length === 0) {
@@ -284,6 +284,7 @@ export function buildModelToolList(options: {
 
 export function buildModelMessages(options: {
   instructions?: string;
+  systemContext?: string;
   history?: readonly ModelMessage[];
   userMessage: string;
   activeSkills: readonly SkillDefinition[];
@@ -300,6 +301,9 @@ export function buildModelMessages(options: {
         skill.instructions,
       ].join("\n"),
     })),
+    ...(options.systemContext
+      ? [{ role: "system" as const, content: options.systemContext }]
+      : []),
     ...(options.history ?? []),
     { role: "user", content: options.userMessage },
     ...options.conversation,

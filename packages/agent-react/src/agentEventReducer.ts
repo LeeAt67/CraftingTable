@@ -1,8 +1,10 @@
 import type {
   AgentError,
   AgentEvent,
+  AgentPlanSnapshot,
 } from "@craftingtable/agent-protocol";
 import type {
+  CraftingTablePlanPart,
   CraftingTableToolUIPart,
   CraftingTableUIMessage,
   CraftingTableUIMessagePart,
@@ -102,6 +104,118 @@ function isToolPart(
   part: CraftingTableUIMessagePart,
 ): part is CraftingTableToolUIPart {
   return part.type === "dynamic-tool" || part.type.startsWith("tool-");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+const planStepStatuses = new Set([
+  "pending",
+  "in_progress",
+  "completed",
+  "failed",
+  "skipped",
+]);
+
+function parsePlanSnapshot(value: unknown): AgentPlanSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const { planId, revision, explanation, steps } = value;
+  if (
+    typeof planId !== "string" ||
+    planId.length === 0 ||
+    !Number.isInteger(revision) ||
+    (revision as number) < 0 ||
+    typeof explanation !== "string" ||
+    !Array.isArray(steps) ||
+    steps.length === 0 ||
+    steps.length > 8
+  ) {
+    return null;
+  }
+  const parsedSteps: AgentPlanSnapshot["steps"] = [];
+  const seenStepIds = new Set<string>();
+  for (const step of steps) {
+    if (!isRecord(step)) {
+      return null;
+    }
+    const { id, title, status } = step;
+    if (
+      typeof id !== "string" ||
+      id.length === 0 ||
+      typeof title !== "string" ||
+      title.length === 0 ||
+      typeof status !== "string" ||
+      !planStepStatuses.has(status) ||
+      seenStepIds.has(id)
+    ) {
+      return null;
+    }
+    seenStepIds.add(id);
+    parsedSteps.push({
+      id,
+      title,
+      status: status as AgentPlanSnapshot["steps"][number]["status"],
+    });
+  }
+  return {
+    planId,
+    revision: revision as number,
+    explanation,
+    steps: parsedSteps,
+  };
+}
+
+function planPartState(
+  plan: AgentPlanSnapshot,
+): NonNullable<CraftingTablePlanPart["state"]> {
+  return plan.steps.some(
+    (step) => step.status === "pending" || step.status === "in_progress",
+  )
+    ? "streaming"
+    : "done";
+}
+
+function applyPlanUpdate(
+  state: MutableState,
+  event: AgentEvent,
+): void {
+  const data = eventData(event);
+  const snapshot = parsePlanSnapshot(
+    isRecord(data.plan) ? data.plan : data,
+  );
+  if (!snapshot) {
+    return;
+  }
+  state.status = "streaming";
+  const message = ensureAssistant(state, event);
+  const index = message.parts.findIndex(
+    (part) =>
+      part.type === "plan" && part.plan.planId === snapshot.planId,
+  );
+  if (index >= 0) {
+    const current = message.parts[index];
+    if (
+      current?.type !== "plan" ||
+      snapshot.revision < current.plan.revision
+    ) {
+      return;
+    }
+    message.parts[index] = {
+      ...current,
+      plan: snapshot,
+      state: planPartState(snapshot),
+    };
+    return;
+  }
+  message.parts.push({
+    id: `${message.id}:plan:${snapshot.planId}`,
+    type: "plan",
+    plan: snapshot,
+    state: planPartState(snapshot),
+  });
 }
 
 function toolNameFromPart(part: CraftingTableToolUIPart): string {
@@ -571,6 +685,9 @@ export function reduceAgentEvent(
       break;
     case "tool-error":
       applyToolResult(next, event, true);
+      break;
+    case "plan-update":
+      applyPlanUpdate(next, event);
       break;
     case "error": {
       const message = ensureAssistant(next, event);

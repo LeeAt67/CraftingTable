@@ -103,6 +103,49 @@ describe("AgentStoreRunAdapter", () => {
     );
   });
 
+  it("forwards the step context snapshot to persistence", async () => {
+    const { adapter, completeModelStep } = adapterWithStore();
+    const contextSnapshot = {
+      version: 1 as const,
+      estimator: "heuristic-v1" as const,
+      stepIndex: 0,
+      budget: {
+        contextWindowTokens: 4000,
+        outputReserveTokens: 400,
+        safetyMarginTokens: 100,
+        toolMessageMaxTokens: 500,
+        availableInputTokens: 3500,
+      },
+      estimatedInputTokensBefore: 200,
+      estimatedInputTokensAfter: 200,
+      fixedTokens: 80,
+      historyUnitsTotal: 0,
+      historyUnitsRetained: 0,
+      historyUnitsSummarized: 0,
+      conversationUnitsRetained: 0,
+      conversationUnitsDropped: 0,
+      compressedToolMessages: 0,
+      actions: [],
+    };
+
+    await adapter.finishStep({
+      runId: run.runId,
+      stepId: "runtime-step-0",
+      kind: "model",
+      index: 0,
+      status: "completed",
+      assistantText: "hello",
+      reasoningText: "",
+      finishReason: "stop",
+      contextSnapshot,
+      finishedAt: "2026-12-04T00:00:01.000Z",
+    });
+
+    expect(completeModelStep).toHaveBeenCalledWith(
+      expect.objectContaining({ contextSnapshot }),
+    );
+  });
+
   it("persists only the current step text when terminal Step metadata omits text", async () => {
     const { adapter, completeModelStep } = adapterWithStore();
     const textDelta = (stepId: string, text: string, seq: number) =>

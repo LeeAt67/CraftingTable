@@ -32,6 +32,45 @@ export const toolInvocationStatuses = [
   "interrupted",
 ] as const;
 
+export const agentPlanStepStatuses = [
+  "pending",
+  "in_progress",
+  "completed",
+  "failed",
+  "skipped",
+] as const;
+
+export const AgentPlanStepSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  status: z.enum(agentPlanStepStatuses),
+});
+
+export type AgentPlanStep = z.infer<typeof AgentPlanStepSchema>;
+
+export const AgentPlanSnapshotSchema = z
+  .object({
+    planId: z.string().min(1),
+    revision: z.number().int().nonnegative(),
+    explanation: z.string(),
+    steps: z.array(AgentPlanStepSchema).min(1).max(8),
+  })
+  .superRefine((plan, context) => {
+    const seen = new Set<string>();
+    plan.steps.forEach((step, index) => {
+      if (seen.has(step.id)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["steps", index, "id"],
+          message: "Plan step IDs must be unique",
+        });
+      }
+      seen.add(step.id);
+    });
+  });
+
+export type AgentPlanSnapshot = z.infer<typeof AgentPlanSnapshotSchema>;
+
 export const AgentSessionSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
@@ -108,11 +147,21 @@ const toolPartSchema = z.object({
   }),
 });
 
+const planPartSchema = z.object({
+  ...messagePartBaseShape,
+  type: z.literal("plan"),
+  content: z.object({
+    type: z.literal("plan"),
+    plan: AgentPlanSnapshotSchema,
+  }),
+});
+
 export const MessagePartSchema = z.discriminatedUnion("type", [
   textPartSchema,
   reasoningPartSchema,
   errorPartSchema,
   toolPartSchema,
+  planPartSchema,
 ]);
 
 export type MessagePart = z.infer<typeof MessagePartSchema>;

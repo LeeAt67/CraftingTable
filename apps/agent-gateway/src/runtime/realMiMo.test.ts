@@ -1,7 +1,9 @@
 // @vitest-environment node
 
 import {
+  createSubmitPlanModelTool,
   normalizeToolInput,
+  parseSubmitPlanArguments,
   toModelToolDefinition,
 } from "@craftingtable/agent-core";
 import {
@@ -155,6 +157,76 @@ describe.runIf(configured)("real MiMo render_ui contract", () => {
       expect(
         generativeUiInputSchema.safeParse(toolCall.arguments).success,
       ).toBe(true);
+    },
+    90_000,
+  );
+});
+
+describe.runIf(configured)("real MiMo submit_plan contract", () => {
+  it(
+    "generates native arrays and objects for submit_plan",
+    async () => {
+      const model = createOpenAICompatibleModel({
+        baseURL: baseURL!,
+        apiKey: apiKey!,
+        modelId: modelId!,
+      });
+      const events: ModelEvent[] = [];
+
+      for await (const event of model.stream(
+        {
+          messages: [
+            {
+              role: "system",
+              content:
+                "You must call submit_plan exactly once for a short task. " +
+                "Create 3 ordered steps with clear Chinese titles. " +
+                "steps must be a native JSON array and each step must be a native JSON object. " +
+                "Return only explanation, step id, and step title; do not include status.",
+            },
+            {
+              role: "user",
+              content: "先查看待办，再整理优先级，最后给出今天的执行建议。",
+            },
+          ],
+          tools: [createSubmitPlanModelTool()],
+          toolChoice: "required",
+        },
+        {
+          signal: new AbortController().signal,
+          idleTimeoutMs: 60_000,
+        },
+      )) {
+        events.push(event);
+      }
+
+      const toolCall = events.find(
+        (event) => event.type === "tool-call",
+      );
+      expect(toolCall).toBeDefined();
+      if (!toolCall || toolCall.type !== "tool-call") {
+        return;
+      }
+      console.info(
+        "real MiMo submit_plan raw arguments:",
+        JSON.stringify(toolCall.arguments),
+      );
+
+      expect(toolCall.toolName).toBe("submit_plan");
+      expect(toolCall.arguments).toBeTypeOf("object");
+      const argumentsObject = toolCall.arguments as Record<string, unknown>;
+      expect(Array.isArray(argumentsObject.steps)).toBe(true);
+      expect(typeof argumentsObject.steps).not.toBe("string");
+      const steps = argumentsObject.steps as Array<Record<string, unknown>>;
+      expect(steps).toHaveLength(3);
+      for (const step of steps) {
+        expect(step).toBeTypeOf("object");
+        expect(Array.isArray(step)).toBe(false);
+        expect(step).not.toHaveProperty("status");
+      }
+      expect(parseSubmitPlanArguments(toolCall.arguments)).toMatchObject({
+        ok: true,
+      });
     },
     90_000,
   );

@@ -1,3 +1,5 @@
+import type { AgentPlanSnapshot } from "@craftingtable/agent-protocol";
+
 export type CraftingTableUIMessageMetadata = {
   runId?: string;
   agentStatus?: "streaming" | "complete" | "cancelled" | "failed" | "interrupted";
@@ -16,6 +18,13 @@ export type CraftingTableReasoningPart = {
   id?: string;
   type: "reasoning";
   text: string;
+  state?: "streaming" | "done";
+};
+
+export type CraftingTablePlanPart = {
+  id?: string;
+  type: "plan";
+  plan: AgentPlanSnapshot;
   state?: "streaming" | "done";
 };
 
@@ -47,6 +56,7 @@ export type CraftingTableToolUIPart = {
 export type CraftingTableUIMessagePart =
   | CraftingTableTextPart
   | CraftingTableReasoningPart
+  | CraftingTablePlanPart
   | CraftingTableToolUIPart;
 
 export type CraftingTableUIMessage = {

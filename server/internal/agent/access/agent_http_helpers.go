@@ -64,9 +64,10 @@ type messagePartResponse struct {
 }
 
 type messagePartContent struct {
-	Type  domain.PartType `json:"type"`
-	Text  string          `json:"text"`
-	Error *domain.Error   `json:"error,omitempty"`
+	Type  domain.PartType           `json:"type"`
+	Text  *string                   `json:"text,omitempty"`
+	Error *domain.Error             `json:"error,omitempty"`
+	Plan  *domain.AgentPlanSnapshot `json:"plan,omitempty"`
 }
 
 func messagePartResponses(
@@ -74,6 +75,15 @@ func messagePartResponses(
 ) []messagePartResponse {
 	responses := make([]messagePartResponse, 0, len(parts))
 	for _, part := range parts {
+		content := messagePartContent{
+			Type:  part.Type,
+			Error: part.Error,
+			Plan:  part.Plan,
+		}
+		if part.Type == domain.PartText || part.Type == domain.PartReasoning {
+			text := part.Text
+			content.Text = &text
+		}
 		responses = append(responses, messagePartResponse{
 			ID:        part.ID,
 			MessageID: part.MessageID,
@@ -81,11 +91,7 @@ func messagePartResponses(
 			Index:     part.Index,
 			Type:      part.Type,
 			Status:    part.Status,
-			Content: messagePartContent{
-				Type:  part.Type,
-				Text:  part.Text,
-				Error: part.Error,
-			},
+			Content:   content,
 			CreatedAt: part.CreatedAt,
 			UpdatedAt: part.UpdatedAt,
 		})
@@ -153,6 +159,14 @@ func writeAgentServiceError(
 		status, body.Code, body.Kind, body.Message, body.Retryable =
 			http.StatusConflict, "AGENT_MESSAGE_NOT_RETRYABLE", "conflict",
 			"当前回复不能重试", false
+	case errors.Is(err, core.ErrMemoryNotFound):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusNotFound, "AGENT_MEMORY_NOT_FOUND", "not_found",
+			"记忆不存在或不属于当前会话", false
+	case errors.Is(err, core.ErrAgentPlanConflict):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusConflict, "AGENT_PLAN_CONFLICT", "conflict",
+			"同一运行不能更换计划标识", false
 	}
 	if logger != nil && status >= http.StatusInternalServerError {
 		logger.Error(

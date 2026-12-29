@@ -67,6 +67,7 @@ type gatewaySessionDetail struct {
 }
 
 type gatewayPart struct {
+	ID        string `json:"id"`
 	MessageID string `json:"messageId"`
 	Index     int    `json:"index"`
 	Type      string `json:"type"`
@@ -74,6 +75,16 @@ type gatewayPart struct {
 	Content   struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
+		Plan *struct {
+			PlanID      string `json:"planId"`
+			Revision    int    `json:"revision"`
+			Explanation string `json:"explanation"`
+			Steps       []struct {
+				ID     string `json:"id"`
+				Title  string `json:"title"`
+				Status string `json:"status"`
+			} `json:"steps"`
+		} `json:"plan"`
 	} `json:"content"`
 }
 
@@ -781,5 +792,260 @@ func TestInternalGatewayPersistsOneTextPartPerModelStep(t *testing.T) {
 	}
 	if indexes[0] != 1 || indexes[1] != secondStep.Data.StepNumber+1 {
 		t.Fatalf("model step text indexes = %#v", indexes)
+	}
+}
+
+func TestInternalGatewayPersistsPlanSnapshotAndRestoresIt(t *testing.T) {
+	fixture := newGatewayFixture(t)
+	session := fixture.createSession("session-plan")
+
+	var created gatewayResponse[gatewayCreateRunResult]
+	status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/run/create",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId":       session.ID,
+			"clientRequestId": "request-plan",
+			"userMessage": map[string]any{
+				"id":   "user-message-plan",
+				"text": "分步处理",
+			},
+		},
+		&created,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("create run status = %d, want 200", status)
+	}
+	result := created.Data
+	plan := map[string]any{
+		"planId":      "plan-1",
+		"revision":    1,
+		"explanation": "先确认，再整理。",
+		"steps": []map[string]any{
+			{"id": "step-1", "title": "确认", "status": "in_progress"},
+			{"id": "step-2", "title": "整理", "status": "pending"},
+		},
+	}
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/plan/save",
+		internalGatewayTestToken,
+		map[string]any{"runId": result.RunID, "plan": plan},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("save plan status = %d, want 204", status)
+	}
+
+	plan["revision"] = 2
+	plan["steps"] = []map[string]any{
+		{"id": "step-1", "title": "确认", "status": "completed"},
+		{"id": "step-2", "title": "整理", "status": "in_progress"},
+	}
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/plan/save",
+		internalGatewayTestToken,
+		map[string]any{"runId": result.RunID, "plan": plan},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("update plan status = %d, want 204", status)
+	}
+	plan["revision"] = 1
+	plan["steps"] = []map[string]any{
+		{"id": "step-1", "title": "确认", "status": "in_progress"},
+		{"id": "step-2", "title": "整理", "status": "pending"},
+	}
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/plan/save",
+		internalGatewayTestToken,
+		map[string]any{"runId": result.RunID, "plan": plan},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("stale plan status = %d, want 204", status)
+	}
+
+	var conflict gatewayErrorResponse
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/plan/save",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId": result.RunID,
+			"plan": map[string]any{
+				"planId":   "plan-2",
+				"revision": 3,
+				"steps": []map[string]any{
+					{"id": "step-1", "title": "确认", "status": "pending"},
+				},
+			},
+		},
+		&conflict,
+	)
+	if status != http.StatusConflict ||
+		conflict.Error.Code != "AGENT_PLAN_CONFLICT" {
+		t.Fatalf("changed plan id status=%d code=%q",
+			status, conflict.Error.Code)
+	}
+
+	var rejected gatewayErrorResponse
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/plan/save",
+		internalGatewayTestToken,
+		map[string]any{
+			"runId": result.RunID,
+			"plan": map[string]any{
+				"planId":   "plan-invalid",
+				"revision": 1,
+				"steps": []map[string]any{
+					{"id": "step-1", "title": "确认", "status": "bad"},
+				},
+			},
+		},
+		&rejected,
+	)
+	if status != http.StatusBadRequest ||
+		rejected.Error.Code != "VALIDATION_ERROR" {
+		t.Fatalf("invalid plan status=%d code=%q",
+			status, rejected.Error.Code)
+	}
+
+	var detail gatewayResponse[gatewaySessionDetail]
+	status = fixture.request(
+		http.MethodGet,
+		"/internal/agent/session/get?sessionId="+session.ID,
+		internalGatewayTestToken,
+		nil,
+		&detail,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("get session status = %d, want 200", status)
+	}
+	var planParts int
+	for _, part := range detail.Data.MessageParts {
+		if part.MessageID != result.AssistantMessageID ||
+			part.Type != "plan" {
+			continue
+		}
+		planParts++
+		if part.Index != 0 || part.Content.Type != "plan" ||
+			part.Content.Plan == nil {
+			t.Fatalf("plan part = %#v", part)
+		}
+		if part.Content.Plan.PlanID != "plan-1" ||
+			part.Content.Plan.Revision != 2 ||
+			len(part.Content.Plan.Steps) != 2 ||
+			part.Content.Plan.Steps[1].Status != "in_progress" {
+			t.Fatalf("plan snapshot = %#v", part.Content.Plan)
+		}
+	}
+	if planParts != 1 {
+		t.Fatalf("plan part count = %d, want 1", planParts)
+	}
+}
+
+func TestInternalGatewayMemoryEndpoints(t *testing.T) {
+	fixture := newGatewayFixture(t)
+	session := fixture.createSession("session-memory")
+	otherSession := fixture.createSession("session-memory-other")
+
+	var written gatewayResponse[domain.Memory]
+	status := fixture.request(
+		http.MethodPost,
+		"/internal/agent/memory/write",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId": session.ID,
+			"kind":      "preference",
+			"key":       "style",
+			"content":   "回答尽量简洁",
+		},
+		&written,
+	)
+	if status != http.StatusOK || written.Data.ID == "" {
+		t.Fatalf("write memory status=%d data=%#v", status, written.Data)
+	}
+
+	var listed gatewayResponse[struct {
+		Items []domain.Memory `json:"items"`
+	}]
+	status = fixture.request(
+		http.MethodGet,
+		"/internal/agent/memory/list?sessionId="+session.ID+"&limit=5",
+		internalGatewayTestToken,
+		nil,
+		&listed,
+	)
+	if status != http.StatusOK || len(listed.Data.Items) != 1 ||
+		listed.Data.Items[0].Content != "回答尽量简洁" {
+		t.Fatalf("list memory status=%d items=%#v",
+			status, listed.Data.Items)
+	}
+
+	var searched gatewayResponse[struct {
+		Items []domain.Memory `json:"items"`
+	}]
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/memory/search",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId": session.ID,
+			"query":     "简洁",
+			"kind":      "preference",
+			"limit":     5,
+		},
+		&searched,
+	)
+	if status != http.StatusOK || len(searched.Data.Items) != 1 {
+		t.Fatalf("search memory status=%d items=%#v",
+			status, searched.Data.Items)
+	}
+
+	var missing gatewayErrorResponse
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/memory/delete",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId": otherSession.ID,
+			"id":        written.Data.ID,
+		},
+		&missing,
+	)
+	if status != http.StatusNotFound ||
+		missing.Error.Code != "AGENT_MEMORY_NOT_FOUND" {
+		t.Fatalf("cross-session delete status=%d code=%q",
+			status, missing.Error.Code)
+	}
+
+	status = fixture.request(
+		http.MethodPost,
+		"/internal/agent/memory/delete",
+		internalGatewayTestToken,
+		map[string]any{
+			"sessionId": session.ID,
+			"id":        written.Data.ID,
+		},
+		nil,
+	)
+	if status != http.StatusNoContent {
+		t.Fatalf("delete memory status = %d, want 204", status)
+	}
+	status = fixture.request(
+		http.MethodGet,
+		"/internal/agent/memory/list?sessionId="+session.ID,
+		internalGatewayTestToken,
+		nil,
+		&listed,
+	)
+	if status != http.StatusOK || len(listed.Data.Items) != 0 {
+		t.Fatalf("memory list after delete status=%d items=%#v",
+			status, listed.Data.Items)
 	}
 }

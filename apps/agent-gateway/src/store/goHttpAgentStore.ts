@@ -15,6 +15,7 @@ import type {
   StartToolInvocationInput,
   UpdateAssistantPartsInput,
 } from "@craftingtable/agent";
+import type { AgentPlanStore, SaveAgentPlanInput } from "./planStore";
 
 type ErrorPayload = {
   code: string;
@@ -48,7 +49,7 @@ export type GoHttpAgentStoreOptions = {
   fetch?: typeof fetch;
 };
 
-export class GoHttpAgentStore implements AgentStore {
+export class GoHttpAgentStore implements AgentStore, AgentPlanStore {
   private readonly baseURL: string;
   private readonly token: string;
   private readonly fetchImpl: typeof fetch;
@@ -136,6 +137,10 @@ export class GoHttpAgentStore implements AgentStore {
 
   updateAssistantParts(input: UpdateAssistantPartsInput): Promise<void> {
     return this.command<void>("/internal/agent/run/update-parts", input);
+  }
+
+  savePlan(input: SaveAgentPlanInput): Promise<void> {
+    return this.command<void>("/internal/agent/plan/save", input);
   }
 
   completeRun(input: CompleteRunInput): Promise<void> {

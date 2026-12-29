@@ -191,6 +191,11 @@ describe("GoHttpAgentStore", () => {
       reasoningText: "",
       finishReason: "error",
       errorCode: "RUNTIME_MAX_STEPS",
+      contextSnapshot: {
+        version: 1,
+        estimator: "heuristic-v1",
+        stepIndex: 0,
+      },
     });
 
     expect(requestUrl).toBe("/internal/agent/model-step/complete");
@@ -203,6 +208,11 @@ describe("GoHttpAgentStore", () => {
       reasoningText: "",
       finishReason: "error",
       errorCode: "RUNTIME_MAX_STEPS",
+      contextSnapshot: {
+        version: 1,
+        estimator: "heuristic-v1",
+        stepIndex: 0,
+      },
     });
   });
 
@@ -361,5 +371,33 @@ describe("GoHttpAgentStore", () => {
     expect(completeBodies).toEqual([
       expect.objectContaining({ status: "cancelled" }),
     ]);
+  });
+
+  it("saves complete plan snapshots through the internal plan endpoint", async () => {
+    let requestUrl = "";
+    let requestBody: unknown;
+    const baseURL = await startServer(async (request, response) => {
+      requestUrl = request.url ?? "";
+      for await (const chunk of request) {
+        requestBody = JSON.parse(String(chunk));
+      }
+      response.statusCode = 204;
+      response.end();
+    });
+    const store = new GoHttpAgentStore({ baseURL, token: "test-token" });
+    const plan = {
+      planId: "plan-1",
+      revision: 2,
+      explanation: "先确认，再执行。",
+      steps: [
+        { id: "step-1", title: "确认", status: "completed" as const },
+        { id: "step-2", title: "执行", status: "in_progress" as const },
+      ],
+    };
+
+    await store.savePlan({ runId: "run-1", plan });
+
+    expect(requestUrl).toBe("/internal/agent/plan/save");
+    expect(requestBody).toEqual({ runId: "run-1", plan });
   });
 });

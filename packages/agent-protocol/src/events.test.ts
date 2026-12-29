@@ -3,6 +3,7 @@ import {
   AgentEventSchema,
   AgentRunSchema,
   AgentStepSchema,
+  MessagePartSchema,
   agentEventTypes,
   isKnownAgentEvent,
   parseAgentEvent,
@@ -72,6 +73,102 @@ describe("agent protocol events", () => {
     expect(isKnownAgentEvent(event)).toBe(false);
   });
 
+  it("parses a complete plan snapshot event", () => {
+    const event = AgentEventSchema.parse({
+      version: 1,
+      id: "event-plan",
+      seq: 2,
+      type: "plan-update",
+      sessionId: "session-1",
+      runId: "run-1",
+      timestamp: "2026-12-04T00:00:00.000Z",
+      data: {
+        planId: "plan-1",
+        revision: 2,
+        explanation: "先确认信息，再整理结果。",
+        steps: [
+          { id: "step-1", title: "确认信息", status: "completed" },
+          { id: "step-2", title: "整理结果", status: "in_progress" },
+        ],
+      },
+    });
+
+    expect(isKnownAgentEvent(event)).toBe(true);
+    expect(event.data).toEqual({
+      planId: "plan-1",
+      revision: 2,
+      explanation: "先确认信息，再整理结果。",
+      steps: [
+        { id: "step-1", title: "确认信息", status: "completed" },
+        { id: "step-2", title: "整理结果", status: "in_progress" },
+      ],
+    });
+  });
+
+  it("rejects malformed plan snapshots", () => {
+    const base = {
+      version: 1,
+      id: "event-plan",
+      seq: 2,
+      type: "plan-update",
+      sessionId: "session-1",
+      runId: "run-1",
+      timestamp: "2026-12-04T00:00:00.000Z",
+    };
+
+    expect(
+      AgentEventSchema.safeParse({
+        ...base,
+        data: {
+          planId: "plan-1",
+          revision: 1,
+          explanation: "",
+          steps: [{ id: "step-1", title: "确认", status: "unknown" }],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      AgentEventSchema.safeParse({
+        ...base,
+        data: {
+          planId: "plan-1",
+          revision: 1,
+          explanation: "",
+          steps: Array.from({ length: 9 }, (_, index) => ({
+            id: `step-${index}`,
+            title: `步骤 ${index}`,
+            status: "pending",
+          })),
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("parses a durable plan message part", () => {
+    const plan = {
+      planId: "plan-1",
+      revision: 2,
+      explanation: "按顺序执行",
+      steps: [
+        { id: "step-1", title: "确认信息", status: "completed" as const },
+        { id: "step-2", title: "整理结果", status: "in_progress" as const },
+      ],
+    };
+    const part = {
+      id: "part-plan",
+      messageId: "message-assistant",
+      runId: "run-1",
+      index: 0,
+      type: "plan" as const,
+      status: "streaming" as const,
+      content: { type: "plan" as const, plan },
+      createdAt: "2026-12-04T00:00:00.000Z",
+      updatedAt: "2026-12-04T00:00:01.000Z",
+    };
+
+    expect(MessagePartSchema.parse(part)).toEqual(part);
+  });
+
   it("parses every declared event type", () => {
     const error = {
       code: "RUNTIME_FAILED",
@@ -99,6 +196,12 @@ describe("agent protocol events", () => {
         allowedTools: ["today_search"],
       },
       "skill-load-error": { skillName: "today", error },
+      "plan-update": {
+        planId: "plan-1",
+        revision: 1,
+        explanation: "",
+        steps: [{ id: "step-1", title: "确认", status: "pending" }],
+      },
       "tool-start": {
         invocationId: "invocation-1",
         providerCallId: "call-1",

@@ -3,7 +3,7 @@ import {
   LOAD_SKILL_TOOL_NAME,
   type SkillDefinition,
 } from "@craftingtable/agent-skills";
-import { INTERACTIVE_BUILTIN_TOOL_NAMES } from "./builtins/generative-ui";
+import { ALWAYS_VISIBLE_BUILTIN_TOOL_NAMES } from "./builtins/memory";
 import { buildSkillCatalog } from "./skills";
 
 export type AgentStopReason =
@@ -46,7 +46,7 @@ export function prepareAgentStep(input: {
   const enabledSkills = input.skills.filter((skill) => skill.enabled);
   const skillModeEnabled =
     enabledSkills.length > 0 && input.maxActiveSkills > 0;
-  const interactiveBuiltinsVisible = INTERACTIVE_BUILTIN_TOOL_NAMES.filter(
+  const interactiveBuiltinsVisible = ALWAYS_VISIBLE_BUILTIN_TOOL_NAMES.filter(
     (name) => input.toolNames.includes(name),
   );
   const atSkillLimit =

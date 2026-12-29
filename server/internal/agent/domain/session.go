@@ -23,6 +23,7 @@ const (
 	PartText      PartType = "text"
 	PartReasoning PartType = "reasoning"
 	PartError     PartType = "error"
+	PartPlan      PartType = "plan"
 )
 
 type PartStatus string
@@ -55,14 +56,15 @@ type Message struct {
 }
 
 type MessagePart struct {
-	ID        string     `json:"id"`
-	MessageID string     `json:"messageId"`
-	RunID     *string    `json:"runId,omitempty"`
-	Index     int        `json:"index"`
-	Type      PartType   `json:"type"`
-	Status    PartStatus `json:"status"`
-	Text      string     `json:"-"`
-	Error     *Error     `json:"error,omitempty"`
-	CreatedAt string     `json:"createdAt"`
-	UpdatedAt string     `json:"updatedAt"`
+	ID        string             `json:"id"`
+	MessageID string             `json:"messageId"`
+	RunID     *string            `json:"runId,omitempty"`
+	Index     int                `json:"index"`
+	Type      PartType           `json:"type"`
+	Status    PartStatus         `json:"status"`
+	Text      string             `json:"-"`
+	Error     *Error             `json:"error,omitempty"`
+	Plan      *AgentPlanSnapshot `json:"plan,omitempty"`
+	CreatedAt string             `json:"createdAt"`
+	UpdatedAt string             `json:"updatedAt"`
 }

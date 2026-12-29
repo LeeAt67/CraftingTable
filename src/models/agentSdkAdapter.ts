@@ -176,6 +176,22 @@ function persistedMessagesToUi(
         });
         order += 1;
       }
+      if (part.type === "plan") {
+        orderedParts.push({
+          index: part.index,
+          order,
+          part: {
+            id: part.id,
+            type: "plan",
+            plan: part.content.plan,
+            state:
+              messagePartStatus(message, part) === "streaming"
+                ? "streaming"
+                : "done",
+          },
+        });
+        order += 1;
+      }
     }
     const tools = new Map<
       string,
@@ -486,6 +502,29 @@ export function projectAgentUiMessages(
           status:
             part.state === "streaming" ? "streaming" : "complete",
           content: { type: "reasoning", text: part.text },
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+        projectedIndex += 1;
+        return;
+      }
+      if (part.type === "plan") {
+        projectedParts.push({
+          id:
+            typeof part.id === "string"
+              ? part.id
+              : `${message.id}:plan:${part.plan.planId}`,
+          messageId: message.id,
+          runId,
+          index: projectedIndex,
+          type: "plan",
+          status:
+            part.state === "streaming"
+              ? "streaming"
+              : status === "streaming"
+                ? "streaming"
+                : "complete",
+          content: { type: "plan", plan: part.plan },
           createdAt: timestamp,
           updatedAt: timestamp,
         });

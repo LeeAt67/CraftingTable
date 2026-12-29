@@ -1,5 +1,6 @@
 import type {
   AgentMessage,
+  AgentPlanSnapshot,
   AgentSession,
   MessagePart,
   SessionDetail,
@@ -17,6 +18,7 @@ import type {
   StartToolInvocationInput,
   UpdateAssistantPartsInput,
 } from "@craftingtable/agent";
+import type { AgentPlanStore, SaveAgentPlanInput } from "./planStore";
 
 type StoredRun = {
   result: CreateRunResult;
@@ -24,9 +26,10 @@ type StoredRun = {
   reasoningText: string;
   status: import("@craftingtable/agent-protocol").AgentRun["status"];
   sequence: number;
+  plan?: AgentPlanSnapshot;
 };
 
-export class MemoryAgentStore implements AgentStore {
+export class MemoryAgentStore implements AgentStore, AgentPlanStore {
   private sequence = 0;
   private readonly sessions = new Map<string, AgentSession>();
   private readonly runs = new Map<string, StoredRun>();
@@ -105,12 +108,26 @@ export class MemoryAgentStore implements AgentStore {
           updatedAt: session.updatedAt,
         },
       );
+      const planPartIndex = run.plan ? 0 : undefined;
+      if (run.plan) {
+        messageParts.push({
+          id: `${run.result.runId}-plan`,
+          messageId: run.result.assistantMessageId,
+          runId: run.result.runId,
+          index: 0,
+          type: "plan",
+          status: messageStatus,
+          content: { type: "plan", plan: run.plan },
+          createdAt: session.createdAt,
+          updatedAt: session.updatedAt,
+        });
+      }
       if (run.reasoningText) {
         messageParts.push({
           id: run.result.reasoningPartId ?? `${run.result.runId}-reasoning`,
           messageId: run.result.assistantMessageId,
           runId: run.result.runId,
-          index: 0,
+          index: planPartIndex === undefined ? 0 : 1,
           type: "reasoning",
           status: messageStatus,
           content: { type: "reasoning", text: run.reasoningText },
@@ -122,7 +139,7 @@ export class MemoryAgentStore implements AgentStore {
         id: run.result.assistantPartId,
         messageId: run.result.assistantMessageId,
         runId: run.result.runId,
-        index: 1,
+        index: planPartIndex === undefined ? 1 : 2,
         type: "text",
         status: messageStatus,
         content: { type: "text", text: run.assistantText },
@@ -218,6 +235,23 @@ export class MemoryAgentStore implements AgentStore {
     }
     run.assistantText = input.assistantText;
     run.reasoningText = input.reasoningText;
+  }
+
+  async savePlan(input: SaveAgentPlanInput): Promise<void> {
+    const run = this.runs.get(input.runId);
+    if (!run) {
+      throw new Error("run not found");
+    }
+    if (run.status !== "running") {
+      throw new Error("run is not running");
+    }
+    if (run.plan && run.plan.planId !== input.plan.planId) {
+      throw new Error("plan conflict");
+    }
+    if (run.plan && input.plan.revision < run.plan.revision) {
+      return;
+    }
+    run.plan = input.plan;
   }
 
   async completeRun(input: CompleteRunInput): Promise<void> {

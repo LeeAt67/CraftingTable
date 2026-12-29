@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -19,13 +20,13 @@ import (
 const internalTokenHeader = "X-CraftingTable-Internal-Token"
 
 type InternalGatewayController struct {
-	repository core.Repository
+	repository core.GatewayRepository
 	token      string
 	logger     *slog.Logger
 }
 
 func NewInternalGatewayController(
-	repository core.Repository,
+	repository core.GatewayRepository,
 	token string,
 	logger *slog.Logger,
 ) *InternalGatewayController {
@@ -44,6 +45,7 @@ func (c *InternalGatewayController) Register(router *httpapi.Router) {
 		"POST /internal/agent/run/create":              c.createRun,
 		"POST /internal/agent/run/retry":               c.createRetryRun,
 		"POST /internal/agent/run/update-parts":        c.updateParts,
+		"POST /internal/agent/plan/save":               c.savePlan,
 		"POST /internal/agent/run/complete":            c.completeRun,
 		"POST /internal/agent/run/interrupt":           c.interruptRun,
 		"POST /internal/agent/run/recover-interrupted": c.recoverInterrupted,
@@ -51,6 +53,10 @@ func (c *InternalGatewayController) Register(router *httpapi.Router) {
 		"POST /internal/agent/model-step/complete":     c.completeModelStep,
 		"POST /internal/agent/tool-call/create":        c.createToolCall,
 		"POST /internal/agent/tool-call/complete":      c.completeToolCall,
+		"POST /internal/agent/memory/write":            c.writeMemory,
+		"POST /internal/agent/memory/search":           c.searchMemories,
+		"POST /internal/agent/memory/delete":           c.deleteMemory,
+		"GET /internal/agent/memory/list":              c.listMemories,
 	}
 	for pattern, handler := range routes {
 		router.Handle(pattern, c.authorize(handler))
@@ -349,6 +355,35 @@ func (c *InternalGatewayController) updateParts(
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type internalSavePlanRequest struct {
+	RunID string                   `json:"runId"`
+	Plan  domain.AgentPlanSnapshot `json:"plan"`
+}
+
+func (c *InternalGatewayController) savePlan(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	var request internalSavePlanRequest
+	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
+		!validAgentIdentifier(request.RunID) ||
+		request.Plan.Validate() != nil {
+		failValidation(w, r, "计划参数无效")
+		return
+	}
+	if err := c.repository.SaveAgentPlan(
+		r.Context(),
+		core.SaveAgentPlanRecord{
+			RunID: request.RunID,
+			Plan:  request.Plan,
+		},
+	); err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 type internalCompleteRunRequest struct {
 	RunID         string `json:"runId"`
 	Status        string `json:"status"`
@@ -543,11 +578,12 @@ func (c *InternalGatewayController) createModelStep(
 }
 
 type internalCompleteModelStepRequest struct {
-	RunID     string `json:"runId"`
-	StepID    string `json:"stepId"`
-	Status    string `json:"status"`
-	Text      string `json:"text"`
-	ErrorCode string `json:"errorCode"`
+	RunID           string          `json:"runId"`
+	StepID          string          `json:"stepId"`
+	Status          string          `json:"status"`
+	Text            string          `json:"text"`
+	ErrorCode       string          `json:"errorCode"`
+	ContextSnapshot json.RawMessage `json:"contextSnapshot"`
 }
 
 func (c *InternalGatewayController) completeModelStep(
@@ -557,24 +593,35 @@ func (c *InternalGatewayController) completeModelStep(
 	var request internalCompleteModelStepRequest
 	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
 		!validAgentIdentifier(request.RunID) ||
-		!validAgentIdentifier(request.StepID) {
+		!validAgentIdentifier(request.StepID) ||
+		!validOptionalContextSnapshot(request.ContextSnapshot) {
 		failValidation(w, r, "模型步骤参数无效")
 		return
 	}
 	if err := c.repository.CompleteAgentModelStep(
 		r.Context(),
 		core.CompleteAgentModelStepRecord{
-			RunID:     request.RunID,
-			StepID:    request.StepID,
-			Status:    request.Status,
-			Text:      request.Text,
-			ErrorCode: request.ErrorCode,
+			RunID:           request.RunID,
+			StepID:          request.StepID,
+			Status:          request.Status,
+			Text:            request.Text,
+			ErrorCode:       request.ErrorCode,
+			ContextSnapshot: request.ContextSnapshot,
 		},
 	); err != nil {
 		c.fail(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func validOptionalContextSnapshot(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return true
+	}
+	var object map[string]json.RawMessage
+	return json.Unmarshal([]byte(trimmed), &object) == nil && object != nil
 }
 
 type internalCreateToolCallRequest struct {
@@ -701,6 +748,195 @@ func (c *InternalGatewayController) completeToolCall(
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type internalWriteMemoryRequest struct {
+	SessionID string `json:"sessionId"`
+	RunID     string `json:"runId"`
+	Kind      string `json:"kind"`
+	Key       string `json:"key"`
+	Content   string `json:"content"`
+}
+
+func (c *InternalGatewayController) writeMemory(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	var request internalWriteMemoryRequest
+	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
+		!validAgentIdentifier(request.SessionID) ||
+		(request.RunID != "" && !validAgentIdentifier(request.RunID)) {
+		failValidation(w, r, "记忆参数无效")
+		return
+	}
+	kind, ok := parseMemoryKind(request.Kind)
+	if !ok {
+		failValidation(w, r, "记忆类型无效")
+		return
+	}
+	content := strings.TrimSpace(request.Content)
+	contentLength := utf8.RuneCountInString(content)
+	if contentLength < 1 || contentLength > 2_000 {
+		failValidation(w, r, "记忆内容长度必须为 1 到 2000 个字符")
+		return
+	}
+	key := strings.TrimSpace(request.Key)
+	if utf8.RuneCountInString(key) > 64 {
+		failValidation(w, r, "记忆键长度不能超过 64 个字符")
+		return
+	}
+	memory, err := c.repository.WriteAgentMemory(
+		r.Context(),
+		core.WriteAgentMemoryRecord{
+			SessionID: request.SessionID,
+			RunID:     request.RunID,
+			Kind:      kind,
+			Key:       key,
+			Content:   content,
+		},
+	)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	httpapi.OK(w, http.StatusOK, memory)
+}
+
+type internalSearchMemoriesRequest struct {
+	SessionID string `json:"sessionId"`
+	Query     string `json:"query"`
+	Kind      string `json:"kind"`
+	Limit     int    `json:"limit"`
+}
+
+func (c *InternalGatewayController) searchMemories(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	var request internalSearchMemoriesRequest
+	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
+		!validAgentIdentifier(request.SessionID) {
+		failValidation(w, r, "记忆检索参数无效")
+		return
+	}
+	query := strings.TrimSpace(request.Query)
+	queryLength := utf8.RuneCountInString(query)
+	if queryLength < 1 || queryLength > 500 {
+		failValidation(w, r, "记忆检索关键词长度必须为 1 到 500 个字符")
+		return
+	}
+	kind := domain.MemoryKind("")
+	if strings.TrimSpace(request.Kind) != "" {
+		parsed, ok := parseMemoryKind(request.Kind)
+		if !ok {
+			failValidation(w, r, "记忆类型无效")
+			return
+		}
+		kind = parsed
+	}
+	limit, ok := normalizeMemoryLimit(request.Limit, 5, 20)
+	if !ok {
+		failValidation(w, r, "记忆检索数量无效")
+		return
+	}
+	memories, err := c.repository.SearchAgentMemories(
+		r.Context(),
+		core.SearchAgentMemoriesRecord{
+			SessionID: request.SessionID,
+			Query:     query,
+			Kind:      kind,
+			Limit:     limit,
+		},
+	)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	httpapi.OK(w, http.StatusOK, map[string]any{"items": memories})
+}
+
+type internalDeleteMemoryRequest struct {
+	SessionID string `json:"sessionId"`
+	ID        string `json:"id"`
+}
+
+func (c *InternalGatewayController) deleteMemory(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	var request internalDeleteMemoryRequest
+	if err := httpapi.ReadJSON(w, r, &request); err != nil ||
+		!validAgentIdentifier(request.SessionID) ||
+		!validAgentIdentifier(request.ID) {
+		failValidation(w, r, "删除记忆参数无效")
+		return
+	}
+	if err := c.repository.DeleteAgentMemory(
+		r.Context(),
+		core.DeleteAgentMemoryRecord{
+			SessionID: request.SessionID,
+			ID:        request.ID,
+		},
+	); err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (c *InternalGatewayController) listMemories(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	sessionID := strings.TrimSpace(r.URL.Query().Get("sessionId"))
+	if !validAgentIdentifier(sessionID) {
+		failValidation(w, r, "会话标识无效")
+		return
+	}
+	limit := 8
+	if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 || parsed > 50 {
+			failValidation(w, r, "记忆数量无效")
+			return
+		}
+		limit = parsed
+	}
+	memories, err := c.repository.ListAgentMemories(
+		r.Context(),
+		core.ListAgentMemoriesRecord{
+			SessionID: sessionID,
+			Limit:     limit,
+		},
+	)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	httpapi.OK(w, http.StatusOK, map[string]any{"items": memories})
+}
+
+func parseMemoryKind(raw string) (domain.MemoryKind, bool) {
+	kind := domain.MemoryKind(strings.TrimSpace(raw))
+	switch kind {
+	case domain.MemoryPreference,
+		domain.MemoryFact,
+		domain.MemoryProfile,
+		domain.MemoryBehavior,
+		domain.MemoryExperience:
+		return kind, true
+	}
+	return "", false
+}
+
+func normalizeMemoryLimit(value int, fallback int, maximum int) (int, bool) {
+	if value == 0 {
+		return fallback, true
+	}
+	if value < 1 || value > maximum {
+		return 0, false
+	}
+	return value, true
 }
 
 func (c *InternalGatewayController) fail(

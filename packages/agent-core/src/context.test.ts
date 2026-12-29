@@ -4,9 +4,48 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   ModelToolSchemaError,
+  buildModelMessages,
   buildModelToolList,
   toModelToolDefinition,
 } from "./context";
+
+describe("buildModelMessages", () => {
+  it("inserts systemContext after activated skills and before history", () => {
+    const messages = buildModelMessages({
+      instructions: "base instructions",
+      systemContext: "untrusted memory data",
+      activeSkills: [
+        {
+          name: "today",
+          version: "1.0.0",
+          title: "Today",
+          description: "Today tools",
+          instructions: "skill instructions",
+          allowedTools: ["today_search"],
+          enabled: true,
+        },
+      ],
+      history: [
+        { role: "user", content: "earlier question" },
+        { role: "assistant", content: "earlier answer" },
+      ],
+      userMessage: "current question",
+      conversation: [],
+    });
+
+    expect(messages).toEqual([
+      { role: "system", content: "base instructions" },
+      {
+        role: "system",
+        content: "Activated Skill: today@1.0.0\nskill instructions",
+      },
+      { role: "system", content: "untrusted memory data" },
+      { role: "user", content: "earlier question" },
+      { role: "assistant", content: "earlier answer" },
+      { role: "user", content: "current question" },
+    ]);
+  });
+});
 
 describe("buildModelToolList", () => {
   it("does not expose the legacy skill tool name", () => {

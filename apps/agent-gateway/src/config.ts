@@ -1,3 +1,5 @@
+import { resolveContextBudget } from "@craftingtable/agent-core";
+
 export type GatewayConfig = {
   port: number;
   goAPIURL: string;
@@ -9,6 +11,10 @@ export type GatewayConfig = {
   agentModel?: string;
   agentSystemPrompt?: string;
   maxSteps: number;
+  contextWindowTokens: number;
+  outputReserveTokens: number;
+  safetyMarginTokens: number;
+  toolMessageMaxTokens: number;
 };
 
 export function loadGatewayConfig(
@@ -28,6 +34,29 @@ export function loadGatewayConfig(
     8,
     false,
   );
+  const contextBudget = resolveContextBudget({
+    contextWindowTokens: parsePositiveInteger(
+      env.CRAFTINGTABLE_AGENT_CONTEXT_WINDOW_TOKENS,
+      32_768,
+      false,
+      2_000_000,
+    ),
+    outputReserveTokens: parsePositiveInteger(
+      env.CRAFTINGTABLE_AGENT_OUTPUT_RESERVE_TOKENS,
+      4_096,
+      false,
+    ),
+    safetyMarginTokens: parsePositiveInteger(
+      env.CRAFTINGTABLE_AGENT_CONTEXT_SAFETY_MARGIN_TOKENS,
+      1_024,
+      false,
+    ),
+    toolMessageMaxTokens: parsePositiveInteger(
+      env.CRAFTINGTABLE_AGENT_TOOL_MESSAGE_MAX_TOKENS,
+      2_048,
+      false,
+    ),
+  });
   return {
     port,
     goAPIURL:
@@ -41,6 +70,10 @@ export function loadGatewayConfig(
     agentModel: env.CRAFTINGTABLE_AGENT_MODEL?.trim(),
     agentSystemPrompt: env.CRAFTINGTABLE_AGENT_SYSTEM_PROMPT?.trim(),
     maxSteps,
+    contextWindowTokens: contextBudget.contextWindowTokens,
+    outputReserveTokens: contextBudget.outputReserveTokens,
+    safetyMarginTokens: contextBudget.safetyMarginTokens,
+    toolMessageMaxTokens: contextBudget.toolMessageMaxTokens,
   };
 }
 
@@ -48,6 +81,7 @@ function parsePositiveInteger(
   value: string | undefined,
   fallback: number,
   allowZero: boolean,
+  max = 65_535,
 ): number {
   const trimmed = value?.trim();
   if (!trimmed) {
@@ -57,7 +91,7 @@ function parsePositiveInteger(
   if (
     !Number.isInteger(parsed) ||
     parsed < (allowZero ? 0 : 1) ||
-    parsed > 65_535
+    parsed > max
   ) {
     throw new Error(`invalid positive integer: ${trimmed}`);
   }

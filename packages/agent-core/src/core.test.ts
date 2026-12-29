@@ -21,6 +21,7 @@ import {
   type AgentRunStore,
   type AgentRunStoreCall,
 } from "./index";
+import { SUBMIT_PLAN_TOOL_NAME } from "./planning";
 
 type Script = ModelEvent[] | Error;
 
@@ -74,7 +75,10 @@ function createTool(options: {
 
 class RecordingStore implements AgentRunStore {
   readonly log: AgentRunStoreCall[] = [];
+  readonly finishStepInputs: Parameters<AgentRunStore["finishStep"]>[0][] = [];
+  readonly savedPlans: Parameters<NonNullable<AgentRunStore["savePlan"]>>[0][] = [];
   failStartTool = false;
+  failSavePlan = false;
   finishRunInput?: Parameters<AgentRunStore["finishRun"]>[0];
 
   async createRun(input: Parameters<AgentRunStore["createRun"]>[0]) {
@@ -88,6 +92,7 @@ class RecordingStore implements AgentRunStore {
 
   async finishStep(input: Parameters<AgentRunStore["finishStep"]>[0]) {
     this.log.push(`finishStep:${input.index}`);
+    this.finishStepInputs.push(input);
   }
 
   async startToolInvocation(
@@ -103,6 +108,16 @@ class RecordingStore implements AgentRunStore {
     input: Parameters<AgentRunStore["finishToolInvocation"]>[0],
   ) {
     this.log.push(`finishToolInvocation:${input.toolName}`);
+  }
+
+  async savePlan(
+    input: Parameters<NonNullable<AgentRunStore["savePlan"]>>[0],
+  ) {
+    if (this.failSavePlan) {
+      throw new Error("plan store unavailable");
+    }
+    this.savedPlans.push(input);
+    this.log.push(`savePlan:${input.plan.planId}:${input.plan.revision}`);
   }
 
   async finishRun(input: Parameters<AgentRunStore["finishRun"]>[0]) {
@@ -143,6 +158,41 @@ describe("agent core", () => {
         activeSkills: [{ allowedTools: ["today_search"] } as never],
       }),
     ).toEqual(["ask_question", "today_search"]);
+  });
+
+  it("keeps memory tools available before and after Skill activation", () => {
+    const toolNames = [
+      "today_search",
+      "memory_write",
+      "memory_search",
+      "memory_delete",
+    ];
+
+    expect(
+      exposedToolNames({
+        toolNames,
+        hasSkills: true,
+        activeSkills: [],
+      }),
+    ).toEqual([
+      "loadSkill",
+      "memory_delete",
+      "memory_search",
+      "memory_write",
+    ]);
+
+    expect(
+      exposedToolNames({
+        toolNames,
+        hasSkills: true,
+        activeSkills: [{ allowedTools: ["today_search"] } as never],
+      }),
+    ).toEqual([
+      "memory_delete",
+      "memory_search",
+      "memory_write",
+      "today_search",
+    ]);
   });
 
   it("runs a tool and asks the model for a final answer", async () => {
@@ -207,6 +257,81 @@ describe("agent core", () => {
     expect(eventData(events, "run-finish")).toMatchObject({
       status: "completed",
     });
+  });
+
+  it("fails before the provider call when fixed context exceeds the budget", async () => {
+    const model = createModel([]);
+    const store = new RecordingStore();
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry(),
+      store,
+      policies: {
+        contextWindowTokens: 80,
+        outputReserveTokens: 50,
+        safetyMarginTokens: 20,
+      },
+    });
+
+    const events = await collect(
+      core.run({
+        sessionId: "session-budget",
+        runId: "run-budget",
+        instructions: "a fixed instruction that cannot fit",
+        userMessage: "a current user message that cannot fit either",
+      }),
+    );
+
+    expect(model.requests).toHaveLength(0);
+    expect(eventData(events, "run-finish")).toMatchObject({
+      status: "failed",
+      error: {
+        code: "RUNTIME_CONTEXT_BUDGET_EXCEEDED",
+        kind: "runtime",
+        retryable: false,
+      },
+    });
+  });
+
+  it("persists context metadata and actual usage without message content", async () => {
+    const model = createModel([
+      [
+        { type: "text-delta", text: "safe answer" },
+        {
+          type: "usage",
+          inputTokens: 125,
+          outputTokens: 7,
+          totalTokens: 132,
+        },
+        { type: "finish", finishReason: "stop" },
+      ],
+    ]);
+    const store = new RecordingStore();
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry(),
+      store,
+    });
+
+    await collect(
+      core.run({
+        sessionId: "session-snapshot",
+        runId: "run-snapshot",
+        userMessage: "private prompt marker",
+      }),
+    );
+
+    const snapshot = store.finishStepInputs[0]?.contextSnapshot;
+    expect(snapshot).toMatchObject({
+      estimator: "heuristic-v1",
+      stepIndex: 0,
+      usage: {
+        inputTokens: 125,
+        outputTokens: 7,
+        totalTokens: 132,
+      },
+    });
+    expect(JSON.stringify(snapshot)).not.toContain("private prompt marker");
   });
 
   it("preserves paragraph boundaries between model step texts", async () => {
@@ -901,6 +1026,336 @@ describe("agent core", () => {
     ]);
     expect(eventData(events, "run-finish")).toMatchObject({
       status: "cancelled",
+    });
+  });
+
+  it("plans before ReAct and does not count submit_plan as a model step or tool call", async () => {
+    const model = createModel([
+      [
+        {
+          type: "tool-call",
+          providerCallId: "plan-call-1",
+          toolName: SUBMIT_PLAN_TOOL_NAME,
+          arguments: {
+            explanation: "先检索再回复",
+            steps: [
+              { id: "search", title: "检索信息" },
+              { id: "answer", title: "整理回复" },
+            ],
+          },
+        },
+        { type: "finish", finishReason: "tool-calls" },
+      ],
+      [
+        { type: "text-delta", text: "已完成检索。" },
+        { type: "finish", finishReason: "stop" },
+      ],
+      [
+        { type: "text-delta", text: "这是整理后的回复。" },
+        { type: "finish", finishReason: "stop" },
+      ],
+    ]);
+    const store = new RecordingStore();
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry(),
+      store,
+      policies: {
+        planningEnabled: true,
+        maxSteps: 2,
+        maxToolCalls: 0,
+      },
+      idFactory: (prefix) => `${prefix}-1`,
+    });
+
+    const events = await collect(
+      core.run({
+        sessionId: "session-plan",
+        runId: "run-plan",
+        userMessage: "请分两步回答",
+      }),
+    );
+
+    expect(model.requests[0].toolChoice).toBe("required");
+    expect(model.requests[0].tools?.map((tool) => tool.name)).toEqual([
+      SUBMIT_PLAN_TOOL_NAME,
+    ]);
+    expect(model.requests[1].tools?.map((tool) => tool.name)).not.toContain(
+      SUBMIT_PLAN_TOOL_NAME,
+    );
+    expect(model.requests[1].messages).toContainEqual({
+      role: "system",
+      content: expect.stringContaining('"title":"检索信息"'),
+    });
+    expect(
+      events.filter((event) => event.type === "plan-update").map((event) => event.data),
+    ).toEqual([
+      expect.objectContaining({
+        revision: 1,
+        steps: [
+          expect.objectContaining({ id: "search", status: "in_progress" }),
+          expect.objectContaining({ id: "answer", status: "pending" }),
+        ],
+      }),
+      expect.objectContaining({
+        revision: 2,
+        steps: [
+          expect.objectContaining({ id: "search", status: "completed" }),
+          expect.objectContaining({ id: "answer", status: "in_progress" }),
+        ],
+      }),
+      expect.objectContaining({
+        revision: 3,
+        steps: [
+          expect.objectContaining({ id: "search", status: "completed" }),
+          expect.objectContaining({ id: "answer", status: "completed" }),
+        ],
+      }),
+    ]);
+    expect(store.log).toEqual([
+      "createRun",
+      "savePlan:plan-1:1",
+      "startStep:0",
+      "finishStep:0",
+      "savePlan:plan-1:2",
+      "startStep:1",
+      "finishStep:1",
+      "savePlan:plan-1:3",
+      "finishRun:completed",
+    ]);
+  });
+
+  it("persists each plan snapshot before emitting its plan-update event", async () => {
+    const model = createModel([
+      [
+        {
+          type: "tool-call",
+          providerCallId: "plan-call-order",
+          toolName: SUBMIT_PLAN_TOOL_NAME,
+          arguments: {
+            explanation: "完成一个步骤",
+            steps: [{ id: "one", title: "完成步骤" }],
+          },
+        },
+      ],
+      [
+        { type: "text-delta", text: "完成" },
+        { type: "finish", finishReason: "stop" },
+      ],
+    ]);
+    const store = new RecordingStore();
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry(),
+      store,
+      policies: { planningEnabled: true },
+    });
+
+    const stream = core.run({
+      sessionId: "session-plan-order",
+      runId: "run-plan-order",
+      userMessage: "完成步骤",
+    });
+    for await (const event of stream) {
+      if (event.type === "plan-update") {
+        const plan = event.data as { revision: number };
+        expect(
+          store.savedPlans.some(
+            (saved) => saved.plan.revision === plan.revision,
+          ),
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("falls back to normal ReAct when planning output is invalid", async () => {
+    const model = createModel([
+      [
+        { type: "text-delta", text: "not a tool call" },
+        { type: "finish", finishReason: "stop" },
+      ],
+      [
+        { type: "text-delta", text: "普通回复" },
+        { type: "finish", finishReason: "stop" },
+      ],
+    ]);
+    const store = new RecordingStore();
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry(),
+      store,
+      policies: { planningEnabled: true },
+    });
+
+    const events = await collect(
+      core.run({
+        sessionId: "session-plan-fallback",
+        runId: "run-plan-fallback",
+        userMessage: "直接回答",
+      }),
+    );
+
+    expect(model.requests).toHaveLength(2);
+    expect(events.some((event) => event.type === "plan-update")).toBe(false);
+    expect(store.savedPlans).toHaveLength(0);
+    expect(eventData(events, "run-finish")).toMatchObject({
+      status: "completed",
+    });
+  });
+
+  it("marks the active plan step failed and later steps skipped on budget exhaustion", async () => {
+    const model = createModel([
+      [
+        {
+          type: "tool-call",
+          providerCallId: "plan-call-budget",
+          toolName: SUBMIT_PLAN_TOOL_NAME,
+          arguments: {
+            explanation: "需要工具",
+            steps: [
+              { id: "one", title: "调用工具" },
+              { id: "two", title: "整理结果" },
+            ],
+          },
+        },
+      ],
+      [
+        {
+          type: "tool-call",
+          providerCallId: "tool-call-1",
+          toolName: "today_search",
+          arguments: {},
+        },
+      ],
+    ]);
+    const store = new RecordingStore();
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry().register(createTool()),
+      store,
+      policies: { planningEnabled: true, maxToolCalls: 0 },
+    });
+
+    const events = await collect(
+      core.run({
+        sessionId: "session-plan-budget",
+        runId: "run-plan-budget",
+        userMessage: "检索",
+      }),
+    );
+
+    const updates = events
+      .filter((event) => event.type === "plan-update")
+      .map((event) => event.data as { steps: Array<{ status: string }> });
+    expect(updates.at(-1)?.steps.map((step) => step.status)).toEqual([
+      "failed",
+      "skipped",
+    ]);
+    expect(eventData(events, "run-finish")).toMatchObject({
+      status: "failed",
+      error: { code: "RUNTIME_MAX_TOOL_CALLS" },
+    });
+  });
+
+  it("marks unfinished plan steps skipped when the run is cancelled", async () => {
+    const controller = new AbortController();
+    const cancellableTool = createTool({
+      name: "cancel_run",
+      execute() {
+        controller.abort();
+        return { cancelled: true };
+      },
+    });
+    const model = createModel([
+      [
+        {
+          type: "tool-call",
+          providerCallId: "plan-call-cancel",
+          toolName: SUBMIT_PLAN_TOOL_NAME,
+          arguments: {
+            explanation: "需要取消",
+            steps: [
+              { id: "one", title: "执行中取消" },
+              { id: "two", title: "后续跳过" },
+            ],
+          },
+        },
+      ],
+      [
+        {
+          type: "tool-call",
+          providerCallId: "cancel-call-1",
+          toolName: "cancel_run",
+          arguments: {},
+        },
+      ],
+    ]);
+    const store = new RecordingStore();
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry().register(cancellableTool),
+      store,
+      policies: { planningEnabled: true },
+    });
+
+    const events = await collect(
+      core.run(
+        {
+          sessionId: "session-plan-cancel",
+          runId: "run-plan-cancel",
+          userMessage: "取消任务",
+        },
+        { signal: controller.signal },
+      ),
+    );
+
+    const updates = events
+      .filter((event) => event.type === "plan-update")
+      .map((event) => event.data as { steps: Array<{ status: string }> });
+    expect(updates.at(-1)?.steps.map((step) => step.status)).toEqual([
+      "skipped",
+      "skipped",
+    ]);
+    expect(eventData(events, "run-finish")).toMatchObject({
+      status: "cancelled",
+    });
+  });
+
+  it("fails the run when plan persistence fails", async () => {
+    const model = createModel([
+      [
+        {
+          type: "tool-call",
+          providerCallId: "plan-call-persist",
+          toolName: SUBMIT_PLAN_TOOL_NAME,
+          arguments: {
+            explanation: "持久化失败",
+            steps: [{ id: "one", title: "保存计划" }],
+          },
+        },
+      ],
+    ]);
+    const store = new RecordingStore();
+    store.failSavePlan = true;
+    const core = createAgentCore({
+      model,
+      tools: new ToolRegistry(),
+      store,
+      policies: { planningEnabled: true },
+    });
+
+    const events = await collect(
+      core.run({
+        sessionId: "session-plan-persist",
+        runId: "run-plan-persist",
+        userMessage: "保存计划",
+      }),
+    );
+
+    expect(events.some((event) => event.type === "plan-update")).toBe(false);
+    expect(eventData(events, "run-finish")).toMatchObject({
+      status: "failed",
+      error: { code: "PERSISTENCE_SAVE_PLAN_FAILED" },
     });
   });
 });

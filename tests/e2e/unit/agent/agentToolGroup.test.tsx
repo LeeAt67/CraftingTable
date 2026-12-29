@@ -143,4 +143,23 @@ describe("AgentToolGroup", () => {
       screen.getByRole("button", { name: /knowledge_list/ }),
     ).toBeVisible();
   });
+
+  it("uses readable labels for memory tools", () => {
+    render(
+      <AgentToolGroup
+        parts={[
+          toolPart("write", "complete", "memory_write"),
+          toolPart("search", "complete", "memory_search"),
+          toolPart("delete", "complete", "memory_delete"),
+          toolPart("plan", "complete", "submit_plan"),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: /4 个工具调用/ }),
+    ).toHaveTextContent(
+      "写入记忆 · 搜索记忆 · 删除记忆 · 生成执行计划",
+    );
+  });
 });

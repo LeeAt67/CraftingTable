@@ -13,7 +13,6 @@ import {
   estimateTextTokens,
   estimateToolDefinitionsTokens,
   resolveContextBudget,
-  truncateTextToTokenBudget,
   type ContextBudgetConfig,
   type ContextSnapshot,
   type ResolvedContextBudget,
@@ -28,7 +27,7 @@ type ContextManagerInput = {
   stepIndex: number;
   instructions?: string;
   systemContext?: string;
-  activeSkills: readonly SkillDefinition[];
+  activeSkills?: readonly SkillDefinition[];
   history?: readonly ModelMessage[];
   userMessage: string;
   conversation: readonly ModelMessage[];
@@ -92,6 +91,34 @@ function clipSummaryText(value: string, limit = 120): string {
     : `${normalized.slice(0, limit)}...`;
 }
 
+function fitSummaryMessage(
+  text: string,
+  maxTokens: number,
+): string | undefined {
+  if (maxTokens < 8) {
+    return undefined;
+  }
+  const fits = (content: string) =>
+    estimateModelMessageTokens({ role: "user", content }) <= maxTokens;
+  if (fits(text)) {
+    return text;
+  }
+  let low = 0;
+  let high = text.length;
+  let best = "";
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = `${text.slice(0, middle)}...[truncated]`;
+    if (fits(candidate)) {
+      best = candidate;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return best || undefined;
+}
+
 function summarizeHistoryUnits(
   units: readonly MessageUnit[],
   maxTokens: number,
@@ -129,7 +156,7 @@ function summarizeHistoryUnits(
     ...limitedLines,
     `(${units.length} earlier conversation units omitted from full history)`,
   ].join("\n");
-  return truncateTextToTokenBudget(summary, maxTokens);
+  return fitSummaryMessage(summary, maxTokens);
 }
 
 function systemMessages(input: ContextManagerInput): ModelMessage[] {
@@ -137,7 +164,7 @@ function systemMessages(input: ContextManagerInput): ModelMessage[] {
     ...(input.instructions
       ? [{ role: "system" as const, content: input.instructions }]
       : []),
-    ...input.activeSkills.map((skill) => ({
+    ...(input.activeSkills ?? []).map((skill) => ({
       role: "system" as const,
       content: [
         `Activated Skill: ${skill.name}@${skill.version}`,

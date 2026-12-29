@@ -65,6 +65,10 @@ func (s *SQLiteStore) CompleteAgentModelStep(
 	if status == "" {
 		status = "completed"
 	}
+	contextSnapshot, err := nullableJSONObject(input.ContextSnapshot)
+	if err != nil {
+		return err
+	}
 	return s.withTx(ctx, func(tx *sql.Tx) error {
 		var (
 			assistantMessageID string
@@ -86,10 +90,12 @@ func (s *SQLiteStore) CompleteAgentModelStep(
 		result, err := tx.ExecContext(
 			ctx,
 			`UPDATE agent_steps
-			 SET status = ?, error_code = ?, finished_at = ?
+			 SET status = ?, error_code = ?, context_snapshot_json = ?,
+			     finished_at = ?
 			 WHERE id = ? AND run_id = ? AND kind = 'model'`,
 			status,
 			nullableString(input.ErrorCode),
+			contextSnapshot,
 			timestamp(),
 			input.StepID,
 			input.RunID,
@@ -105,7 +111,17 @@ func (s *SQLiteStore) CompleteAgentModelStep(
 			return core.ErrRunNotFound
 		}
 		if input.Text != "" {
-			partIndex := stepIndex + 1
+			var planPartCount int
+			if err := tx.QueryRowContext(
+				ctx,
+				`SELECT COUNT(*) FROM agent_message_parts
+				 WHERE message_id = ? AND run_id = ? AND type = 'plan'`,
+				assistantMessageID,
+				input.RunID,
+			).Scan(&planPartCount); err != nil {
+				return fmt.Errorf("count model step plan parts: %w", err)
+			}
+			partIndex := stepIndex + planPartCount + 1
 			var existingPartID string
 			err := tx.QueryRowContext(
 				ctx,
@@ -488,4 +504,16 @@ func stringPointerFromValue(value string) *string {
 	}
 	result := value
 	return &result
+}
+
+func nullableJSONObject(value json.RawMessage) (any, error) {
+	trimmed := strings.TrimSpace(string(value))
+	if trimmed == "" {
+		return nil, nil
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &object); err != nil || object == nil {
+		return nil, fmt.Errorf("context snapshot must be a JSON object")
+	}
+	return trimmed, nil
 }

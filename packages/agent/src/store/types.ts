@@ -53,6 +53,7 @@ export type CompleteModelStepInput = {
   reasoningText?: string;
   finishReason?: unknown;
   errorCode?: string;
+  contextSnapshot?: unknown;
 };
 
 export type StartToolInvocationInput = {

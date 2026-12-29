@@ -28,6 +28,10 @@ type GatewayServerOptions = {
   core?: AgentCore;
   createCore?: BuiltinCoreFactory;
   instructions?: string;
+  systemContextProvider?: (input: {
+    sessionId: string;
+    runId: string;
+  }) => Promise<string | undefined>;
   logger?: Pick<Console, "error" | "warn">;
 };
 
@@ -297,6 +301,20 @@ export function createGatewayServer(options: GatewayServerOptions) {
           store: options.store,
           run,
         });
+        let systemContext: string | undefined;
+        if (options.systemContextProvider) {
+          try {
+            systemContext = await options.systemContextProvider({
+              sessionId: body.sessionId,
+              runId: run.runId,
+            });
+          } catch (error) {
+            logger.warn("Agent Gateway failed to recall session memory", {
+              runId: run.runId,
+              error,
+            });
+          }
+        }
         let core: AgentCore;
         try {
           core =
@@ -344,6 +362,7 @@ export function createGatewayServer(options: GatewayServerOptions) {
             body.messages,
             userMessage.id,
           ),
+          ...(systemContext === undefined ? {} : { systemContext }),
           ...(options.instructions === undefined
             ? {}
             : { instructions: options.instructions }),

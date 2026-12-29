@@ -671,6 +671,17 @@ func (s *SQLiteStore) FinalizeAgentRun(
 		); err != nil {
 			return fmt.Errorf("finalize assistant parts: %w", err)
 		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE agent_message_parts
+			 SET status = ?, updated_at = ?
+			 WHERE run_id = ? AND type = 'plan'`,
+			input.PartStatus,
+			now,
+			input.RunID,
+		); err != nil {
+			return fmt.Errorf("finalize plan part: %w", err)
+		}
 		if input.ReasoningPartID != "" {
 			var reasoningMessageID string
 			err = tx.QueryRowContext(
@@ -854,6 +865,16 @@ func (s *SQLiteStore) InterruptAgentRun(
 			input.RunID,
 		); err != nil {
 			return fmt.Errorf("interrupt assistant part: %w", err)
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE agent_message_parts
+			 SET status = 'interrupted', updated_at = ?
+			 WHERE run_id = ? AND type = 'plan'`,
+			now,
+			input.RunID,
+		); err != nil {
+			return fmt.Errorf("interrupt plan part: %w", err)
 		}
 		if strings.TrimSpace(input.ReasoningText) == "" {
 			if _, err := tx.ExecContext(
@@ -1431,7 +1452,7 @@ func listVisibleParts(
 	rows, err := queryer.QueryContext(
 		ctx,
 		`SELECT p.id, p.message_id, p.run_id, p.part_index, p.type,
-		        p.status, p.text_content, p.error_json, p.created_at,
+		        p.status, p.text_content, p.error_json, p.plan_json, p.created_at,
 		        p.updated_at
 		 FROM agent_message_parts p
 		 JOIN agent_messages m ON m.id = p.message_id
@@ -1469,6 +1490,7 @@ func scanMessagePart(scanner rowScanner) (domain.MessagePart, error) {
 		partType  string
 		status    string
 		errorJSON sql.NullString
+		planJSON  sql.NullString
 	)
 	err := scanner.Scan(
 		&part.ID,
@@ -1479,6 +1501,7 @@ func scanMessagePart(scanner rowScanner) (domain.MessagePart, error) {
 		&status,
 		&part.Text,
 		&errorJSON,
+		&planJSON,
 		&part.CreatedAt,
 		&part.UpdatedAt,
 	)
@@ -1494,6 +1517,16 @@ func scanMessagePart(scanner rowScanner) (domain.MessagePart, error) {
 			return domain.MessagePart{}, fmt.Errorf("decode agent part error: %w", err)
 		}
 		part.Error = &agentError
+	}
+	if planJSON.Valid {
+		var plan domain.AgentPlanSnapshot
+		if err := json.Unmarshal([]byte(planJSON.String), &plan); err != nil {
+			return domain.MessagePart{}, fmt.Errorf("decode agent part plan: %w", err)
+		}
+		if err := plan.Validate(); err != nil {
+			return domain.MessagePart{}, fmt.Errorf("validate agent part plan: %w", err)
+		}
+		part.Plan = &plan
 	}
 	return part, nil
 }

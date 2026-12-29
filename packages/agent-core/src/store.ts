@@ -1,9 +1,11 @@
 import type {
   AgentError,
+  AgentPlanSnapshot,
   AgentRun,
   AgentStep,
   ToolInvocationRecord,
 } from "@craftingtable/agent-protocol";
+import type { ContextSnapshot } from "./context-budget";
 
 export type AgentRunStatus = AgentRun["status"];
 export type AgentTerminalRunStatus = Exclude<AgentRunStatus, "running">;
@@ -34,6 +36,7 @@ export type FinishAgentStepRecord = {
   reasoningText?: string;
   finishReason?: string;
   error?: AgentError;
+  contextSnapshot?: ContextSnapshot;
   finishedAt: string;
 };
 
@@ -78,6 +81,11 @@ export type FinishAgentRunRecord = {
   finishedAt: string;
 };
 
+export type SaveAgentPlanRecord = {
+  runId: string;
+  plan: AgentPlanSnapshot;
+};
+
 export interface AgentRunStore {
   createRun(input: CreateAgentRunRecord): Promise<void>;
   startStep(input: StartAgentStepRecord): Promise<void>;
@@ -88,6 +96,7 @@ export interface AgentRunStore {
   finishToolInvocation(
     input: FinishAgentToolInvocationRecord,
   ): Promise<void>;
+  savePlan?(input: SaveAgentPlanRecord): Promise<void>;
   finishRun(input: FinishAgentRunRecord): Promise<void>;
 }
 
@@ -97,6 +106,7 @@ export type AgentRunStoreCall =
   | `finishStep:${number}`
   | `startToolInvocation:${string}`
   | `finishToolInvocation:${string}`
+  | `savePlan:${string}:${number}`
   | `finishRun:${AgentRunStatus}`;
 
 export class NoopAgentRunStore implements AgentRunStore {
@@ -105,6 +115,7 @@ export class NoopAgentRunStore implements AgentRunStore {
   async finishStep(): Promise<void> {}
   async startToolInvocation(): Promise<void> {}
   async finishToolInvocation(): Promise<void> {}
+  async savePlan(): Promise<void> {}
   async finishRun(): Promise<void> {}
 }
 
