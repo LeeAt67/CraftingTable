@@ -181,6 +181,13 @@ Q-09 是对单元测试、Gateway 测试与 E2E 测试的跨层用例完整性�
 | AG-23 | 将 Agent Harness 真实模型评测 SOP 封装为可复用 skill，统一 baseline/candidate 比较、产物读取、失败归因与合入判断 | P2 | 已实现 | [运营 Skill 设计](./superpowers/specs/2026-12-24-agent-harness-eval-operations-skill-design.md)；唯一事实源为 `skills/agent-harness-eval/SKILL.md` |
 | AG-24 | 接入 Bot 集群任务工作流：统一接入 Meegle 缺陷、MR AICR 与 E2E 失败，支持协调员、修复 Worker、质量审查、提交风控、交付员与独立确认台的三阶段协同及审批/风控双令牌、幂等交付 | P1 | 提案 | 待补；现状为独立 Bot 集群确认台（8776）与协调器已运行，尚未接入 CraftingTable |
 | AG-28 | 为 Agent 增加显式规划阶段：执行前生成可追踪计划，按步骤调度工具调用，并在 UI 中展示每一步的待执行、进行中、完成、失败或跳过状态 | P1 | 已实现 | [规划、记忆与上下文设计 §2](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md)、[实施计划 Task 5-7](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md)；长期记忆见 AG-19，token 预算见 AG-09 |
+| AG-29 | 统一 Agent 身份与持续任务账本：在 Session / Run 之上提供用户可见的 Task，承载目标、来源、当前计划、关联对象、产物、状态与跨 Run 进度 | P0 | 待实现 | [Personal Agent 市场对齐调研 §7](./research/2026-12-29-personal-agent-market-alignment.md#7-路线与需求映射)、[P0 设计 §2](./superpowers/specs/2026-12-29-craftingtable-personal-agent-p0-design.md#2-产品模型)、[§3](./superpowers/specs/2026-12-29-craftingtable-personal-agent-p0-design.md#3-持久化与迁移)、[实施计划 Task 2-4](./superpowers/plans/2026-12-29-craftingtable-personal-agent-p0.md)；设计已确认；跨 Run 任务对象增量，Run 内计划见 AG-28 |
+| AG-30 | Today / Docs 对象级 Agent 上下文入口：从事项或文档发起任务，自动携带选中对象、文本、日期和来源版本 | P0 | 待实现 | [Personal Agent 市场对齐调研 §7](./research/2026-12-29-personal-agent-market-alignment.md#7-路线与需求映射)、[P0 设计 §5](./superpowers/specs/2026-12-29-craftingtable-personal-agent-p0-design.md#5-上下文入口与对象绑定)、[实施计划 Task 5-6](./superpowers/plans/2026-12-29-craftingtable-personal-agent-p0.md)；设计已确认 |
+| AG-31 | P0 受控本地写操作与审批闭环：Today / Docs 变更预览、批准 / 拒绝、幂等执行、版本冲突保护和撤销 | P0 | 待实现 | [Personal Agent 市场对齐调研 §7](./research/2026-12-29-personal-agent-market-alignment.md#7-路线与需求映射)、[P0 设计 §6](./superpowers/specs/2026-12-29-craftingtable-personal-agent-p0-design.md#6-p0-动作范围与审批闭环)、[§7](./superpowers/specs/2026-12-29-craftingtable-personal-agent-p0-design.md#7-ui-信息架构与交互)、[实施计划 Task 7-9](./superpowers/plans/2026-12-29-craftingtable-personal-agent-p0.md)；设计已确认；P0 本地写动作子集，通用审批与沙箱见 AG-03、AG-04 |
+| AG-32 | 跨会话个人记忆：在现有会话记忆上增加全局、任务、会话作用域，以及用户可管理的纠正、删除和失效 | P0 | 待实现 | [Personal Agent 市场对齐调研 §7](./research/2026-12-29-personal-agent-market-alignment.md#7-路线与需求映射)、[P0 设计 §8](./superpowers/specs/2026-12-29-craftingtable-personal-agent-p0-design.md#8-跨会话个人记忆)、[实施计划 Task 10-12](./superpowers/plans/2026-12-29-craftingtable-personal-agent-p0.md)；设计已确认；会话级基线见 AG-19 |
+| AG-33 | 本地主动运行与站内提醒：应用启动补跑、显式定时规则、逾期 / 变更触发和待处理收件箱；关闭应用不承诺后台运行 | P1 | 提案 | [Personal Agent 市场对齐调研 §7、§8](./research/2026-12-29-personal-agent-market-alignment.md#7-路线与需求映射)；P0 不做主动推送，复用 AG-05、AG-29 |
+| AG-34 | 外部只读连接器：以最小权限接入外部日历、邮件或本地目录作为任务上下文，不开放外部写操作 | P1 | 提案 | [Personal Agent 市场对齐调研 §7](./research/2026-12-29-personal-agent-market-alignment.md#7-路线与需求映射)；复用 AG-32、AG-33；Web 搜索仍归 AG-21 |
+| AG-35 | 跨设备连续性与可选加密同步：本地仍为权威，其他设备可查看和接管任务 | P2 | 提案 | [Personal Agent 市场对齐调研 §7](./research/2026-12-29-personal-agent-market-alignment.md#7-路线与需求映射)；复用 AG-05、AG-29 |
 
 **编号冲突调整（2026-12-04）**：Coordinator 调研最初引用 `AG-10`，该编号已由已交付的 Agent SDK 使用，因此顺延为 `AG-13`。
 
@@ -298,6 +305,9 @@ Q-09 是对单元测试、Gateway 测试与 E2E 测试的跨层用例完整性�
 | [Generative UI 本地视图切换计划](./superpowers/plans/2026-12-17-craftingtable-agent-generative-ui-local-state.md) | 计划 | AG-18 | 已交付 |
 | [Agent 规划、会话记忆与上下文工程设计](./superpowers/specs/2026-12-29-craftingtable-agent-planning-memory-context-design.md) | 设计 | AG-09、AG-19、AG-28 | 已实现 |
 | [Agent 规划、会话记忆与上下文工程计划](./superpowers/plans/2026-12-29-craftingtable-agent-planning-memory-context.md) | 计划 | AG-09、AG-19、AG-28 | 已交付 |
+| [CraftingTable Personal Agent 市场对齐调研](./research/2026-12-29-personal-agent-market-alignment.md) | 调研 | AG-29 至 AG-35；相关 AG-03、AG-04、AG-05、AG-06、AG-19、AG-21、AG-28 | 调研完成，P0 设计已确认并出计划待实施；P1/P2 后续再设计 |
+| [CraftingTable Personal Agent P0 设计](./superpowers/specs/2026-12-29-craftingtable-personal-agent-p0-design.md) | 设计 | AG-29、AG-30、AG-31、AG-32 | 已确认（2026-12-29）；待按 worktree 实施 |
+| [CraftingTable Personal Agent P0 实施计划](./superpowers/plans/2026-12-29-craftingtable-personal-agent-p0.md) | 计划 | AG-29、AG-30、AG-31、AG-32 | 已产出；按需求分 worktree 执行，待实施 |
 | [工具调用收束设计](./superpowers/specs/2026-12-21-craftingtable-agent-tool-call-grouping-design.md) | 设计 | AG-20 | 已实现 |
 | [工具调用收束计划](./superpowers/plans/2026-12-21-craftingtable-agent-tool-call-grouping.md) | 计划 | AG-20 | 已交付 |
 | [Agent Harness 评测调研](./research/2026-12-23-craftingtable-agent-harness-evaluation-research.md) | 调研 | AG-22 | 调研完成，已形成设计与实现 |
@@ -336,6 +346,9 @@ Q-09 是对单元测试、Gateway 测试与 E2E 测试的跨层用例完整性�
 - [应用内知识库调研](./research/2026-11-06-knowledge-base-research.md)：K-01 至 K-03 的触发条件，以及参考项目 wiki 的可借鉴与不借鉴项；"当前不做知识库"属于历史结论，K-04 已作为新提案登记
 - [独立知识库服务设计](./superpowers/specs/2026-12-18-craftingtable-knowledge-base-service-design.md)：K-04；定义来源权威边界、可扩展 SourceConnector、PostgreSQL tsvector + pgvector + RRF 混合 RAG、异步索引与降级、Agent 只读工具和云文件系统接入边界
 - [Agent 设计](./superpowers/specs/2026-11-05-craftingtable-agent-design.md)：Agent 现有契约
+- [Personal Agent 市场对齐调研](./research/2026-12-29-personal-agent-market-alignment.md)：六条市场路线、当前缺口、P0/P1/P2 路线与需求映射
+- [Personal Agent P0 设计](./superpowers/specs/2026-12-29-craftingtable-personal-agent-p0-design.md)：AG-29 至 AG-32 的任务账本、对象入口、受控写操作与跨会话记忆设计
+- [Personal Agent P0 实施计划](./superpowers/plans/2026-12-29-craftingtable-personal-agent-p0.md)：按 worktree 分需求实施的任务拆解、测试与合并门禁
 - [工程化设计规范](./superpowers/specs/2026-11-05-craftingtable-engineering-design.md)：SDD 流程与边界规则
 - [Agent 架构图](./architecture/README.md)
 - [术语表](./glossary.md)
