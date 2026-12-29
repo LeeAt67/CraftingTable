@@ -1,8 +1,8 @@
-# CraftingTable Agent Harness 评测设计（AG-20 v1）
+# CraftingTable Agent Harness 评测设计（AG-22 v1）
 
 日期：2026-12-23
 状态：已实现
-关联需求：AG-20
+关联需求：AG-22
 调研依据：[Agent Harness 评测调研](../../research/2026-12-23-craftingtable-agent-harness-evaluation-research.md)
 
 ## 1. 目标与边界

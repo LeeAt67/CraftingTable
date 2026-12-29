@@ -43,7 +43,7 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "jsdom",
+    environment: "./tests/support/jsdomEnvironment.ts",
     testTimeout: 15_000,
     setupFiles: ["./src/testSetup.ts"],
     css: true,

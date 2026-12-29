@@ -7,7 +7,7 @@
 ## 1. 文档与边界
 
 - [x] 登记 AG-10，并把 AG-02 更新为已实现。
-- [x] 明确只借鉴 Mico 的 Skill 快照、版本和审计语义。
+- [x] 明确只借鉴外部参考实现的 Skill 快照、版本和审计语义。
 - [x] 明确首版不接 Market、MCP、Subagent 和远程 Skill。
 
 ## 2. 后端 Skill Runtime

@@ -90,10 +90,10 @@ export function AgentSidebar({ embedded = false }: { embedded?: boolean }) {
               to={`/agent/${session.id}`}
               aria-label={session.title}
               className={cn(
-                "group flex min-w-0 items-center gap-2 rounded-lg border border-transparent text-textSecondary transition-colors hover:bg-surfaceSubtle hover:text-textPrimary",
+                "group flex min-w-0 items-center gap-2 rounded-lg border border-transparent px-1.5 text-textSecondary transition-colors hover:bg-surfaceSubtle hover:text-textPrimary",
                 embedded
-                  ? "h-8 justify-start px-2.5"
-                  : "h-10 justify-center px-1.5 min-[768px]:h-8 min-[768px]:justify-start min-[768px]:px-2.5",
+                  ? "h-8 justify-start"
+                  : "h-10 justify-center min-[768px]:h-8 min-[768px]:justify-start",
                 session.id === activeSessionId &&
                   "border-border bg-surface text-textPrimary shadow-sm hover:bg-surface",
               )}

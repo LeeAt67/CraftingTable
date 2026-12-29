@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { AgentCatStatusMark } from "@/components/icons";
+import { AgentActivityPanel } from "@/components/agent/agentActivityPanel";
 import { AgentMarkdown } from "@/components/agent/agentMarkdown";
-import { AgentReasoningPanel } from "@/components/agent/agentReasoningPanel";
 import { AgentQuestionCard } from "@/components/agent/agentQuestionCard";
 import { AgentToolPart } from "@/components/agent/agentToolPart";
 import { AgentUserMessage } from "@/components/agent/agentUserMessage";
@@ -182,6 +182,16 @@ function messageRenderItems(
   return items;
 }
 
+function isOrdinaryToolPart(
+  part: AgentMessagePart,
+): part is AgentToolPartModel {
+  return (
+    part.type === "tool" &&
+    part.content.toolName !== "ask_question" &&
+    part.content.toolName !== "render_ui"
+  );
+}
+
 function MessageBody({
   message,
   parts,
@@ -202,15 +212,22 @@ function MessageBody({
   canSubmitGenerativeUi: boolean;
 }) {
   const reasoningParts = parts.filter(
-    (part): part is AgentReasoningPart => part.type === "reasoning",
+    (part): part is AgentReasoningPart =>
+      part.type === "reasoning" && part.content.text.length > 0,
   );
-  const textStarted = parts.some(
-    (part) =>
-      part.type === "tool" ||
-      (part.type === "text" && part.content.text.length > 0),
+  const toolParts = parts.filter(isOrdinaryToolPart);
+  const remainingParts: AgentMessagePart[] = parts.filter(
+    (part) => part.type !== "reasoning" && !isOrdinaryToolPart(part),
+  );
+  const answerStarted = parts.some(
+    (part) => part.type === "text" && part.content.text.length > 0,
   );
 
-  if (parts.length === 0) {
+  if (
+    reasoningParts.length === 0 &&
+    toolParts.length === 0 &&
+    remainingParts.length === 0
+  ) {
     return (
       <p className="animate-pulse text-sm leading-6 text-textSecondary motion-reduce:animate-none">
         正在思考…
@@ -220,14 +237,15 @@ function MessageBody({
 
   return (
     <div className="space-y-2">
-      {reasoningParts.map((part) => (
-        <AgentReasoningPanel
-          key={part.id}
-          part={part}
-          textStarted={textStarted}
+      {(reasoningParts.length > 0 || toolParts.length > 0) && (
+        <AgentActivityPanel
+          reasoningParts={reasoningParts}
+          toolParts={toolParts}
+          streaming={message.status === "streaming"}
+          answerStarted={answerStarted}
         />
-      ))}
-      {parts.map((part) => (
+      )}
+      {remainingParts.map((part) => (
         part.type === "tool" ? (
           part.content.toolName === "ask_question" ? (
             <AgentQuestionCard

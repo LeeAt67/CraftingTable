@@ -12,10 +12,10 @@ test("keeps reasoning above the answer across reloads", async ({ page }) => {
   await composer.fill(prompt);
   await page.getByRole("button", { name: "发送" }).click();
 
-  const toggle = page.getByRole("button", { name: "Reasoning" });
+  const toggle = page.getByRole("button", { name: /正在思考|思考了/ });
   await expect(toggle).toBeVisible({ timeout: 30_000 });
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const reasoning = page.getByLabel("Reasoning 内容");
+  const reasoning = page.getByLabel("思考内容");
   await expect(reasoning).toHaveText(/\S/, { timeout: 30_000 });
 
   const messages = page.getByRole("log", { name: "会话消息" });
@@ -32,13 +32,13 @@ test("keeps reasoning above the answer across reloads", async ({ page }) => {
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByLabel("Reasoning 内容")).toHaveText(/\S/);
+  await expect(page.getByLabel("思考内容")).toHaveText(/\S/);
 
   await page.reload();
-  const restored = page.getByRole("button", { name: "Reasoning" });
+  const restored = page.getByRole("button", { name: /思考了/ });
   await expect(restored).toBeVisible({ timeout: 30_000 });
   await expect(restored).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByLabel("Reasoning 内容")).toHaveCount(0);
+  await expect(page.getByLabel("思考内容")).toHaveCount(0);
   await restored.click();
-  await expect(page.getByLabel("Reasoning 内容")).toHaveText(/\S/);
+  await expect(page.getByLabel("思考内容")).toHaveText(/\S/);
 });

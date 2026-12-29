@@ -26,6 +26,10 @@ export type DocSearchHit = {
   parentId: string | null;
   path: string[];
   updatedAt: string;
+  snippet?: string;
+  stale?: boolean;
+  retrievalMode?: "text" | "hybrid";
+  semanticState?: string;
 };
 
 export type DocSearchPage = {

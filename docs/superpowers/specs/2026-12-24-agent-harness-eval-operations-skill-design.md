@@ -1,13 +1,13 @@
-# Agent Harness 评测运营 Skill 设计（AG-21）
+# Agent Harness 评测运营 Skill 设计（AG-23）
 
 日期：2026-12-24
 状态：已实现
-关联需求：AG-21
+关联需求：AG-23
 关联设计：[Agent Harness 评测设计](./2026-12-23-craftingtable-agent-harness-eval-design.md)
 
 ## 1. 目标
 
-把 AG-20 已落地的真实模型评测操作流程封装为仓库 skill，统一处理：
+把 AG-22 已落地的真实模型评测操作流程封装为仓库 skill，统一处理：
 
 - 运行全量 35 条 Harness 回归和局部 smoke；
 - baseline / candidate 同条件配对比较；

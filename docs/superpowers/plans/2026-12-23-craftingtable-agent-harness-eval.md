@@ -1,4 +1,4 @@
-# CraftingTable Agent Harness 评测实施计划（AG-20 v1）
+# CraftingTable Agent Harness 评测实施计划（AG-22 v1）
 
 日期：2026-12-23
 状态：已交付

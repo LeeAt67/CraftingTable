@@ -16,6 +16,7 @@ import { cn } from "@/components/utils";
 import { useDocsEffect } from "@/controllers/effects/useDocsEffect";
 import { useDocsStore } from "@/controllers/stores/docsStore";
 import type { DocNodeSummary } from "@/models/docContracts";
+import { SEARCH_NOTICE_TEXT } from "@/models/knowledgeContracts";
 
 export { buildTree };
 
@@ -29,6 +30,11 @@ export function DocSidebar({ embedded = false }: { embedded?: boolean }) {
   const searchQuery = useDocsStore((state) => state.searchQuery);
   const searchResults = useDocsStore((state) => state.searchResults);
   const searchPhase = useDocsStore((state) => state.searchPhase);
+  const searchNotices = useDocsStore((state) => state.searchNotices);
+  const knowledgeStatus = useDocsStore((state) => state.knowledgeStatus);
+  const knowledgeRetryPhase = useDocsStore(
+    (state) => state.knowledgeRetryPhase,
+  );
   const [dialog, setDialog] = useState<DocDialogState>({ type: "none" });
 
   useEffect(() => {
@@ -36,6 +42,9 @@ export function DocSidebar({ embedded = false }: { embedded?: boolean }) {
     const { phase } = useDocsStore.getState();
     if (phase === "idle" || phase === "error") {
       void effect.loadTree();
+    }
+    if (useDocsStore.getState().knowledgeStatusPhase === "idle") {
+      void effect.loadKnowledgeStatus();
     }
   }, [effect]);
 
@@ -122,13 +131,62 @@ export function DocSidebar({ embedded = false }: { embedded?: boolean }) {
           aria-label="搜索文档"
           value={searchQuery}
           onChange={(event) => effect.search(event.target.value)}
-          placeholder={embedded ? "搜索文档标题" : "搜索文档"}
+          placeholder={embedded ? "搜索标题或内容" : "搜索文档"}
           className={cn(
             "rounded-lg bg-surfaceSubtle pl-8 shadow-none focus-visible:bg-surface",
             embedded ? "h-10 text-sm" : "h-8",
           )}
         />
       </div>
+
+      {knowledgeStatus && (
+        <div
+          className={cn(
+            "mt-2 space-y-1 rounded-md px-2 py-1.5 text-[11px] text-textSecondary",
+            !embedded && "hidden min-[768px]:block",
+          )}
+          aria-live="polite"
+        >
+          {knowledgeStatus.sources.pending +
+            knowledgeStatus.sources.processing >
+            0 && <p role="status">索引更新中</p>}
+          {knowledgeStatus.sources.failed > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-destructive">
+                {knowledgeStatus.sources.failed} 篇文档索引失败
+              </span>
+              <button
+                type="button"
+                aria-label="重试文档索引"
+                disabled={knowledgeRetryPhase === "loading"}
+                onClick={() => void effect.retryKnowledge("index")}
+                className="shrink-0 rounded px-1 text-brand underline-offset-2 hover:underline disabled:opacity-50"
+              >
+                重试
+              </button>
+            </div>
+          )}
+          {knowledgeStatus.embedding.failedChunkCount > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-destructive">
+                {knowledgeStatus.embedding.failedChunkCount} 个片段向量化失败
+              </span>
+              <button
+                type="button"
+                aria-label="重试向量化"
+                disabled={knowledgeRetryPhase === "loading"}
+                onClick={() => void effect.retryKnowledge("embed")}
+                className="shrink-0 rounded px-1 text-brand underline-offset-2 hover:underline disabled:opacity-50"
+              >
+                重试
+              </button>
+            </div>
+          )}
+          {!knowledgeStatus.embedding.configured && (
+            <p>关键词检索</p>
+          )}
+        </div>
+      )}
 
       {embedded ? (
         <div className="mt-3 flex items-center justify-between border-b border-border pb-2">
@@ -172,7 +230,19 @@ export function DocSidebar({ embedded = false }: { embedded?: boolean }) {
         )}
       >
         {filtering ? (
-          <ul className="space-y-0.5" aria-label="搜索结果">
+          <>
+            {searchNotices.length > 0 && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-1 space-y-0.5 rounded-md px-2 py-1.5 text-[11px] text-textSecondary"
+              >
+                {searchNotices.map((notice) => (
+                  <p key={notice}>{SEARCH_NOTICE_TEXT[notice]}</p>
+                ))}
+              </div>
+            )}
+            <ul className="space-y-0.5" aria-label="搜索结果">
             {searchPhase === "error" && (
               <li
                 role="alert"
@@ -203,6 +273,11 @@ export function DocSidebar({ embedded = false }: { embedded?: boolean }) {
                       {hit.path.join(" / ")}
                     </span>
                   )}
+                  {hit.snippet && (
+                    <span className="line-clamp-2 text-[11px] leading-4 text-textSecondary">
+                      {hit.snippet}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}
@@ -216,7 +291,8 @@ export function DocSidebar({ embedded = false }: { embedded?: boolean }) {
             {searchResults.length === 0 && searchPhase === "loading" && (
               <li className="px-2 py-2 text-xs text-textSecondary">搜索中…</li>
             )}
-          </ul>
+            </ul>
+          </>
         ) : treePhase === "error" ? (
           <div
             role="alert"

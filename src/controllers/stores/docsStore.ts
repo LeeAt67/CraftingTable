@@ -4,11 +4,17 @@ import type {
   DocNodeSummary,
   DocSearchHit,
 } from "@/models/docContracts";
+import type {
+  KnowledgeStatus,
+  SearchNoticeCode,
+} from "@/models/knowledgeContracts";
 
 export type DocsPhase = "idle" | "loading" | "ready" | "error";
 export type SaveStatus = "idle" | "saving" | "saved" | "error" | "too-long";
 export type SearchPhase = "idle" | "loading" | "ready" | "error";
 export type NodePhase = "idle" | "loading" | "ready" | "error";
+export type KnowledgeStatusPhase = "idle" | "loading" | "ready" | "error";
+export type KnowledgeRetryPhase = "idle" | "loading" | "ready" | "error";
 
 type DocsState = {
   nodes: DocNodeSummary[];
@@ -25,6 +31,10 @@ type DocsState = {
   searchResults: DocSearchHit[];
   searchPhase: SearchPhase;
   searchCursor: string | null;
+  searchNotices: SearchNoticeCode[];
+  knowledgeStatus: KnowledgeStatus | null;
+  knowledgeStatusPhase: KnowledgeStatusPhase;
+  knowledgeRetryPhase: KnowledgeRetryPhase;
 };
 
 type DocsActions = {
@@ -44,8 +54,13 @@ type DocsActions = {
   setSearchQuery: (query: string) => void;
   setSearchPhase: (phase: SearchPhase) => void;
   setSearchResults: (items: DocSearchHit[], cursor: string | null) => void;
+  setSearchNotices: (notices: SearchNoticeCode[]) => void;
   setSearchError: () => void;
   clearSearch: () => void;
+  setKnowledgeStatusPhase: (phase: KnowledgeStatusPhase) => void;
+  setKnowledgeStatus: (status: KnowledgeStatus) => void;
+  setKnowledgeStatusError: () => void;
+  setKnowledgeRetryPhase: (phase: KnowledgeRetryPhase) => void;
 };
 
 type DocsStore = DocsState & DocsActions;
@@ -65,6 +80,10 @@ const initialDocsData: DocsState = {
   searchResults: [],
   searchPhase: "idle",
   searchCursor: null,
+  searchNotices: [],
+  knowledgeStatus: null,
+  knowledgeStatusPhase: "idle",
+  knowledgeRetryPhase: "idle",
 };
 
 export const useDocsStore = create<DocsStore>()((set) => ({
@@ -150,6 +169,7 @@ export const useDocsStore = create<DocsStore>()((set) => ({
   setSearchPhase: (searchPhase) => set({ searchPhase }),
   setSearchResults: (searchResults, searchCursor) =>
     set({ searchResults, searchCursor, searchPhase: "ready" }),
+  setSearchNotices: (searchNotices) => set({ searchNotices }),
   setSearchError: () => set({ searchPhase: "error" }),
   clearSearch: () =>
     set({
@@ -157,7 +177,15 @@ export const useDocsStore = create<DocsStore>()((set) => ({
       searchResults: [],
       searchCursor: null,
       searchPhase: "idle",
+      searchNotices: [],
     }),
+  setKnowledgeStatusPhase: (knowledgeStatusPhase) =>
+    set({ knowledgeStatusPhase }),
+  setKnowledgeStatus: (knowledgeStatus) =>
+    set({ knowledgeStatus, knowledgeStatusPhase: "ready" }),
+  setKnowledgeStatusError: () => set({ knowledgeStatusPhase: "error" }),
+  setKnowledgeRetryPhase: (knowledgeRetryPhase) =>
+    set({ knowledgeRetryPhase }),
 }));
 
 export const initialDocsState: DocsStore = useDocsStore.getState();
