@@ -186,12 +186,16 @@ export function truncateTextToTokenBudget(
   if (estimateTextTokens(text) <= maxTokens) {
     return text;
   }
+  const characters = [...text];
+  const suffix = "...[truncated]";
+  const withSuffix = estimateTextTokens(suffix) <= maxTokens;
+  const marker = withSuffix ? suffix : "";
   let low = 0;
-  let high = text.length;
+  let high = characters.length;
   let best = "";
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
-    const candidate = `${text.slice(0, middle)}...[truncated]`;
+    const candidate = `${characters.slice(0, middle).join("")}${marker}`;
     if (estimateTextTokens(candidate) <= maxTokens) {
       best = candidate;
       low = middle + 1;
@@ -199,13 +203,16 @@ export function truncateTextToTokenBudget(
       high = middle - 1;
     }
   }
-  return best || text.slice(0, Math.min(1, text.length));
+  return best;
 }
 
 export function compressToolMessageContent(
   content: string,
   maxTokens: number,
 ): { content: string; compressed: boolean } {
+  if (maxTokens <= 0) {
+    return { content: "", compressed: content.length > 0 };
+  }
   if (estimateTextTokens(content) <= maxTokens) {
     return { content, compressed: false };
   }
@@ -237,10 +244,7 @@ export function compressToolMessageContent(
     }
   }
   return {
-    content: JSON.stringify({
-      truncated: true,
-      preview: truncateTextToTokenBudget(content, Math.max(1, targetTokens - 8)),
-    }),
+    content: truncateTextToTokenBudget(content, maxTokens),
     compressed: true,
   };
 }

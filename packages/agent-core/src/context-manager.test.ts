@@ -9,6 +9,7 @@ import {
   attachContextUsage,
   compressToolMessageContent,
   estimateModelMessageTokens,
+  estimateTextTokens,
 } from "./context-manager";
 
 const tools: ModelToolDefinition[] = [
@@ -237,6 +238,19 @@ describe("ContextManager", () => {
         content: compressed.content,
       }),
     ).toBeLessThanOrEqual(280);
+  });
+
+  it("never exceeds an extremely small tool-message token budget", () => {
+    const samples = [
+      "你好世界".repeat(100),
+      JSON.stringify({ preview: "你好世界".repeat(100) }),
+    ];
+
+    for (const sample of samples) {
+      const compressed = compressToolMessageContent(sample, 1);
+      expect(compressed.compressed).toBe(true);
+      expect(estimateTextTokens(compressed.content)).toBeLessThanOrEqual(1);
+    }
   });
 
   it("keeps an assistant tool-call exchange and all matching tool messages intact", () => {
