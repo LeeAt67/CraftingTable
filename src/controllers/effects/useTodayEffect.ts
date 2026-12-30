@@ -26,19 +26,28 @@ export function createTodayEffect(
   model: TodayModel,
   notify: Notifier = defaultNotifier,
 ) {
+  let latestRequestId = 0;
+
   const loadToday = async (options?: TodayLoadOptions) => {
+    const requestId = ++latestRequestId;
     useTodayStore.getState().setLoading();
     try {
       const [items, categories] = await Promise.all([
         model.listToday(options),
         model.listCategories(),
       ]);
+      if (requestId !== latestRequestId) return;
       useTodayStore.getState().setReady(items, categories);
     } catch (error) {
+      if (requestId !== latestRequestId) return;
       const message = messageOf(error);
       useTodayStore.getState().setError(message);
       notify.error(message);
     }
+  };
+
+  const invalidateToday = () => {
+    latestRequestId += 1;
   };
 
   const createItem = async (input: CreateItemInput) => {
@@ -78,6 +87,7 @@ export function createTodayEffect(
   return {
     loadToday,
     retryToday: loadToday,
+    invalidateToday,
     createItem,
     completeItem,
     uncompleteItem,
@@ -91,13 +101,24 @@ export function useTodayEffect(
   const effect = useMemo(() => createTodayEffect(model), [model]);
   const date = options.date;
   const timezone = options.timezone;
-
-  useEffect(() => {
-    void effect.loadToday({
+  const loadOptions = useMemo<TodayLoadOptions>(
+    () => ({
       ...(date ? { date } : {}),
       ...(timezone ? { timezone } : {}),
-    });
-  }, [date, effect, timezone]);
+    }),
+    [date, timezone],
+  );
 
-  return effect;
+  useEffect(() => {
+    void effect.loadToday(loadOptions);
+    return () => effect.invalidateToday();
+  }, [effect, loadOptions]);
+
+  return useMemo(
+    () => ({
+      ...effect,
+      retryToday: () => effect.loadToday(loadOptions),
+    }),
+    [effect, loadOptions],
+  );
 }

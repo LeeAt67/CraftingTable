@@ -98,7 +98,7 @@ describe("Today Agent delegation", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: "日程" }),
+      screen.getByRole("heading", { name: /1999年1月2日/ }),
     ).toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: "交给 Agent：准备评审" }),
