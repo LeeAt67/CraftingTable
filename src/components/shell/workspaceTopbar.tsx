@@ -1,5 +1,9 @@
 import { Menu, Settings } from "lucide-react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import {
+  normalizeRequestedDate,
+  todayRelativeTitle,
+} from "@/components/today/todayHeader";
 import { AppearanceMenu } from "./appearanceMenu";
 
 const pageTitles: Record<string, string> = {
@@ -15,9 +19,13 @@ export function WorkspaceTopbar({
   onOpenSidebar: () => void;
 }) {
   const { pathname } = useLocation();
+  const [searchParams] = useSearchParams();
   const section = pathname.split("/")[1];
   const isAgentWorkspace = section === "agent";
-  const title = pathname === "/" ? "今日" : pageTitles[`/${section}`] ?? "工作台";
+  const title =
+    pathname === "/"
+      ? todayRelativeTitle(normalizeRequestedDate(searchParams.get("date")))
+      : pageTitles[`/${section}`] ?? "工作台";
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 bg-background px-3 min-[768px]:px-4">
