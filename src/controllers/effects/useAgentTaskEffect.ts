@@ -4,6 +4,9 @@ import { useAgentStore } from "@/controllers/stores/agentStore";
 import { useAgentTaskStore } from "@/controllers/stores/agentTaskStore";
 import type { AgentError, Result } from "@/models/agentContracts";
 import type {
+  AgentAction,
+  AgentActionDecision,
+  AgentActionStatus,
   AgentTask,
   AgentTaskCreateFromSourceInput,
   AgentTaskDetail,
@@ -195,6 +198,101 @@ export function createAgentTaskEffect(
     }
   };
 
+  const findTaskIdForAction = (actionId: string) =>
+    Object.entries(useAgentTaskStore.getState().detailsById).find(
+      ([, detail]) =>
+        detail.actions.some((action) => action.id === actionId),
+    )?.[0];
+
+  const loadActions = async (filter: {
+    taskId?: string;
+    sessionId?: string;
+    status?: AgentActionStatus;
+    limit?: number;
+  } = {}) => {
+    try {
+      const [actions, error] = await model.listActions(filter);
+      if (error) {
+        reportFailure(error);
+        return [null, error] as const;
+      }
+      for (const action of actions) {
+        useAgentTaskStore.getState().upsertAction(action, filter.taskId);
+      }
+      useAgentTaskStore.getState().setError(null);
+      return [actions, null] as const;
+    } catch (cause) {
+      const error = internalError("加载动作列表失败", cause);
+      reportFailure(error);
+      return [null, error] as const;
+    }
+  };
+
+  const decideAction = async (
+    actionId: string,
+    decision: AgentActionDecision,
+  ): Promise<readonly [AgentAction | null, AgentError | null]> => {
+    useAgentTaskStore.getState().setActionBusy(actionId, true);
+    useAgentTaskStore.getState().setActionError(actionId, null);
+    try {
+      const [action, error] = await model.decideAction(actionId, decision);
+      if (error) {
+        reportFailure(error);
+        useAgentTaskStore.getState().setActionError(actionId, error);
+        return [null, error] as const;
+      }
+      useAgentTaskStore.getState().upsertAction(action);
+      useAgentTaskStore.getState().setActionError(actionId, null);
+      useAgentTaskStore.getState().setError(null);
+      const taskId =
+        action.taskId ??
+        findTaskIdForAction(actionId);
+      if (taskId) {
+        await loadTask(taskId, { force: true });
+      }
+      return [action, null] as const;
+    } catch (cause) {
+      const error = internalError("提交动作审批失败", cause);
+      reportFailure(error);
+      useAgentTaskStore.getState().setActionError(actionId, error);
+      return [null, error] as const;
+    } finally {
+      useAgentTaskStore.getState().setActionBusy(actionId, false);
+    }
+  };
+
+  const undoAction = async (
+    actionId: string,
+  ): Promise<readonly [AgentAction | null, AgentError | null]> => {
+    useAgentTaskStore.getState().setActionBusy(actionId, true);
+    useAgentTaskStore.getState().setActionError(actionId, null);
+    try {
+      const [action, error] = await model.undoAction(actionId);
+      if (error) {
+        reportFailure(error);
+        useAgentTaskStore.getState().setActionError(actionId, error);
+        return [null, error] as const;
+      }
+      useAgentTaskStore.getState().upsertAction(action);
+      useAgentTaskStore.getState().setActionError(actionId, null);
+      useAgentTaskStore.getState().setError(null);
+      const taskId =
+        action.taskId ??
+        findTaskIdForAction(actionId);
+      if (taskId) {
+        await loadTask(taskId, { force: true });
+      }
+      return [action, null] as const;
+    } catch (cause) {
+      const error = internalError("撤销动作失败", cause);
+      reportFailure(error);
+      useAgentTaskStore.getState().setActionError(actionId, error);
+      return [null, error] as const;
+    } finally {
+      useAgentTaskStore.getState().setActionBusy(actionId, false);
+    }
+  };
+
   return {
     loadTasks,
     loadTask,
@@ -202,6 +300,9 @@ export function createAgentTaskEffect(
     createTaskFromSource,
     updateTask,
     createTaskSession,
+    loadActions,
+    decideAction,
+    undoAction,
   };
 }
 

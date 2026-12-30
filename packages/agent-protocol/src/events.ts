@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentErrorSchema } from "./errors";
 import {
+  AgentActionSchema,
   AgentPlanSnapshotSchema,
   AgentTaskSchema,
   agentTerminalRunStatuses,
@@ -23,6 +24,7 @@ export const agentEventTypes = [
   "skill-load-error",
   "plan-update",
   "task-update",
+  "action-update",
   "tool-start",
   "tool-result",
   "tool-error",
@@ -157,6 +159,7 @@ const knownAgentEventSchemas = [
   defineAgentEventSchema("skill-load-error", skillLoadErrorDataSchema),
   defineAgentEventSchema("plan-update", AgentPlanSnapshotSchema),
   defineAgentEventSchema("task-update", AgentTaskSchema),
+  defineAgentEventSchema("action-update", AgentActionSchema),
   defineAgentEventSchema("tool-start", toolStartDataSchema),
   defineAgentEventSchema("tool-result", toolResultDataSchema),
   defineAgentEventSchema("tool-error", toolErrorDataSchema),

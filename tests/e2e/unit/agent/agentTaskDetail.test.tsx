@@ -3,7 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AgentTaskDetailView } from "@/components/agent/agentTaskDetail";
-import type { AgentTaskDetail } from "@/models/agentTaskContracts";
+import type {
+  AgentAction,
+  AgentTaskDetail,
+} from "@/models/agentTaskContracts";
 
 function detail(
   overrides: Partial<AgentTaskDetail> = {},
@@ -54,6 +57,26 @@ function detail(
       },
     ],
     actions: [],
+    ...overrides,
+  };
+}
+
+function action(
+  id: string,
+  overrides: Partial<AgentAction> = {},
+): AgentAction {
+  return {
+    id,
+    taskId: "task-1",
+    sessionId: "session-1",
+    kind: "today.complete_item",
+    input: { actionKind: "today.complete_item", reason: "完成它" },
+    preview: { title: "完成事项：准备下周项目评审" },
+    riskLevel: "medium",
+    status: "pending",
+    idempotencyKey: `run-1:${id}`,
+    createdAt: "2026-12-30T00:00:00.000Z",
+    updatedAt: "2026-12-30T00:00:01.000Z",
     ...overrides,
   };
 }
@@ -217,5 +240,57 @@ describe("AgentTaskDetailView", () => {
       screen.queryByRole("link", { name: /来源/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByText("来源已删除：接口设计快照")).toBeVisible();
+  });
+
+  it("puts pending actions on top and collapses execution history", async () => {
+    const onDecideAction = vi.fn();
+    const onUndoAction = vi.fn();
+    const user = userEvent.setup();
+    const pending = action("action-pending", {
+      kind: "today.complete_item",
+      preview: { title: "完成事项：准备下周项目评审" },
+    });
+    const executed = action("action-executed", {
+      kind: "today.update_item",
+      status: "executed",
+      preview: { title: "更新事项：旧标题" },
+      result: {
+        targetType: "today_item",
+        targetId: "item-1",
+        version: "2026-12-30T00:00:02.000Z",
+        summary: "已更新事项：旧标题",
+      },
+      undo: {
+        undoable: true,
+        targetType: "today_item",
+        targetId: "item-1",
+        version: "2026-12-30T00:00:02.000Z",
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <AgentTaskDetailView
+          detail={detail({ actions: [executed, pending] })}
+          onUpdate={() => undefined}
+          onContinue={() => undefined}
+          onDecideAction={onDecideAction}
+          onUndoAction={onUndoAction}
+        />
+      </MemoryRouter>,
+    );
+
+    const pendingRegion = screen.getByRole("region", { name: "待确认动作" });
+    expect(within(pendingRegion).getByText("完成事项：准备下周项目评审")).toBeVisible();
+    const history = screen.getByText("执行记录（1）");
+    const details = history.closest("details");
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute("open");
+    expect(within(details!).getByText("更新事项：旧标题")).toBeInTheDocument();
+
+    await user.click(
+      within(pendingRegion).getByRole("button", { name: "完成事项" }),
+    );
+    expect(onDecideAction).toHaveBeenCalledWith("action-pending", "approve");
   });
 });

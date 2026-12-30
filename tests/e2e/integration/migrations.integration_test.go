@@ -59,6 +59,7 @@ func TestSQLiteMigrationsAreRecordedAndChecksumGuarded(t *testing.T) {
 		"010_agent_context_snapshot.sql",
 		"011_agent_plan_part.sql",
 		"012_agent_tasks.sql",
+		"013_agent_actions.sql",
 	} {
 		if len(applied[name]) != 64 {
 			t.Fatalf("migration %s checksum = %q", name, applied[name])

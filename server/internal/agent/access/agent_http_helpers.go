@@ -183,6 +183,27 @@ func writeAgentServiceError(
 		status, body.Code, body.Kind, body.Message, body.Retryable =
 			http.StatusBadRequest, "AGENT_TASK_SOURCE_INVALID", "validation",
 			"来源类型或内容无效", false
+	case errors.Is(err, core.ErrActionNotFound):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusNotFound, "AGENT_ACTION_NOT_FOUND", "not_found",
+			"动作不存在或已被删除", false
+	case errors.Is(err, core.ErrActionInvalid):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusBadRequest, "AGENT_ACTION_INVALID", "validation",
+			actionErrorMessage(err, "动作参数无效"), false
+	case errors.Is(err, core.ErrActionOwnershipInvalid):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusForbidden, "AGENT_ACTION_OWNERSHIP_INVALID",
+			"authorization",
+			"动作不属于当前会话、运行或任务", false
+	case errors.Is(err, core.ErrActionVersionConflict):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusConflict, "AGENT_ACTION_VERSION_CONFLICT", "conflict",
+			"目标已发生变化，请重新检查后再提出动作", false
+	case errors.Is(err, core.ErrActionNotUndoable):
+		status, body.Code, body.Kind, body.Message, body.Retryable =
+			http.StatusConflict, "AGENT_ACTION_NOT_UNDOABLE", "conflict",
+			"当前动作不可撤销", false
 	}
 	if logger != nil && status >= http.StatusInternalServerError {
 		logger.Error(
@@ -192,4 +213,15 @@ func writeAgentServiceError(
 		)
 	}
 	httpapi.Fail(w, r, status, body)
+}
+
+func actionErrorMessage(err error, fallback string) string {
+	message := strings.TrimSpace(err.Error())
+	prefix := core.ErrActionInvalid.Error()
+	if strings.HasPrefix(message, prefix+": ") {
+		if detail := strings.TrimSpace(strings.TrimPrefix(message, prefix+": ")); detail != "" {
+			return detail
+		}
+	}
+	return fallback
 }

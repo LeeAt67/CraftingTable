@@ -9,14 +9,20 @@ import {
   XCircle,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { AgentActionCard } from "@/components/agent/agentActionCard";
 import { AgentPlanCard } from "@/components/agent/agentPlanCard";
 import { AgentTaskTimeline } from "@/components/agent/agentTaskTimeline";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/utils";
-import type { AgentPlanPart } from "@/models/agentContracts";
+import type {
+  AgentError,
+  AgentPlanPart,
+} from "@/models/agentContracts";
 import {
   agentTaskStatusLabels,
   taskSourceSnapshot,
+  type AgentAction,
+  type AgentActionDecision,
   type AgentTaskDetail,
   type AgentTaskStatus,
   type AgentTaskUpdateInput,
@@ -101,13 +107,24 @@ export function AgentTaskDetailView({
   busy = false,
   onUpdate,
   onContinue,
+  onDecideAction,
+  onUndoAction,
+  actionBusyById = {},
+  actionErrorsById = {},
 }: {
   detail: AgentTaskDetail;
   busy?: boolean;
   onUpdate: (input: AgentTaskUpdateInput) => void | Promise<void>;
   onContinue: () => void | Promise<void>;
+  onDecideAction?: (
+    actionId: string,
+    decision: AgentActionDecision,
+  ) => void | Promise<void>;
+  onUndoAction?: (actionId: string) => void | Promise<void>;
+  actionBusyById?: Record<string, boolean>;
+  actionErrorsById?: Record<string, AgentError | null>;
 }) {
-  const { task, sessions, events } = detail;
+  const { task, sessions, events, actions } = detail;
   const [title, setTitle] = useState(task.title);
   const [progressSummary, setProgressSummary] = useState(
     task.progressSummary,
@@ -133,6 +150,25 @@ export function AgentTaskDetailView({
     task.status === "waiting_for_approval";
   const canCancel = task.status !== "cancelled" && task.status !== "archived";
   const canArchive = task.status !== "archived";
+  const pendingActions = actions
+    .filter((action) => action.status === "pending")
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  const historyActions = actions
+    .filter((action) => action.status !== "pending")
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+
+  const renderActionCard = (action: AgentAction) => (
+    <AgentActionCard
+      key={action.id}
+      action={action}
+      busy={actionBusyById[action.id] ?? false}
+      error={actionErrorsById[action.id] ?? null}
+      onDecide={(decision) =>
+        onDecideAction?.(action.id, decision)
+      }
+      onUndo={() => onUndoAction?.(action.id)}
+    />
+  );
 
   return (
     <article aria-label="任务详情" className="mx-auto min-w-0 max-w-[980px] space-y-4 pb-10">
@@ -269,6 +305,25 @@ export function AgentTaskDetailView({
         </div>
       </header>
 
+      {pendingActions.length > 0 && (
+        <section
+          aria-label="待确认动作"
+          className="min-w-0 rounded-2xl border border-brand/30 bg-surface p-4"
+        >
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-textPrimary">
+              待确认动作
+            </h2>
+            <span className="rounded-full bg-brandSoft px-2 py-0.5 text-[10px] font-medium text-brand">
+              {pendingActions.length} 项待批准
+            </span>
+          </div>
+          <div className="mt-3 min-w-0 space-y-3">
+            {pendingActions.map(renderActionCard)}
+          </div>
+        </section>
+      )}
+
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(260px,0.85fr)]">
         <div className="min-w-0 space-y-4">
           <section
@@ -334,6 +389,22 @@ export function AgentTaskDetailView({
                   ? task.result
                   : JSON.stringify(task.result, null, 2)}
               </pre>
+            </section>
+          )}
+
+          {historyActions.length > 0 && (
+            <section
+              aria-label="动作执行记录"
+              className="min-w-0 rounded-2xl border border-border bg-surface p-4"
+            >
+              <details className="min-w-0">
+                <summary className="cursor-pointer select-none text-sm font-semibold text-textPrimary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                  执行记录（{historyActions.length}）
+                </summary>
+                <div className="mt-3 min-w-0 space-y-3">
+                  {historyActions.map(renderActionCard)}
+                </div>
+              </details>
             </section>
           )}
         </div>

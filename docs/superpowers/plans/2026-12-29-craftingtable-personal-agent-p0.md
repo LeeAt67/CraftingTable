@@ -228,13 +228,13 @@ git -C "<worktree>" config --worktree worktree.base "leeatMvp @ <short-sha>"
 - Modify: `server/internal/platform/store/task_store.go`（取消任务级联取消 pending Action）
 - Modify: `tests/e2e/integration/migrations.integration_test.go`
 
-- [ ] 执行 §0.2：从最新 `leeatMvp` 创建 `feat/ag-31-action-approval`。
-- [ ] 先写失败测试：`agent_actions` 状态/目标类型/风险约束；Today 与 Docs 同毫秒连续写入 `updated_at` 严格递增；动作预览由 Go 从真实数据生成；提出动作不写业务表；8 种 Today/Docs 动作的领域校验、版本 CAS、冲突不覆盖、重复批准幂等、拒绝零写入、事务失败无部分写入；撤销条件与 8 种逆操作；取消 Task 批量取消 pending Action。
-- [ ] 实现 `013_agent_actions.sql` 与 `domain/action.go`（动作白名单、状态、输入/预览/结果/撤销结构、字段校验复用 `today.TimeRangeProblem`、`today.FormatTimestamp`、`docs.NormalizeTitle`、`docs.MaxTitleRunes`、`docs.MaxContentRunes` 等现有规则）。
-- [ ] 修改 Today / Docs 仓储写路径，保证每行 `updated_at` 严格单调递增（毫秒碰撞至少 +1ms），并提供事务内版本条件写入所需辅助方法；不破坏现有 `/api/v1/today` 与 `/api/v1/docs` 契约。
-- [ ] 实现 `action_store.go`：`ProposeAgentAction`（绑定当前版本、生成预览、唯一幂等键 `runId:providerCallId`）、`ListAgentActions`、`GetAgentAction`、`DecideAgentAction`（单事务内状态检查、CAS、Today/Docs 写入、`executed`/`rejected`/`conflict`/`failed`、结果与撤销信息、Task 事件与状态重算）、`UndoAgentAction`（执行后版本校验与逆操作）。
-- [ ] 在 `task_store.go` 的取消 Task 事务内把关联 `pending` Action 置为 `cancelled`，并补测试。
-- [ ] 验证：`go test ./server/internal/platform/store ./server/internal/agent/domain ./tests/e2e/integration/...`、`go build ./...`、`go vet ./...`。
+- [x] 执行 §0.2：从最新 `leeatMvp` 创建 `feat/ag-31-action-approval`。
+- [x] 先写失败测试：`agent_actions` 状态/目标类型/风险约束；Today 与 Docs 同毫秒连续写入 `updated_at` 严格递增；动作预览由 Go 从真实数据生成；提出动作不写业务表；8 种 Today/Docs 动作的领域校验、版本 CAS、冲突不覆盖、重复批准幂等、拒绝零写入、事务失败无部分写入；撤销条件与 8 种逆操作；取消 Task 批量取消 pending Action。
+- [x] 实现 `013_agent_actions.sql` 与 `domain/action.go`（动作白名单、状态、输入/预览/结果/撤销结构、字段校验复用 `today.TimeRangeProblem`、`today.FormatTimestamp`、`docs.NormalizeTitle`、`docs.MaxTitleRunes`、`docs.MaxContentRunes` 等现有规则）。
+- [x] 修改 Today / Docs 仓储写路径，保证每行 `updated_at` 严格单调递增（毫秒碰撞至少 +1ms），并提供事务内版本条件写入所需辅助方法；不破坏现有 `/api/v1/today` 与 `/api/v1/docs` 契约。
+- [x] 实现 `action_store.go`：`ProposeAgentAction`（绑定当前版本、生成预览、唯一幂等键 `runId:providerCallId`）、`ListAgentActions`、`GetAgentAction`、`DecideAgentAction`（单事务内状态检查、CAS、Today/Docs 写入、`executed`/`rejected`/`conflict`/`failed`、结果与撤销信息、Task 事件与状态重算）、`UndoAgentAction`（执行后版本校验与逆操作）。
+- [x] 在 `task_store.go` 的取消 Task 事务内把关联 `pending` Action 置为 `cancelled`，并补测试。
+- [x] 验证：`go test ./server/internal/platform/store ./server/internal/agent/domain ./tests/e2e/integration/...`、`go build ./...`、`go vet ./...`。
 
 ### Task 8: Action 内部 API、Gateway Broker、模型工具与 SSE
 
@@ -251,12 +251,12 @@ git -C "<worktree>" config --worktree worktree.base "leeatMvp @ <short-sha>"
 - Modify: `packages/agent-protocol/src/records.ts`、`events.ts` 与测试（`ActionSnapshotSchema`、`action-update`）
 - Modify: `apps/agent-gateway/src/tasks/controller.ts`（任务详情填充 actions）
 
-- [ ] 先写失败测试：`propose_local_action` 扁平 Schema（无 `anyOf`/`oneOf`）按 `actionKind` 校验；运行时注入 `sessionId`/`runId`/`providerCallId`，不接受模型自报；工具调用阻塞等待 ActionBroker，批准/拒绝/冲突/失败结果回填同一 Run；运行取消或网关停止时清理 waiter；无活跃 Run 时 REST 决策仍可执行并返回结果；重复决定幂等；`GET /api/agent/actions`、`POST /api/agent/actions/:actionId/decision`、`POST .../undo` 路由与归属校验；`action-update` 与 `task-update` 在活跃 Run 流中幂等广播；Task 详情含待批准与历史 Action。
-- [ ] 实现 Go `internal_action_controller.go`：`action/propose|list|get|decide|undo`，并注册到内部路由。
-- [ ] 实现 Gateway `actions/client.ts`、`actions/controller.ts`、`actions/broker.ts`；决策/撤销路由先调 Go，成功后唤醒 broker 并向活跃 Run Journal 写入 `action-update` / `task-update` 事件；无活跃 Run 时仍返回最新 Action 与 Task。
-- [ ] 实现 `tools/localActions.ts`：单个扁平 `propose_local_action` 工具，生成 `idempotencyKey = runId:providerCallId`，调用 Go propose 后等待 ActionBroker，返回 `{ status, action }` 作为 ToolResult；只在 `main.ts` 注册高层工具，不暴露 raw Today/Docs 写 API。
-- [ ] 扩展 RunManager 支持已存在的活跃 Run 追加完整快照事件，并保持事件序号与 Journal 一致。
-- [ ] 验证：`pnpm build:packages`、`pnpm test:gateway`、`go test ./server/internal/agent/access/...`、`pnpm typecheck`。
+- [x] 先写失败测试：`propose_local_action` 扁平 Schema（无 `anyOf`/`oneOf`）按 `actionKind` 校验；运行时注入 `sessionId`/`runId`/`providerCallId`，不接受模型自报；工具调用阻塞等待 ActionBroker，批准/拒绝/冲突/失败结果回填同一 Run；运行取消或网关停止时清理 waiter；无活跃 Run 时 REST 决策仍可执行并返回结果；重复决定幂等；`GET /api/agent/actions`、`POST /api/agent/actions/:actionId/decision`、`POST .../undo` 路由与归属校验；`action-update` 与 `task-update` 在活跃 Run 流中幂等广播；Task 详情含待批准与历史 Action。
+- [x] 实现 Go `internal_action_controller.go`：`action/propose|list|get|decide|undo`，并注册到内部路由。
+- [x] 实现 Gateway `actions/client.ts`、`actions/controller.ts`、`actions/broker.ts`；决策/撤销路由先调 Go，成功后唤醒 broker 并向活跃 Run Journal 写入 `action-update` / `task-update` 事件；无活跃 Run 时仍返回最新 Action 与 Task。
+- [x] 实现 `tools/localActions.ts`：单个扁平 `propose_local_action` 工具，生成 `idempotencyKey = runId:providerCallId`，调用 Go propose 后等待 ActionBroker，返回 `{ status, action }` 作为 ToolResult；只在 `main.ts` 注册高层工具，不暴露 raw Today/Docs 写 API。
+- [x] 扩展 RunManager 支持已存在的活跃 Run 追加完整快照事件，并保持事件序号与 Journal 一致。
+- [x] 验证：`pnpm build:packages`、`pnpm test:gateway`、`go test ./server/internal/agent/access/...`、`pnpm typecheck`。
 
 ### Task 9: 前端动作卡、待批准区与撤销交互
 
@@ -270,11 +270,11 @@ git -C "<worktree>" config --worktree worktree.base "leeatMvp @ <short-sha>"
 - Modify: `src/controllers/AgentRunProvider.tsx`（消费 `action-update`）
 - Modify: `src/components/agent/agentTaskDetail.tsx`（待确认区、结果与撤销）
 
-- [ ] 先写失败测试：动作卡按动作类型展示服务端预览（今日字段前后对比、Docs 追加 `+` 行 diff、删除完整快照）；高风险动作主按钮为 destructive 且初始焦点不在批准；批准/拒绝调用后只更新对应 Action；执行后显示结果与可撤销入口；冲突/失败/已撤销/撤销失败有明确文案且不自动重试；`aria-live` 播报状态；diff 不只用颜色；390px 无横向溢出。
-- [ ] 实现 Action 契约、Model / Transport 与 Store 的决策/撤销方法；错误写入 Store，不吞错。
-- [ ] 实现 `agentActionCard.tsx` 与任务详情待确认区：待批准置顶，已执行/已拒绝/冲突折叠到执行记录；按钮使用动词文案（完成事项、删除事项、追加到文档等）；展开长预览。
-- [ ] 接入 `action-update` SSE 回调与页面刷新后的动作列表重拉。
-- [ ] 验证：`pnpm typecheck`、相关 Vitest；`feat/ag-31-action-approval` 合并前按 §0.3 执行。
+- [x] 先写失败测试：动作卡按动作类型展示服务端预览（今日字段前后对比、Docs 追加 `+` 行 diff、删除完整快照）；高风险动作主按钮为 destructive 且初始焦点不在批准；批准/拒绝调用后只更新对应 Action；执行后显示结果与可撤销入口；冲突/失败/已撤销/撤销失败有明确文案且不自动重试；`aria-live` 播报状态；diff 不只用颜色；390px 无横向溢出。
+- [x] 实现 Action 契约、Model / Transport 与 Store 的决策/撤销方法；错误写入 Store，不吞错。
+- [x] 实现 `agentActionCard.tsx` 与任务详情待确认区：待批准置顶，已执行/已拒绝/冲突折叠到执行记录；按钮使用动词文案（完成事项、删除事项、追加到文档等）；展开长预览。
+- [x] 接入 `action-update` SSE 回调与页面刷新后的动作列表重拉。
+- [x] 验证：`pnpm typecheck`、相关 Vitest；`feat/ag-31-action-approval` 合并前按 §0.3 执行。
 
 ---
 

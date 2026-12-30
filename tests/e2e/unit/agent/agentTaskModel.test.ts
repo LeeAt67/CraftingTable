@@ -253,6 +253,108 @@ describe("API Agent task model", () => {
       retryable: false,
     });
   });
+
+  it("lists, decides, and undoes actions through the gateway", async () => {
+    const action = {
+      id: "action-1",
+      taskId: "task-1",
+      sessionId: "session-1",
+      kind: "today.complete_item" as const,
+      input: { actionKind: "today.complete_item", reason: "完成它" },
+      preview: { title: "完成事项：准备评审" },
+      riskLevel: "medium" as const,
+      status: "pending" as const,
+      idempotencyKey: "run-1:call-1",
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:01.000Z",
+    };
+    const requests: Array<{
+      url: string;
+      method: string;
+      body?: unknown;
+    }> = [];
+    const fetchImpl = vi.fn<AgentFetch>(async (input, init) => {
+      const url = String(input);
+      requests.push({
+        url,
+        method: init?.method ?? "GET",
+        body:
+          typeof init?.body === "string"
+            ? JSON.parse(init.body)
+            : undefined,
+      });
+      if (url.includes("/actions/action%2F1/decision")) {
+        return Response.json({
+          data: { ...action, status: "executed" },
+        });
+      }
+      if (url.includes("/actions/action-1/undo")) {
+        return Response.json({
+          data: { ...action, status: "undone" },
+        });
+      }
+      return Response.json({ data: { items: [action] } });
+    });
+    const model = createApiAgentTaskClient({
+      gatewayBaseUrl: "http://gateway.test/api/agent",
+      fetchImpl,
+    });
+
+    expect(
+      await model.listActions({
+        taskId: "task-1",
+        sessionId: "session-1",
+        status: "pending",
+        limit: 5,
+      }),
+    ).toEqual([[action], null]);
+    expect(await model.decideAction("action/1", "approve")).toEqual([
+      { ...action, status: "executed" },
+      null,
+    ]);
+    expect(await model.undoAction("action-1")).toEqual([
+      { ...action, status: "undone" },
+      null,
+    ]);
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual(
+      [
+        "GET http://gateway.test/api/agent/actions?taskId=task-1&sessionId=session-1&status=pending&limit=5",
+        "POST http://gateway.test/api/agent/actions/action%2F1/decision",
+        "POST http://gateway.test/api/agent/actions/action-1/undo",
+      ],
+    );
+    expect(requests[1].body).toEqual({ decision: "approve" });
+    expect(requests[2].body).toEqual({});
+  });
+
+  it("preserves action errors from the gateway", async () => {
+    const fetchImpl = vi.fn<AgentFetch>(async () =>
+      Response.json(
+        {
+          error: {
+            code: "AGENT_ACTION_VERSION_CONFLICT",
+            kind: "conflict",
+            message: "目标已变化",
+            retryable: false,
+          },
+        },
+        { status: 409 },
+      ),
+    );
+    const model = createApiAgentTaskClient({
+      gatewayBaseUrl: "http://gateway.test/api/agent",
+      fetchImpl,
+    });
+
+    const [action, error] = await model.decideAction("action-1", "approve");
+    expect(action).toBeNull();
+    expect(error).toMatchObject({
+      code: "AGENT_ACTION_VERSION_CONFLICT",
+      kind: "conflict",
+      message: "目标已变化",
+      retryable: false,
+    });
+  });
 });
 
 describe("fake Agent task model", () => {

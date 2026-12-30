@@ -68,6 +68,7 @@ type TaskDetail struct {
 	Task     Task        `json:"task"`
 	Sessions []Session   `json:"sessions"`
 	Events   []TaskEvent `json:"events"`
+	Actions  []Action    `json:"actions"`
 }
 
 func ParseTaskStatus(value string) (TaskStatus, bool) {

@@ -16,6 +16,9 @@ const taskEffect = vi.hoisted(() => ({
   createTaskFromSource: vi.fn(),
   updateTask: vi.fn(),
   createTaskSession: vi.fn(),
+  loadActions: vi.fn(async () => [[], null] as const),
+  decideAction: vi.fn(async () => [null, null] as const),
+  undoAction: vi.fn(async () => [null, null] as const),
 }));
 vi.mock("@/controllers/effects/useAgentTaskEffect", () => ({
   useAgentTaskEffect: () => taskEffect,
@@ -115,5 +118,64 @@ describe("AgentTaskPage initial run", () => {
     });
     expect(taskEffect.createTaskFromSource).not.toHaveBeenCalled();
     expect(screen.getByLabelText("任务标题")).toHaveValue("准备评审");
+  });
+
+  it("delegates pending approvals and undo to the task effect", async () => {
+    const user = userEvent.setup();
+    const pendingAction = {
+      id: "action-pending",
+      taskId: "task-1",
+      sessionId: "session-1",
+      kind: "today.complete_item" as const,
+      input: { actionKind: "today.complete_item", reason: "完成它" },
+      preview: { title: "完成事项：准备评审" },
+      riskLevel: "medium" as const,
+      status: "pending" as const,
+      idempotencyKey: "run-1:pending",
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:01.000Z",
+    };
+    const executedAction = {
+      ...pendingAction,
+      id: "action-executed",
+      kind: "today.update_item" as const,
+      status: "executed" as const,
+      preview: { title: "更新事项：旧标题" },
+      result: {
+        targetType: "today_item",
+        targetId: "item-1",
+        version: "2026-12-30T00:00:02.000Z",
+        summary: "已更新事项：旧标题",
+      },
+      undo: {
+        undoable: true,
+        targetType: "today_item",
+        targetId: "item-1",
+        version: "2026-12-30T00:00:02.000Z",
+      },
+    };
+    useAgentTaskStore.setState({
+      tasks: [detail.task],
+      detailsById: {
+        "task-1": {
+          ...detail,
+          actions: [pendingAction, executedAction],
+        },
+      },
+      detailPhasesById: { "task-1": "ready" },
+    });
+    renderPage();
+
+    await user.click(
+      screen.getByRole("button", { name: "完成事项" }),
+    );
+    expect(taskEffect.decideAction).toHaveBeenCalledWith(
+      "action-pending",
+      "approve",
+    );
+
+    await user.click(screen.getByText("执行记录（1）"));
+    await user.click(screen.getByRole("button", { name: "撤销" }));
+    expect(taskEffect.undoAction).toHaveBeenCalledWith("action-executed");
   });
 });

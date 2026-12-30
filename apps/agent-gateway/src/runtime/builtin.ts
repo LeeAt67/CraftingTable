@@ -13,6 +13,7 @@ import type {
   StartAgentToolInvocationRecord,
 } from "@craftingtable/agent-core";
 import type { AgentEvent } from "@craftingtable/agent-protocol";
+import type { ActionBroker } from "../actions/broker";
 import type { QuestionBroker } from "../questions/broker";
 import {
   isAgentPlanStore,
@@ -26,6 +27,7 @@ export type BuiltinCoreContext = {
   signal: AbortSignal;
   questionBroker: QuestionBroker;
   uiBroker: UiBroker;
+  actionBroker: ActionBroker;
 };
 
 export type BuiltinCoreFactory = (context: BuiltinCoreContext) => AgentCore;

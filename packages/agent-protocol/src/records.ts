@@ -140,11 +140,168 @@ export const AgentTaskEventSchema = z.object({
 
 export type AgentTaskEvent = z.infer<typeof AgentTaskEventSchema>;
 
+export const agentActionKinds = [
+  "today.create_item",
+  "today.update_item",
+  "today.complete_item",
+  "today.uncomplete_item",
+  "today.delete_item",
+  "today.restore_item",
+  "docs.create_document",
+  "docs.append_content",
+] as const;
+
+export type AgentActionKind = (typeof agentActionKinds)[number];
+
+export const agentActionStatuses = [
+  "pending",
+  "executed",
+  "rejected",
+  "conflict",
+  "failed",
+  "cancelled",
+  "undone",
+  "undo_failed",
+] as const;
+
+export type AgentActionStatus = (typeof agentActionStatuses)[number];
+
+export const agentActionRiskLevels = ["low", "medium", "high"] as const;
+
+export type AgentActionRiskLevel = (typeof agentActionRiskLevels)[number];
+
+export const agentActionTargetTypes = [
+  "today_item",
+  "doc_node",
+  "memory",
+  "none",
+] as const;
+
+export type AgentActionTargetType =
+  (typeof agentActionTargetTypes)[number];
+
+export const agentActionDecisions = ["approve", "reject"] as const;
+
+export type AgentActionDecision = (typeof agentActionDecisions)[number];
+
+export const AgentActionChangeSchema = z
+  .object({
+    field: z.string().min(1),
+    label: z.string(),
+    before: z.string(),
+    after: z.string(),
+  })
+  .passthrough();
+
+export type AgentActionChange = z.infer<typeof AgentActionChangeSchema>;
+
+export const AgentActionDiffLineSchema = z
+  .object({
+    kind: z.enum(["added", "removed"]),
+    text: z.string(),
+  })
+  .passthrough();
+
+export type AgentActionDiffLine = z.infer<typeof AgentActionDiffLineSchema>;
+
+export const AgentActionPreviewSchema = z
+  .object({
+    title: z.string(),
+    targetLabel: z.string().optional(),
+    changes: z.array(AgentActionChangeSchema).optional(),
+    diff: z.array(AgentActionDiffLineSchema).optional(),
+    impact: z.string().optional(),
+    snapshot: z.unknown().optional(),
+  })
+  .passthrough();
+
+export type AgentActionPreview = z.infer<typeof AgentActionPreviewSchema>;
+
+export const AgentActionErrorSchema = z
+  .object({
+    code: z.string().min(1),
+    message: z.string(),
+  })
+  .passthrough();
+
+export type AgentActionError = z.infer<typeof AgentActionErrorSchema>;
+
+export const AgentActionExecutionResultSchema = z
+  .object({
+    targetType: z.string().min(1),
+    targetId: z.string().min(1),
+    version: z.string().min(1),
+    summary: z.string(),
+    item: z.unknown().optional(),
+    content: z.string().optional(),
+  })
+  .passthrough();
+
+export type AgentActionExecutionResult = z.infer<
+  typeof AgentActionExecutionResultSchema
+>;
+
+export const AgentActionUndoResultSchema = z
+  .object({
+    targetType: z.string().min(1),
+    targetId: z.string().min(1),
+    version: z.string().min(1),
+    summary: z.string(),
+  })
+  .passthrough();
+
+export type AgentActionUndoResult = z.infer<
+  typeof AgentActionUndoResultSchema
+>;
+
+export const AgentActionUndoPayloadSchema = z
+  .object({
+    undoable: z.boolean(),
+    targetType: z.string().min(1),
+    targetId: z.string().min(1),
+    version: z.string().min(1),
+  })
+  .passthrough();
+
+export type AgentActionUndoPayload = z.infer<
+  typeof AgentActionUndoPayloadSchema
+>;
+
+export const AgentActionSchema = z
+  .object({
+    id: z.string().min(1),
+    taskId: z.string().min(1).optional(),
+    sessionId: z.string().min(1),
+    runId: z.string().min(1).optional(),
+    toolInvocationId: z.string().min(1).optional(),
+    kind: z.enum(agentActionKinds),
+    targetType: z.enum(agentActionTargetTypes).optional(),
+    targetId: z.string().min(1).optional(),
+    expectedVersion: z.string().min(1).optional(),
+    input: z.record(z.unknown()),
+    preview: AgentActionPreviewSchema,
+    riskLevel: z.enum(agentActionRiskLevels),
+    status: z.enum(agentActionStatuses),
+    idempotencyKey: z.string().min(1),
+    result: AgentActionExecutionResultSchema.optional(),
+    undo: AgentActionUndoPayloadSchema.optional(),
+    undoResult: AgentActionUndoResultSchema.optional(),
+    error: AgentActionErrorSchema.optional(),
+    decidedAt: z.string().min(1).optional(),
+    executedAt: z.string().min(1).optional(),
+    undoneAt: z.string().min(1).optional(),
+    createdAt: z.string().min(1),
+    updatedAt: z.string().min(1),
+  })
+  .passthrough();
+
+export type AgentAction = z.infer<typeof AgentActionSchema>;
+
 export const AgentTaskDetailSchema = z.object({
   task: AgentTaskSchema,
   sessions: z.array(AgentSessionSchema),
   events: z.array(AgentTaskEventSchema),
-  actions: z.array(z.unknown()),
+  actions: z.array(AgentActionSchema),
 });
 
 export type AgentTaskDetail = z.infer<typeof AgentTaskDetailSchema>;

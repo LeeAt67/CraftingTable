@@ -13,7 +13,11 @@ import {
   resetAgentTaskStore,
   useAgentTaskStore,
 } from "@/controllers/stores/agentTaskStore";
-import type { AgentTask, AgentTaskDetail } from "@/models/agentTaskContracts";
+import type {
+  AgentAction,
+  AgentTask,
+  AgentTaskDetail,
+} from "@/models/agentTaskContracts";
 import type { AgentTaskClient } from "@/models/agentTaskModel";
 
 vi.mock("sonner", () => ({
@@ -40,6 +44,20 @@ const detail: AgentTaskDetail = {
   sessions: [],
   events: [],
   actions: [],
+};
+
+const pendingAction: AgentAction = {
+  id: "action-1",
+  taskId: "task-1",
+  sessionId: "session-1",
+  kind: "today.complete_item",
+  input: { actionKind: "today.complete_item", reason: "完成它" },
+  preview: { title: "完成事项：准备评审" },
+  riskLevel: "medium",
+  status: "pending",
+  idempotencyKey: "run-1:call-1",
+  createdAt: "2026-12-30T00:00:00.000Z",
+  updatedAt: "2026-12-30T00:00:01.000Z",
 };
 
 function createClient(overrides: Partial<AgentTaskClient> = {}): AgentTaskClient {
@@ -80,6 +98,15 @@ function createClient(overrides: Partial<AgentTaskClient> = {}): AgentTaskClient
         },
         null,
       ],
+    ),
+    listActions: vi.fn<AgentTaskClient["listActions"]>(
+      async () => [[], null],
+    ),
+    decideAction: vi.fn<AgentTaskClient["decideAction"]>(
+      async () => [pendingAction, null],
+    ),
+    undoAction: vi.fn<AgentTaskClient["undoAction"]>(
+      async () => [pendingAction, null],
     ),
     ...overrides,
   };
@@ -247,5 +274,142 @@ describe("AgentTaskEffect", () => {
       retryable: true,
     });
     expect(useAgentTaskStore.getState().error).toEqual(error);
+  });
+
+  it("loads actions into a task detail and decides an action without losing others", async () => {
+    const otherAction: AgentAction = {
+      ...pendingAction,
+      id: "action-2",
+      kind: "today.update_item",
+    };
+    const executed: AgentAction = {
+      ...pendingAction,
+      status: "executed",
+      result: {
+        targetType: "today_item",
+        targetId: "item-1",
+        version: "2026-12-30T00:00:02.000Z",
+        summary: "已完成事项",
+      },
+      undo: {
+        undoable: true,
+        targetType: "today_item",
+        targetId: "item-1",
+        version: "2026-12-30T00:00:02.000Z",
+      },
+    };
+    const refreshedDetail: AgentTaskDetail = {
+      ...detail,
+      actions: [executed, otherAction],
+    };
+    const client = createClient({
+      listActions: vi.fn<AgentTaskClient["listActions"]>(
+        async () => [[pendingAction, otherAction], null],
+      ),
+      decideAction: vi.fn<AgentTaskClient["decideAction"]>(
+        async () => [executed, null],
+      ),
+      getTask: vi.fn<AgentTaskClient["getTask"]>(
+        async () => [refreshedDetail, null],
+      ),
+    });
+    const effect = createAgentTaskEffect(client);
+    useAgentTaskStore.getState().upsertDetail({
+      ...detail,
+      actions: [pendingAction],
+    });
+
+    const [listed, listError] = await effect.loadActions({ taskId: "task-1" });
+    expect(listError).toBeNull();
+    expect(listed).toHaveLength(2);
+    expect(
+      useAgentTaskStore.getState().detailsById["task-1"].actions,
+    ).toHaveLength(2);
+
+    const [decided, decideError] = await effect.decideAction(
+      "action-1",
+      "approve",
+    );
+    expect(decideError).toBeNull();
+    expect(decided).toEqual(executed);
+    expect(client.decideAction).toHaveBeenCalledWith("action-1", "approve");
+    expect(client.getTask).toHaveBeenCalledWith("task-1");
+    const state = useAgentTaskStore.getState();
+    expect(state.detailsById["task-1"].actions).toEqual([
+      executed,
+      otherAction,
+    ]);
+    expect(state.actionBusyById["action-1"]).toBe(false);
+    expect(state.actionErrorsById["action-1"]).toBeNull();
+  });
+
+  it("undoes an executed action and keeps failure details in the store", async () => {
+    const executed: AgentAction = {
+      ...pendingAction,
+      status: "executed",
+      undo: {
+        undoable: true,
+        targetType: "today_item",
+        targetId: "item-1",
+        version: "2026-12-30T00:00:02.000Z",
+      },
+    };
+    const undone: AgentAction = {
+      ...executed,
+      status: "undone",
+      undoResult: {
+        targetType: "today_item",
+        targetId: "item-1",
+        version: "2026-12-30T00:00:03.000Z",
+        summary: "已撤销事项变更",
+      },
+    };
+    const client = createClient({
+      undoAction: vi.fn<AgentTaskClient["undoAction"]>(
+        async () => [undone, null],
+      ),
+      getTask: vi.fn<AgentTaskClient["getTask"]>(async () => [
+        { ...detail, actions: [undone] },
+        null,
+      ]),
+    });
+    const effect = createAgentTaskEffect(client);
+    useAgentTaskStore.getState().upsertDetail({
+      ...detail,
+      actions: [executed],
+    });
+
+    const [result, error] = await effect.undoAction("action-1");
+    expect(error).toBeNull();
+    expect(result).toEqual(undone);
+    expect(
+      useAgentTaskStore.getState().detailsById["task-1"].actions[0].status,
+    ).toBe("undone");
+    expect(useAgentTaskStore.getState().actionBusyById["action-1"]).toBe(
+      false,
+    );
+
+    const failure = {
+      code: "AGENT_ACTION_VERSION_CONFLICT",
+      kind: "conflict",
+      message: "目标已变化",
+      retryable: false,
+    } as const;
+    const failedClient = createClient({
+      decideAction: vi.fn<AgentTaskClient["decideAction"]>(
+        async () => [null, failure],
+      ),
+    });
+    const failedEffect = createAgentTaskEffect(failedClient);
+    const [failedAction, failedError] = await failedEffect.decideAction(
+      "action-1",
+      "approve",
+    );
+    expect(failedAction).toBeNull();
+    expect(failedError).toEqual(failure);
+    const state = useAgentTaskStore.getState();
+    expect(state.error).toEqual(failure);
+    expect(state.actionErrorsById["action-1"]).toEqual(failure);
+    expect(state.actionBusyById["action-1"]).toBe(false);
   });
 });

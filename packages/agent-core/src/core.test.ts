@@ -195,6 +195,29 @@ describe("agent core", () => {
     ]);
   });
 
+  it("keeps propose_local_action available with and without an active Skill", () => {
+    const toolNames = [
+      "today_search",
+      "render_ui",
+      "propose_local_action",
+    ];
+
+    expect(
+      exposedToolNames({
+        toolNames,
+        hasSkills: true,
+        activeSkills: [],
+      }),
+    ).toContain("propose_local_action");
+    expect(
+      exposedToolNames({
+        toolNames,
+        hasSkills: true,
+        activeSkills: [{ allowedTools: ["today_search"] } as never],
+      }),
+    ).toContain("propose_local_action");
+  });
+
   it("runs a tool and asks the model for a final answer", async () => {
     const model = createModel([
       [

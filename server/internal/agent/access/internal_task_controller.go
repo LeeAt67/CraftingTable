@@ -162,7 +162,7 @@ func (c *InternalGatewayController) getTask(
 		"task":     detail.Task,
 		"sessions": detail.Sessions,
 		"events":   detail.Events,
-		"actions":  []any{},
+		"actions":  detail.Actions,
 	})
 }
 

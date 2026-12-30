@@ -314,84 +314,107 @@ func (s *SQLiteStore) UpdateItem(
 	ctx context.Context,
 	input today.UpdateItemInput,
 ) (today.Item, error) {
-	current, err := s.getItem(ctx, input.ID)
-	if err != nil {
-		return today.Item{}, err
-	}
+	var updated today.Item
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		snapshot, found, err := loadActionItemTx(ctx, tx, input.ID)
+		if err != nil {
+			return err
+		}
+		if !found || snapshot.DeletedAt != nil {
+			return today.ErrItemNotFound
+		}
+		current := todayItemFromActionSnapshot(snapshot)
 
-	title := current.Title
-	if input.Title != nil {
-		title = *input.Title
-	}
-	description := current.Description
-	if input.Description != nil {
-		description = input.Description
-	}
-	categoryID := current.CategoryID
-	if input.CategoryID != nil {
-		categoryID = input.CategoryID
-	}
-	startAt := current.StartAt
-	if input.StartAt != nil {
-		startAt = input.StartAt
-	}
-	endAt := current.EndAt
-	if input.EndAt != nil {
-		endAt = input.EndAt
-	}
-	if problem := today.TimeRangeProblem(startAt, endAt); problem != "" {
-		return today.Item{}, today.ValidationError{Message: problem}
-	}
-	normalizedStart := normalizeTimestamp(startAt)
-	normalizedEnd := normalizeTimestamp(endAt)
+		title := current.Title
+		if input.Title != nil {
+			title = *input.Title
+		}
+		description := current.Description
+		if input.Description != nil {
+			description = input.Description
+		}
+		categoryID := current.CategoryID
+		if input.CategoryID != nil {
+			categoryID = input.CategoryID
+		}
+		startAt := current.StartAt
+		if input.StartAt != nil {
+			startAt = input.StartAt
+		}
+		endAt := current.EndAt
+		if input.EndAt != nil {
+			endAt = input.EndAt
+		}
+		if problem := today.TimeRangeProblem(startAt, endAt); problem != "" {
+			return today.ValidationError{Message: problem}
+		}
+		normalizedStart := normalizeTimestamp(startAt)
+		normalizedEnd := normalizeTimestamp(endAt)
 
-	// 已完成条目改期后仍保持 done，其他条目按开始时间重算。
-	status := current.Status
-	if status != today.ItemStatusDone {
-		status = today.StatusForStart(normalizedStart)
-	}
-
-	_, err = s.db.ExecContext(
-		ctx,
-		`UPDATE items
-		 SET title = ?, description = ?, status = ?, category_id = ?, start_at = ?, end_at = ?, updated_at = ?
-		 WHERE id = ? AND deleted_at IS NULL`,
-		title,
-		nullableValue(description),
-		string(status),
-		nullableValue(categoryID),
-		nullableTimestamp(normalizedStart),
-		nullableTimestamp(normalizedEnd),
-		today.FormatTimestamp(time.Now()),
-		input.ID,
-	)
-	if err != nil {
-		return today.Item{}, fmt.Errorf("update item: %w", err)
-	}
-	return s.getItem(ctx, input.ID)
+		// 已完成条目改期后仍保持 done，其他条目按开始时间重算。
+		status := current.Status
+		if status != today.ItemStatusDone {
+			status = today.StatusForStart(normalizedStart)
+		}
+		nextUpdatedAt := nextVersionTimestamp(current.UpdatedAt)
+		result, err := tx.ExecContext(
+			ctx,
+			`UPDATE items
+			 SET title = ?, description = ?, status = ?, category_id = ?, start_at = ?, end_at = ?, updated_at = ?
+			 WHERE id = ? AND deleted_at IS NULL AND updated_at = ?`,
+			title,
+			nullableValue(description),
+			string(status),
+			nullableValue(categoryID),
+			nullableTimestamp(normalizedStart),
+			nullableTimestamp(normalizedEnd),
+			nextUpdatedAt,
+			input.ID,
+			current.UpdatedAt,
+		)
+		if err != nil {
+			return fmt.Errorf("update item: %w", err)
+		}
+		if err := requireOneItemRow(result); err != nil {
+			return err
+		}
+		updated, err = s.getItemTx(ctx, tx, input.ID, false)
+		return err
+	})
+	return updated, err
 }
 
 func (s *SQLiteStore) CompleteItem(
 	ctx context.Context,
 	id string,
 ) (today.Item, error) {
-	if _, err := s.getItem(ctx, id); err != nil {
-		return today.Item{}, err
-	}
-	now := today.FormatTimestamp(time.Now())
-	_, err := s.db.ExecContext(
-		ctx,
-		`UPDATE items
-		 SET status = 'done', completed_at = ?, updated_at = ?
-		 WHERE id = ? AND deleted_at IS NULL`,
-		now,
-		now,
-		id,
-	)
-	if err != nil {
-		return today.Item{}, fmt.Errorf("complete item: %w", err)
-	}
-	return s.getItem(ctx, id)
+	var updated today.Item
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		current, err := s.getItemTx(ctx, tx, id, false)
+		if err != nil {
+			return err
+		}
+		now := nextVersionTimestamp(current.UpdatedAt)
+		result, err := tx.ExecContext(
+			ctx,
+			`UPDATE items
+			 SET status = 'done', completed_at = ?, updated_at = ?
+			 WHERE id = ? AND deleted_at IS NULL AND updated_at = ?`,
+			now,
+			now,
+			id,
+			current.UpdatedAt,
+		)
+		if err != nil {
+			return fmt.Errorf("complete item: %w", err)
+		}
+		if err := requireOneItemRow(result); err != nil {
+			return err
+		}
+		updated, err = s.getItemTx(ctx, tx, id, false)
+		return err
+	})
+	return updated, err
 }
 
 // 有开始时间的任务恢复为 planned，否则恢复为 unplanned。
@@ -399,94 +422,134 @@ func (s *SQLiteStore) UncompleteItem(
 	ctx context.Context,
 	id string,
 ) (today.Item, error) {
-	current, err := s.getItem(ctx, id)
-	if err != nil {
-		return today.Item{}, err
-	}
-	status := today.RestoredStatus(current.StartAt)
-	_, err = s.db.ExecContext(
-		ctx,
-		`UPDATE items
-		 SET status = ?, completed_at = NULL, updated_at = ?
-		 WHERE id = ? AND deleted_at IS NULL`,
-		string(status),
-		today.FormatTimestamp(time.Now()),
-		id,
-	)
-	if err != nil {
-		return today.Item{}, fmt.Errorf("uncomplete item: %w", err)
-	}
-	return s.getItem(ctx, id)
+	var updated today.Item
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		current, err := s.getItemTx(ctx, tx, id, false)
+		if err != nil {
+			return err
+		}
+		status := today.RestoredStatus(current.StartAt)
+		now := nextVersionTimestamp(current.UpdatedAt)
+		result, err := tx.ExecContext(
+			ctx,
+			`UPDATE items
+			 SET status = ?, completed_at = NULL, updated_at = ?
+			 WHERE id = ? AND deleted_at IS NULL AND updated_at = ?`,
+			string(status),
+			now,
+			id,
+			current.UpdatedAt,
+		)
+		if err != nil {
+			return fmt.Errorf("uncomplete item: %w", err)
+		}
+		if err := requireOneItemRow(result); err != nil {
+			return err
+		}
+		updated, err = s.getItemTx(ctx, tx, id, false)
+		return err
+	})
+	return updated, err
 }
 
 func (s *SQLiteStore) DeleteItem(
 	ctx context.Context,
 	id string,
 ) (today.DeletedItem, error) {
-	deletedAt := today.FormatTimestamp(time.Now())
-	result, err := s.db.ExecContext(
-		ctx,
-		`UPDATE items
-		 SET deleted_at = ?, updated_at = ?
-		 WHERE id = ? AND deleted_at IS NULL`,
-		deletedAt,
-		deletedAt,
-		id,
-	)
-	if err != nil {
-		return today.DeletedItem{}, fmt.Errorf("delete item: %w", err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return today.DeletedItem{}, fmt.Errorf("delete item rows: %w", err)
-	}
-	if affected == 1 {
-		return today.DeletedItem{ID: id, DeletedAt: deletedAt}, nil
-	}
-
-	// 条件更新未命中时，要么是已删除条目（幂等返回首次墓碑），要么从未存在。
-	var existing string
-	err = s.db.QueryRowContext(
-		ctx,
-		`SELECT deleted_at FROM items WHERE id = ? AND deleted_at IS NOT NULL`,
-		id,
-	).Scan(&existing)
-	if errors.Is(err, sql.ErrNoRows) {
-		return today.DeletedItem{}, today.ErrItemNotFound
-	}
-	if err != nil {
-		return today.DeletedItem{}, fmt.Errorf("read item tombstone: %w", err)
-	}
-	return today.DeletedItem{ID: id, DeletedAt: existing}, nil
+	var deleted today.DeletedItem
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		snapshot, found, err := loadActionItemTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return today.ErrItemNotFound
+		}
+		if snapshot.DeletedAt != nil {
+			deleted = today.DeletedItem{ID: id, DeletedAt: *snapshot.DeletedAt}
+			return nil
+		}
+		next := nextVersionTimestamp(snapshot.UpdatedAt)
+		result, err := tx.ExecContext(
+			ctx,
+			`UPDATE items
+			 SET deleted_at = ?, updated_at = ?
+			 WHERE id = ? AND deleted_at IS NULL AND updated_at = ?`,
+			next,
+			next,
+			id,
+			snapshot.UpdatedAt,
+		)
+		if err != nil {
+			return fmt.Errorf("delete item: %w", err)
+		}
+		if err := requireOneItemRow(result); err != nil {
+			return err
+		}
+		deleted = today.DeletedItem{ID: id, DeletedAt: next}
+		return nil
+	})
+	return deleted, err
 }
 
 func (s *SQLiteStore) RestoreItem(
 	ctx context.Context,
 	id string,
 ) (today.Item, error) {
-	result, err := s.db.ExecContext(
-		ctx,
-		`UPDATE items
-		 SET deleted_at = NULL, updated_at = ?
-		 WHERE id = ? AND deleted_at IS NOT NULL`,
-		today.FormatTimestamp(time.Now()),
-		id,
-	)
-	if err != nil {
-		return today.Item{}, fmt.Errorf("restore item: %w", err)
-	}
-	if _, err := result.RowsAffected(); err != nil {
-		return today.Item{}, fmt.Errorf("restore item rows: %w", err)
-	}
-	return s.getItem(ctx, id)
+	var restored today.Item
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		snapshot, found, err := loadActionItemTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return today.ErrItemNotFound
+		}
+		if snapshot.DeletedAt == nil {
+			restored = todayItemFromActionSnapshot(snapshot)
+			return nil
+		}
+		next := nextVersionTimestamp(snapshot.UpdatedAt)
+		result, err := tx.ExecContext(
+			ctx,
+			`UPDATE items
+			 SET deleted_at = NULL, updated_at = ?
+			 WHERE id = ? AND deleted_at IS NOT NULL AND updated_at = ?`,
+			next,
+			id,
+			snapshot.UpdatedAt,
+		)
+		if err != nil {
+			return fmt.Errorf("restore item: %w", err)
+		}
+		if err := requireOneItemRow(result); err != nil {
+			return err
+		}
+		restored, err = s.getItemTx(ctx, tx, id, false)
+		return err
+	})
+	return restored, err
 }
 
 func (s *SQLiteStore) getItem(ctx context.Context, id string) (today.Item, error) {
-	item, err := scanItem(s.db.QueryRowContext(
-		ctx,
-		selectItem+" WHERE id = ? AND deleted_at IS NULL",
-		id,
-	))
+	return s.getItemTx(ctx, s.db, id, false)
+}
+
+func (s *SQLiteStore) getItemTx(
+	ctx context.Context,
+	queryer interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	},
+	id string,
+	includeDeleted bool,
+) (today.Item, error) {
+	query := selectItem
+	if !includeDeleted {
+		query += " WHERE id = ? AND deleted_at IS NULL"
+	} else {
+		query += " WHERE id = ?"
+	}
+	item, err := scanItem(queryer.QueryRowContext(ctx, query, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return today.Item{}, today.ErrItemNotFound
 	}
@@ -494,6 +557,17 @@ func (s *SQLiteStore) getItem(ctx context.Context, id string) (today.Item, error
 		return today.Item{}, fmt.Errorf("get item: %w", err)
 	}
 	return item, nil
+}
+
+func requireOneItemRow(result sql.Result) error {
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read item update rows: %w", err)
+	}
+	if affected != 1 {
+		return today.ErrItemNotFound
+	}
+	return nil
 }
 
 type rowScanner interface {

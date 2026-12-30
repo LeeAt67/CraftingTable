@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/leeat/craftingtable/server/internal/docs"
@@ -120,7 +119,7 @@ func (s *SQLiteStore) RenameNode(
 ) (docs.NodeSummary, error) {
 	return s.updateDocNodeSummary(
 		ctx,
-		"UPDATE doc_nodes SET title = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+		"UPDATE doc_nodes SET title = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND updated_at = ?",
 		input.Title,
 		input.ID,
 	)
@@ -132,7 +131,7 @@ func (s *SQLiteStore) MoveNode(
 ) (docs.NodeSummary, error) {
 	return s.updateDocNodeSummary(
 		ctx,
-		"UPDATE doc_nodes SET parent_id = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+		"UPDATE doc_nodes SET parent_id = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND updated_at = ?",
 		nullableValue(input.ParentID),
 		input.ID,
 	)
@@ -142,27 +141,49 @@ func (s *SQLiteStore) SaveContent(
 	ctx context.Context,
 	input docs.SaveContentInput,
 ) (string, error) {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := s.db.ExecContext(
-		ctx,
-		`UPDATE doc_nodes
-		 SET content = ?, updated_at = ?
-		 WHERE id = ? AND kind = 'document' AND deleted_at IS NULL`,
-		input.Content,
-		now,
-		input.ID,
-	)
+	var next string
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		var previous string
+		err := tx.QueryRowContext(
+			ctx,
+			`SELECT updated_at FROM doc_nodes
+			 WHERE id = ? AND kind = 'document' AND deleted_at IS NULL`,
+			input.ID,
+		).Scan(&previous)
+		if errors.Is(err, sql.ErrNoRows) {
+			return docs.ErrNodeNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load doc content version: %w", err)
+		}
+		next = nextVersionTimestamp(previous)
+		result, err := tx.ExecContext(
+			ctx,
+			`UPDATE doc_nodes
+			 SET content = ?, updated_at = ?
+			 WHERE id = ? AND kind = 'document' AND deleted_at IS NULL
+			   AND updated_at = ?`,
+			input.Content,
+			next,
+			input.ID,
+			previous,
+		)
+		if err != nil {
+			return fmt.Errorf("save doc content: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("save doc content rows: %w", err)
+		}
+		if affected != 1 {
+			return docs.ErrNodeNotFound
+		}
+		return nil
+	})
 	if err != nil {
-		return "", fmt.Errorf("save doc content: %w", err)
+		return "", err
 	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return "", fmt.Errorf("save doc content rows: %w", err)
-	}
-	if affected == 0 {
-		return "", docs.ErrNodeNotFound
-	}
-	return now, nil
+	return next, nil
 }
 
 func (s *SQLiteStore) SoftDelete(
@@ -178,28 +199,33 @@ func (s *SQLiteStore) SoftDelete(
 
 	rows, err := transaction.QueryContext(
 		ctx,
-		`WITH RECURSIVE subtree(id) AS (
-		   SELECT id FROM doc_nodes WHERE id = ? AND deleted_at IS NULL
+		`WITH RECURSIVE subtree(id, updated_at) AS (
+		   SELECT id, updated_at FROM doc_nodes
+		   WHERE id = ? AND deleted_at IS NULL
 		   UNION ALL
-		   SELECT node.id
+		   SELECT node.id, node.updated_at
 		   FROM doc_nodes node
 		   JOIN subtree parent ON node.parent_id = parent.id
 		   WHERE node.deleted_at IS NULL
 		 )
-		 SELECT id FROM subtree`,
+		 SELECT id, updated_at FROM subtree`,
 		id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("collect doc subtree: %w", err)
 	}
-	identifiers := make([]string, 0)
+	type deleteTarget struct {
+		ID        string
+		UpdatedAt string
+	}
+	targets := make([]deleteTarget, 0)
 	for rows.Next() {
-		var identifier string
-		if err := rows.Scan(&identifier); err != nil {
+		var target deleteTarget
+		if err := rows.Scan(&target.ID, &target.UpdatedAt); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("scan doc subtree: %w", err)
 		}
-		identifiers = append(identifiers, identifier)
+		targets = append(targets, target)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
@@ -207,22 +233,33 @@ func (s *SQLiteStore) SoftDelete(
 	}
 	_ = rows.Close()
 
-	if len(identifiers) == 0 {
+	if len(targets) == 0 {
 		return nil, docs.ErrNodeNotFound
 	}
 
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(identifiers)), ",")
-	arguments := make([]any, 0, len(identifiers)+2)
-	arguments = append(arguments, deletedAt, deletedAt)
-	for _, identifier := range identifiers {
-		arguments = append(arguments, identifier)
-	}
-	if _, err := transaction.ExecContext(
-		ctx,
-		"UPDATE doc_nodes SET deleted_at = ?, updated_at = ? WHERE id IN ("+placeholders+")",
-		arguments...,
-	); err != nil {
-		return nil, fmt.Errorf("soft delete doc subtree: %w", err)
+	identifiers := make([]string, 0, len(targets))
+	for _, target := range targets {
+		next := nextVersionTimestamp(target.UpdatedAt)
+		result, err := transaction.ExecContext(
+			ctx,
+			`UPDATE doc_nodes SET deleted_at = ?, updated_at = ?
+			 WHERE id = ? AND deleted_at IS NULL AND updated_at = ?`,
+			deletedAt,
+			next,
+			target.ID,
+			target.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("soft delete doc node: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return nil, fmt.Errorf("soft delete doc node rows: %w", err)
+		}
+		if affected != 1 {
+			return nil, docs.ErrNodeNotFound
+		}
+		identifiers = append(identifiers, target.ID)
 	}
 
 	if err := transaction.Commit(); err != nil {
@@ -294,17 +331,36 @@ func (s *SQLiteStore) updateDocNodeSummary(
 	value any,
 	id string,
 ) (docs.NodeSummary, error) {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := s.db.ExecContext(ctx, statement, value, now, id)
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		var previous string
+		err := tx.QueryRowContext(
+			ctx,
+			`SELECT updated_at FROM doc_nodes
+			 WHERE id = ? AND deleted_at IS NULL`,
+			id,
+		).Scan(&previous)
+		if errors.Is(err, sql.ErrNoRows) {
+			return docs.ErrNodeNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load doc node version: %w", err)
+		}
+		next := nextVersionTimestamp(previous)
+		result, err := tx.ExecContext(ctx, statement, value, next, id, previous)
+		if err != nil {
+			return fmt.Errorf("update doc node: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("update doc node rows: %w", err)
+		}
+		if affected != 1 {
+			return docs.ErrNodeNotFound
+		}
+		return nil
+	})
 	if err != nil {
-		return docs.NodeSummary{}, fmt.Errorf("update doc node: %w", err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return docs.NodeSummary{}, fmt.Errorf("update doc node rows: %w", err)
-	}
-	if affected == 0 {
-		return docs.NodeSummary{}, docs.ErrNodeNotFound
+		return docs.NodeSummary{}, err
 	}
 	node, err := s.GetNode(ctx, id)
 	if err != nil {

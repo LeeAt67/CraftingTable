@@ -189,4 +189,5 @@ type GatewayRepository interface {
 	Repository
 	MemoryRepository
 	TaskRepository
+	ActionRepository
 }

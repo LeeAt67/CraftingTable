@@ -6,6 +6,9 @@ import {
 } from "@/models/agentContracts";
 import { agentRequestError, type AgentFetch } from "@/models/agentTransport";
 import type {
+  AgentAction,
+  AgentActionDecision,
+  AgentActionStatus,
   AgentTask,
   AgentTaskCreateFromSourceInput,
   AgentTaskDetail,
@@ -26,7 +29,17 @@ const fallbackError: AgentError = {
   retryable: true,
 };
 
-async function responseError(response: Response): Promise<AgentError> {
+const fallbackActionError: AgentError = {
+  code: "AGENT_ACTION_INVALID",
+  kind: "server",
+  message: "动作服务请求失败",
+  retryable: true,
+};
+
+async function responseError(
+  response: Response,
+  fallback: AgentError = fallbackError,
+): Promise<AgentError> {
   try {
     const parsed = errorResponseSchema.safeParse(await response.json());
     if (parsed.success) {
@@ -35,12 +48,15 @@ async function responseError(response: Response): Promise<AgentError> {
   } catch {
     // 非 JSON 错误响应使用稳定的兜底文案。
   }
-  return fallbackError;
+  return fallback;
 }
 
-async function readEnvelope<T>(response: Response): Promise<T> {
+async function readEnvelope<T>(
+  response: Response,
+  fallback: AgentError = fallbackError,
+): Promise<T> {
   if (!response.ok) {
-    throw agentRequestError(await responseError(response));
+    throw agentRequestError(await responseError(response, fallback));
   }
   const body = (await response.json()) as Envelope<T>;
   if ("error" in body) {
@@ -147,4 +163,69 @@ export async function createAgentTaskSession(
     },
   );
   return readEnvelope<{ task: AgentTask; session: AgentSession }>(response);
+}
+
+export async function listAgentActions(
+  gatewayBaseUrl: string,
+  filter: {
+    taskId?: string;
+    sessionId?: string;
+    status?: AgentActionStatus;
+    limit?: number;
+  },
+  fetchImpl: AgentFetch,
+) {
+  const search = new URLSearchParams();
+  if (filter.taskId) {
+    search.set("taskId", filter.taskId);
+  }
+  if (filter.sessionId) {
+    search.set("sessionId", filter.sessionId);
+  }
+  if (filter.status) {
+    search.set("status", filter.status);
+  }
+  if (filter.limit !== undefined) {
+    search.set("limit", String(filter.limit));
+  }
+  const suffix = search.size > 0 ? `?${search.toString()}` : "";
+  const response = await fetchImpl(`${gatewayBaseUrl}/actions${suffix}`);
+  const data = await readEnvelope<{ items: AgentAction[] }>(
+    response,
+    fallbackActionError,
+  );
+  return data.items;
+}
+
+export async function decideAgentAction(
+  gatewayBaseUrl: string,
+  actionId: string,
+  decision: AgentActionDecision,
+  fetchImpl: AgentFetch,
+) {
+  const response = await fetchImpl(
+    `${gatewayBaseUrl}/actions/${encodeURIComponent(actionId)}/decision`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision }),
+    },
+  );
+  return readEnvelope<AgentAction>(response, fallbackActionError);
+}
+
+export async function undoAgentAction(
+  gatewayBaseUrl: string,
+  actionId: string,
+  fetchImpl: AgentFetch,
+) {
+  const response = await fetchImpl(
+    `${gatewayBaseUrl}/actions/${encodeURIComponent(actionId)}/undo`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    },
+  );
+  return readEnvelope<AgentAction>(response, fallbackActionError);
 }

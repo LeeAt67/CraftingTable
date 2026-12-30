@@ -14,6 +14,8 @@ import { createGatewayServer } from "./server";
 import { MemoryAgentStore } from "./store/memoryAgentStore";
 import { createAskQuestionTool } from "./tools/askQuestion";
 import { createRenderUiTool } from "./tools/renderUi";
+import { ActionClientError } from "./actions/client";
+import { ActionController } from "./actions/controller";
 import { TaskClientError } from "./tasks/client";
 import { TaskController } from "./tasks/controller";
 import { GoHttpAgentStoreError } from "./store/goHttpAgentStore";
@@ -1744,5 +1746,180 @@ describe("Agent Gateway", () => {
     });
     expect(ordinaryChat.status).toBe(200);
     expect(await ordinaryChat.text()).not.toContain("task-update");
+  });
+
+  it("proxies action routes without requiring an active Run", async () => {
+    const store = new MemoryAgentStore();
+    const task = {
+      id: "task-1",
+      title: "准备评审",
+      goal: "整理材料",
+      status: "open" as const,
+      source: { type: "manual" as const },
+      planRevision: 0,
+      progressSummary: "",
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:01.000Z",
+    };
+    const action = {
+      id: "action-1",
+      taskId: "task-1",
+      sessionId: "session-1",
+      kind: "today.complete_item" as const,
+      input: { actionKind: "today.complete_item", reason: "完成它" },
+      preview: { title: "完成事项：准备评审" },
+      riskLevel: "medium" as const,
+      status: "pending" as const,
+      idempotencyKey: "run-1:call-1",
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:01.000Z",
+    };
+    const detail = {
+      task,
+      sessions: [
+        {
+          id: "session-1",
+          title: "新会话",
+          taskId: task.id,
+          createdAt: task.createdAt,
+          updatedAt: task.updatedAt,
+        },
+      ],
+      events: [],
+      actions: [action],
+    };
+    const calls: Array<{ op: string; args: unknown[] }> = [];
+    const actionClient = {
+      list: async (input: unknown) => {
+        calls.push({ op: "list", args: [input] });
+        return [action];
+      },
+      get: async (actionId: string) => {
+        calls.push({ op: "get", args: [actionId] });
+        return action;
+      },
+      propose: async (input: unknown) => {
+        calls.push({ op: "propose", args: [input] });
+        return action;
+      },
+      decide: async (actionId: string, decision: string) => {
+        calls.push({ op: "decide", args: [actionId, decision] });
+        if (actionId === "missing") {
+          throw new ActionClientError(
+            404,
+            "AGENT_ACTION_NOT_FOUND",
+            "动作不存在",
+          );
+        }
+        return {
+          ...action,
+          status: decision === "approve" ? "executed" : "rejected",
+        };
+      },
+      undo: async (actionId: string) => {
+        calls.push({ op: "undo", args: [actionId] });
+        if (actionId === "missing") {
+          throw new ActionClientError(
+            409,
+            "AGENT_ACTION_NOT_UNDOABLE",
+            "动作无法撤销",
+          );
+        }
+        return { ...action, status: "undone" };
+      },
+    };
+    const taskClient = {
+      list: vi.fn(),
+      create: vi.fn(),
+      createFromSource: vi.fn(),
+      get: vi.fn(async () => detail),
+      update: vi.fn(),
+      createSession: vi.fn(),
+    };
+    const baseURL = await startGateway(builtinTextCore("unused"), store, {
+      taskController: new TaskController(taskClient as never),
+      actionController: new ActionController(actionClient as never),
+      logger: { error: vi.fn(), warn: vi.fn() },
+    });
+
+    const list = await getJson(
+      `${baseURL}/api/agent/actions?taskId=task-1&status=pending&limit=5`,
+    );
+    expect(list.response.status).toBe(200);
+    expect(list.body).toEqual({ data: { items: [action] } });
+    expect(calls[0]).toEqual({
+      op: "list",
+      args: [{ taskId: "task-1", status: "pending", limit: 5 }],
+    });
+
+    const invalidStatus = await getJson(
+      `${baseURL}/api/agent/actions?status=bogus`,
+    );
+    expect(invalidStatus.response.status).toBe(400);
+    const invalidLimit = await getJson(
+      `${baseURL}/api/agent/actions?limit=201`,
+    );
+    expect(invalidLimit.response.status).toBe(400);
+
+    const decided = await postJson(
+      `${baseURL}/api/agent/actions/action-1/decision`,
+      { decision: "approve" },
+    );
+    expect(decided.response.status).toBe(200);
+    expect(decided.body.data).toMatchObject({
+      id: "action-1",
+      status: "executed",
+    });
+    expect(calls).toContainEqual({
+      op: "decide",
+      args: ["action-1", "approve"],
+    });
+
+    const invalidDecision = await postJson(
+      `${baseURL}/api/agent/actions/action-1/decision`,
+      { decision: "maybe" },
+    );
+    expect(invalidDecision.response.status).toBe(400);
+    expect(invalidDecision.body.error.code).toBe("VALIDATION_ERROR");
+
+    const missingDecision = await postJson(
+      `${baseURL}/api/agent/actions/missing/decision`,
+      { decision: "reject" },
+    );
+    expect(missingDecision.response.status).toBe(404);
+    expect(missingDecision.body.error).toMatchObject({
+      code: "AGENT_ACTION_NOT_FOUND",
+      kind: "not_found",
+      message: "动作不存在",
+    });
+
+    const undone = await postJson(
+      `${baseURL}/api/agent/actions/action-1/undo`,
+      {},
+    );
+    expect(undone.response.status).toBe(200);
+    expect(undone.body.data).toMatchObject({
+      id: "action-1",
+      status: "undone",
+    });
+
+    const undoFailed = await postJson(
+      `${baseURL}/api/agent/actions/missing/undo`,
+      {},
+    );
+    expect(undoFailed.response.status).toBe(409);
+    expect(undoFailed.body.error).toMatchObject({
+      code: "AGENT_ACTION_NOT_UNDOABLE",
+      kind: "conflict",
+      message: "动作无法撤销",
+    });
+
+    const unconfigured = await startGateway(
+      builtinTextCore("unused"),
+      store,
+    );
+    const unavailable = await getJson(`${unconfigured}/api/agent/actions`);
+    expect(unavailable.response.status).toBe(503);
+    expect(unavailable.body.error.code).toBe("AGENT_ACTIONS_NOT_CONFIGURED");
   });
 });

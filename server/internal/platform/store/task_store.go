@@ -628,10 +628,15 @@ func (s *SQLiteStore) GetAgentTask(
 	if err != nil {
 		return domain.TaskDetail{}, err
 	}
+	actions, err := listAgentActionsByTaskTx(ctx, tx, taskID)
+	if err != nil {
+		return domain.TaskDetail{}, err
+	}
 	return domain.TaskDetail{
 		Task:     task,
 		Sessions: sessions,
 		Events:   events,
+		Actions:  actions,
 	}, nil
 }
 
@@ -779,6 +784,9 @@ func (s *SQLiteStore) UpdateAgentTask(
 					); err != nil {
 						return err
 					}
+				}
+				if err := cancelPendingTaskActionsTx(ctx, tx, task.ID, now); err != nil {
+					return err
 				}
 			case domain.TaskArchived:
 				if task.Status != domain.TaskArchived {
@@ -1052,6 +1060,97 @@ func listTaskEvents(
 		return nil, fmt.Errorf("iterate agent task events: %w", err)
 	}
 	return events, nil
+}
+
+func listAgentActionsByTaskTx(
+	ctx context.Context,
+	queryer interface {
+		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	},
+	taskID string,
+) ([]domain.Action, error) {
+	rows, err := queryer.QueryContext(
+		ctx,
+		selectAgentAction+` WHERE task_id = ? ORDER BY created_at DESC, id DESC`,
+		taskID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list agent task actions: %w", err)
+	}
+	defer rows.Close()
+	actions := make([]domain.Action, 0)
+	for rows.Next() {
+		action, err := scanAction(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan agent task action: %w", err)
+		}
+		actions = append(actions, action)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate agent task actions: %w", err)
+	}
+	return actions, nil
+}
+
+func cancelPendingTaskActionsTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	taskID string,
+	now string,
+) error {
+	rows, err := tx.QueryContext(
+		ctx,
+		`SELECT id FROM agent_actions
+		 WHERE task_id = ? AND status = 'pending'
+		 ORDER BY created_at ASC, id ASC`,
+		taskID,
+	)
+	if err != nil {
+		return fmt.Errorf("list pending task actions: %w", err)
+	}
+	identifiers := make([]string, 0)
+	for rows.Next() {
+		var identifier string
+		if err := rows.Scan(&identifier); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan pending task action: %w", err)
+		}
+		identifiers = append(identifiers, identifier)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("iterate pending task actions: %w", err)
+	}
+	_ = rows.Close()
+	for _, identifier := range identifiers {
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE agent_actions
+			 SET status = 'cancelled', updated_at = ?
+			 WHERE id = ? AND status = 'pending'`,
+			now,
+			identifier,
+		); err != nil {
+			return fmt.Errorf("cancel pending task action: %w", err)
+		}
+		if err := appendTaskEventTx(
+			ctx,
+			tx,
+			taskID,
+			"",
+			"",
+			identifier,
+			"action_cancelled",
+			map[string]any{
+				"actionId": identifier,
+				"status":   domain.ActionCancelled,
+			},
+			now,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func appendTaskEventTx(

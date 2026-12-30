@@ -6,6 +6,9 @@ import {
 } from "@/models/agentContracts";
 import type { AgentFetch } from "@/models/agentTransport";
 import type {
+  AgentAction,
+  AgentActionDecision,
+  AgentActionStatus,
   AgentTask,
   AgentTaskCreateFromSourceInput,
   AgentTaskDetail,
@@ -13,11 +16,14 @@ import type {
   AgentTaskUpdateInput,
 } from "@/models/agentTaskContracts";
 import {
+  decideAgentAction,
   createAgentTask,
   createAgentTaskFromSource,
   createAgentTaskSession,
   getAgentTask,
+  listAgentActions,
   listAgentTasks,
+  undoAgentAction,
   updateAgentTask,
 } from "@/models/agentTaskTransport";
 
@@ -39,6 +45,17 @@ export type AgentTaskClient = {
     taskId: string,
     input: { clientRequestId: string },
   ) => Promise<Result<{ task: AgentTask; session: AgentSession }>>;
+  listActions: (filter?: {
+    taskId?: string;
+    sessionId?: string;
+    status?: AgentActionStatus;
+    limit?: number;
+  }) => Promise<Result<AgentAction[]>>;
+  decideAction: (
+    actionId: string,
+    decision: AgentActionDecision,
+  ) => Promise<Result<AgentAction>>;
+  undoAction: (actionId: string) => Promise<Result<AgentAction>>;
 };
 
 type ApiAgentTaskClientOptions = {
@@ -134,6 +151,38 @@ export function createApiAgentTaskClient(
         ];
       } catch (cause) {
         return [null, modelError(cause, "创建任务对话失败")];
+      }
+    },
+    async listActions(filter = {}) {
+      try {
+        return [await listAgentActions(gatewayBaseUrl, filter, fetchImpl), null];
+      } catch (cause) {
+        return [null, modelError(cause, "加载动作列表失败")];
+      }
+    },
+    async decideAction(actionId, decision) {
+      try {
+        return [
+          await decideAgentAction(
+            gatewayBaseUrl,
+            actionId,
+            decision,
+            fetchImpl,
+          ),
+          null,
+        ];
+      } catch (cause) {
+        return [null, modelError(cause, "提交动作审批失败")];
+      }
+    },
+    async undoAction(actionId) {
+      try {
+        return [
+          await undoAgentAction(gatewayBaseUrl, actionId, fetchImpl),
+          null,
+        ];
+      } catch (cause) {
+        return [null, modelError(cause, "撤销动作失败")];
       }
     },
   };
@@ -416,6 +465,136 @@ export function createFakeAgentTaskModel(): AgentTaskClient {
       });
       sessionsByRequestId.set(requestKey, session.id);
       return [{ task, session }, null];
+    },
+    async listActions(filter = {}) {
+      const items = [...details.values()]
+        .flatMap((detail) => detail.actions)
+        .filter((action) => {
+          if (filter.taskId && action.taskId !== filter.taskId) {
+            return false;
+          }
+          if (filter.sessionId && action.sessionId !== filter.sessionId) {
+            return false;
+          }
+          if (filter.status && action.status !== filter.status) {
+            return false;
+          }
+          return true;
+        })
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      return [structuredClone(items.slice(0, filter.limit ?? 100)), null];
+    },
+    async decideAction(actionId, decision) {
+      const entry = [...details.values()]
+        .map((detail) => ({
+          detail,
+          action: detail.actions.find((action) => action.id === actionId),
+        }))
+        .find((candidate) => candidate.action !== undefined);
+      if (!entry?.action) {
+        return [
+          null,
+          {
+            code: "AGENT_ACTION_NOT_FOUND",
+            kind: "not_found",
+            message: "动作不存在",
+            retryable: false,
+          },
+        ];
+      }
+      if (entry.action.status !== "pending") {
+        return [structuredClone(entry.action), null];
+      }
+      const timestamp = now();
+      const nextStatus = decision === "approve" ? "executed" : "rejected";
+      const updated: AgentAction = {
+        ...entry.action,
+        status: nextStatus,
+        decidedAt: timestamp,
+        updatedAt: timestamp,
+        ...(nextStatus === "executed"
+          ? {
+              executedAt: timestamp,
+              result: {
+                targetType: entry.action.targetType ?? "today_item",
+                targetId: entry.action.targetId ?? "fake-target",
+                version: timestamp,
+                summary:
+                  decision === "approve" ? "已完成动作（模拟）" : "",
+              },
+              undo: entry.action.targetId
+                ? {
+                    undoable: true,
+                    targetType: entry.action.targetType ?? "today_item",
+                    targetId: entry.action.targetId,
+                    version: timestamp,
+                  }
+                : undefined,
+            }
+          : {}),
+      };
+      const actions = entry.detail.actions.map((action) =>
+        action.id === actionId ? updated : action,
+      );
+      setDetail({ ...entry.detail, actions });
+      return [structuredClone(updated), null];
+    },
+    async undoAction(actionId) {
+      const entry = [...details.values()]
+        .map((detail) => ({
+          detail,
+          action: detail.actions.find((action) => action.id === actionId),
+        }))
+        .find((candidate) => candidate.action !== undefined);
+      if (!entry?.action) {
+        return [
+          null,
+          {
+            code: "AGENT_ACTION_NOT_FOUND",
+            kind: "not_found",
+            message: "动作不存在",
+            retryable: false,
+          },
+        ];
+      }
+      if (entry.action.status === "undone") {
+        return [structuredClone(entry.action), null];
+      }
+      if (entry.action.status !== "executed") {
+        return [
+          null,
+          {
+            code: "AGENT_ACTION_NOT_UNDOABLE",
+            kind: "conflict",
+            message: "动作无法撤销",
+            retryable: false,
+          },
+        ];
+      }
+      const timestamp = now();
+      const updated: AgentAction = {
+        ...entry.action,
+        status: "undone",
+        undoneAt: timestamp,
+        updatedAt: timestamp,
+        undoResult: {
+          targetType:
+            entry.action.undo?.targetType ??
+            entry.action.targetType ??
+            "today_item",
+          targetId:
+            entry.action.undo?.targetId ??
+            entry.action.targetId ??
+            "fake-target",
+          version: timestamp,
+          summary: "已撤销动作（模拟）",
+        },
+      };
+      const actions = entry.detail.actions.map((action) =>
+        action.id === actionId ? updated : action,
+      );
+      setDetail({ ...entry.detail, actions });
+      return [structuredClone(updated), null];
     },
   };
 }

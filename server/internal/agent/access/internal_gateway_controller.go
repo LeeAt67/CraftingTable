@@ -63,6 +63,11 @@ func (c *InternalGatewayController) Register(router *httpapi.Router) {
 		"GET /internal/agent/task/get":                 c.getTask,
 		"POST /internal/agent/task/update":             c.updateTask,
 		"POST /internal/agent/task/session/create":     c.createTaskSession,
+		"POST /internal/agent/action/propose":          c.proposeAction,
+		"GET /internal/agent/action/list":              c.listActions,
+		"GET /internal/agent/action/get":               c.getAction,
+		"POST /internal/agent/action/decide":           c.decideAction,
+		"POST /internal/agent/action/undo":             c.undoAction,
 	}
 	for pattern, handler := range routes {
 		router.Handle(pattern, c.authorize(handler))

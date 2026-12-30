@@ -213,6 +213,37 @@ describe("agent protocol events", () => {
         createdAt: "2026-12-04T00:00:00.000Z",
         updatedAt: "2026-12-04T00:00:01.000Z",
       },
+      "action-update": {
+        id: "action-1",
+        sessionId: "session-1",
+        kind: "today.update_item",
+        targetType: "today_item",
+        targetId: "item-1",
+        input: {
+          actionKind: "today.update_item",
+          targetId: "item-1",
+          reason: "更新标题",
+          title: "新标题",
+        },
+        preview: {
+          title: "更新事项：旧标题",
+          targetLabel: "旧标题",
+          changes: [
+            {
+              field: "title",
+              label: "标题",
+              before: "旧标题",
+              after: "新标题",
+            },
+          ],
+          impact: "批准后会更新标题。",
+        },
+        riskLevel: "medium",
+        status: "pending",
+        idempotencyKey: "run-1:call-1",
+        createdAt: "2026-12-04T00:00:00.000Z",
+        updatedAt: "2026-12-04T00:00:01.000Z",
+      },
       "tool-start": {
         invocationId: "invocation-1",
         providerCallId: "call-1",
@@ -252,6 +283,66 @@ describe("agent protocol events", () => {
 
       expect(isKnownAgentEvent(event)).toBe(true);
     }
+  });
+
+  it("parses action-update snapshots and keeps unknown fields compatible", () => {
+    const event = AgentEventSchema.parse({
+      version: 1,
+      id: "event-action",
+      seq: 3,
+      type: "action-update",
+      sessionId: "session-1",
+      runId: "run-1",
+      timestamp: "2026-12-04T00:00:00.000Z",
+      data: {
+        id: "action-1",
+        sessionId: "session-1",
+        kind: "docs.append_content",
+        targetType: "doc_node",
+        targetId: "doc-1",
+        input: {
+          actionKind: "docs.append_content",
+          targetId: "doc-1",
+          reason: "补充结论",
+          content: "结论",
+        },
+        preview: {
+          title: "追加到文档：周报",
+          targetLabel: "周报",
+          diff: [{ kind: "added", text: "结论" }],
+          futurePreviewField: "kept",
+        },
+        riskLevel: "medium",
+        status: "executed",
+        idempotencyKey: "run-1:call-2",
+        result: {
+          targetType: "doc_node",
+          targetId: "doc-1",
+          version: "2026-12-04T00:00:02.000Z",
+          summary: "已追加到文档：周报",
+        },
+        undo: {
+          undoable: true,
+          targetType: "doc_node",
+          targetId: "doc-1",
+          version: "2026-12-04T00:00:02.000Z",
+        },
+        futureField: "kept",
+        createdAt: "2026-12-04T00:00:00.000Z",
+        updatedAt: "2026-12-04T00:00:02.000Z",
+      },
+    });
+
+    expect(isKnownAgentEvent(event)).toBe(true);
+    expect((event.data as Record<string, unknown>).futureField).toBe("kept");
+    expect(
+      (
+        (event.data as Record<string, unknown>).preview as Record<
+          string,
+          unknown
+        >
+      ).futurePreviewField,
+    ).toBe("kept");
   });
 
   it("validates durable run and step records", () => {

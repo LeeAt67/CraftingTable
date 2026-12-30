@@ -22,6 +22,7 @@ import { useAgentTaskStore } from "@/controllers/stores/agentTaskStore";
 import type { AgentError } from "@/models/agentContracts";
 import { projectAgentUiMessages } from "@/models/agentSdkAdapter";
 import {
+  AgentActionSchema,
   AgentTaskSchema,
   type AgentEvent,
 } from "@craftingtable/agent-protocol";
@@ -66,6 +67,24 @@ export function AgentRunProvider({
         const parsed = AgentTaskSchema.safeParse(event.data);
         if (parsed.success) {
           useAgentTaskStore.getState().upsertTask(parsed.data);
+        }
+        return;
+      }
+      if (event.type === "action-update") {
+        const parsed = AgentActionSchema.safeParse(event.data);
+        if (parsed.success) {
+          const action = parsed.data;
+          const session = useAgentStore
+            .getState()
+            .sessions.find(
+              (candidate) =>
+                candidate.id === action.sessionId ||
+                candidate.id === sessionId,
+            );
+          const taskId = action.taskId ?? session?.taskId;
+          if (taskId) {
+            useAgentTaskStore.getState().upsertAction(action, taskId);
+          }
         }
         return;
       }

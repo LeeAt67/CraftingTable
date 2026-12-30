@@ -5,6 +5,7 @@ import {
 } from "@/controllers/stores/agentTaskStore";
 import {
   taskMatchesFilter,
+  type AgentAction,
   type AgentTask,
   type AgentTaskDetail,
 } from "@/models/agentTaskContracts";
@@ -33,6 +34,26 @@ function detail(taskValue: AgentTask): AgentTaskDetail {
     sessions: [],
     events: [],
     actions: [],
+  };
+}
+
+function action(
+  id: string,
+  overrides: Partial<AgentAction> = {},
+): AgentAction {
+  return {
+    id,
+    taskId: "task-1",
+    sessionId: "session-1",
+    kind: "today.complete_item",
+    input: { actionKind: "today.complete_item", reason: "完成它" },
+    preview: { title: "完成事项：准备评审" },
+    riskLevel: "medium",
+    status: "pending",
+    idempotencyKey: `run-1:${id}`,
+    createdAt: "2026-12-30T00:00:00.000Z",
+    updatedAt: "2026-12-30T00:00:01.000Z",
+    ...overrides,
   };
 }
 
@@ -125,5 +146,49 @@ describe("AgentTaskStore", () => {
       taskMatchesFilter(task("g", { status: "archived" }), "active"),
     ).toBe(false);
     expect(taskMatchesFilter(task("a"), "all")).toBe(true);
+  });
+
+  it("upserts actions by id and tracks per-action busy and error state", () => {
+    const store = useAgentTaskStore.getState();
+    store.upsertDetail({
+      ...detail(task("task-1")),
+      actions: [action("action-1"), action("action-2")],
+    });
+
+    useAgentTaskStore.getState().upsertAction(
+      action("action-1", {
+        status: "executed",
+        updatedAt: "2026-12-30T00:00:02.000Z",
+      }),
+    );
+    expect(
+      useAgentTaskStore
+        .getState()
+        .detailsById["task-1"].actions.map((item) => [item.id, item.status]),
+    ).toEqual([
+      ["action-1", "executed"],
+      ["action-2", "pending"],
+    ]);
+
+    useAgentTaskStore.getState().upsertAction(action("action-3"));
+    expect(
+      useAgentTaskStore.getState().detailsById["task-1"].actions,
+    ).toHaveLength(3);
+
+    useAgentTaskStore.getState().setActionBusy("action-2", true);
+    useAgentTaskStore.getState().setActionError("action-2", {
+      code: "AGENT_ACTION_VERSION_CONFLICT",
+      kind: "conflict",
+      message: "目标已变化",
+      retryable: false,
+    });
+    expect(useAgentTaskStore.getState().actionBusyById["action-2"]).toBe(true);
+    expect(useAgentTaskStore.getState().actionErrorsById["action-2"]).toMatchObject({
+      code: "AGENT_ACTION_VERSION_CONFLICT",
+    });
+    useAgentTaskStore.getState().setActionBusy("action-2", false);
+    useAgentTaskStore.getState().setActionError("action-2", null);
+    expect(useAgentTaskStore.getState().actionBusyById["action-2"]).toBe(false);
+    expect(useAgentTaskStore.getState().actionErrorsById["action-2"]).toBeNull();
   });
 });

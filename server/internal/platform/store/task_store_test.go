@@ -91,7 +91,7 @@ func TestAgentTaskCreatesWithEventAndValidatesSource(t *testing.T) {
 		Goal:  "goal",
 		Source: domain.TaskSource{
 			Type: domain.TaskSourceTodayItem,
-			ID:   stringPointerValue("item-1"),
+			ID:   stringPtrForTest("item-1"),
 		},
 	}); !errors.Is(err, core.ErrTaskInvalid) {
 		t.Fatalf("non-manual create error = %v, want ErrTaskInvalid", err)
@@ -105,7 +105,7 @@ func TestAgentTaskCreatesWithEventAndValidatesSource(t *testing.T) {
 	}
 }
 
-func stringPointerValue(value string) *string {
+func stringPtrForTest(value string) *string {
 	return &value
 }
 
@@ -189,16 +189,25 @@ func TestAgentTaskUserStatusTransitionsAndPendingActionPriority(t *testing.T) {
 	sqlite, ctx := openTaskStore(t)
 	task := createTaskForTest(t, sqlite, ctx)
 	execution := completeTaskForTest(t, sqlite, ctx, task)
+	session, err := sqlite.CreateAgentSession(ctx, core.CreateSessionRecord{
+		ClientRequestID: "pending-action-session-" + task.ID,
+		RequestHash:     "pending-action-session-" + task.ID + "-hash",
+		TaskID:          task.ID,
+	})
+	if err != nil {
+		t.Fatalf("create pending action session: %v", err)
+	}
 
 	if _, err := sqlite.db.ExecContext(ctx, `
-		CREATE TABLE agent_actions (
-		  id TEXT PRIMARY KEY,
-		  task_id TEXT,
-		  status TEXT NOT NULL
+		INSERT INTO agent_actions (
+		  id, task_id, session_id, kind, input_json, preview_json, risk_level,
+		  status, idempotency_key, created_at, updated_at
+		) VALUES (
+		  'action-1', ?, ?, 'today.update_item', '{}', '{}', 'medium',
+		  'pending', 'action-fixture-key',
+		  '2026-12-29T00:00:00.000Z', '2026-12-29T00:00:00.000Z'
 		);
-		INSERT INTO agent_actions (id, task_id, status)
-		VALUES ('action-1', ?, 'pending');
-	`, task.ID); err != nil {
+	`, task.ID, session.ID); err != nil {
 		t.Fatalf("create pending action fixture: %v", err)
 	}
 	open := domain.TaskOpen

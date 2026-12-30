@@ -11,7 +11,10 @@ import {
 } from "@/controllers/agentTaskLaunchHandoff";
 import { useAgentTaskEffect } from "@/controllers/effects/useAgentTaskEffect";
 import { useAgentTaskStore } from "@/controllers/stores/agentTaskStore";
-import type { AgentTaskUpdateInput } from "@/models/agentTaskContracts";
+import type {
+  AgentActionDecision,
+  AgentTaskUpdateInput,
+} from "@/models/agentTaskContracts";
 
 export default function AgentTaskPage() {
   const { taskId = "" } = useParams();
@@ -24,6 +27,12 @@ export default function AgentTaskPage() {
     (state) => state.detailPhasesById[taskId] ?? "idle",
   );
   const error = useAgentTaskStore((state) => state.error);
+  const actionBusyById = useAgentTaskStore(
+    (state) => state.actionBusyById,
+  );
+  const actionErrorsById = useAgentTaskStore(
+    (state) => state.actionErrorsById,
+  );
   const [busy, setBusy] = useState(false);
   const [handoff, setHandoff] = useState<AgentTaskLaunchHandoff | null>(
     () => readAgentTaskLaunchHandoff(taskId),
@@ -71,6 +80,15 @@ export default function AgentTaskPage() {
     }
   };
 
+  const decideAction = (
+    actionId: string,
+    decision: AgentActionDecision,
+  ) => effect.decideAction(actionId, decision).then(() => undefined);
+
+  const undoAction = (actionId: string) =>
+    effect.undoAction(actionId).then(() => undefined);
+  const hasInlineActionError = Object.values(actionErrorsById).some(Boolean);
+
   return (
     <section className="h-full min-h-0 overflow-y-auto bg-background">
       <div className="mx-auto min-w-0 max-w-[1040px] px-4 py-4 min-[768px]:px-6">
@@ -95,6 +113,14 @@ export default function AgentTaskPage() {
         {!detail && phase === "error" && !error && (
           <p className="py-10 text-sm text-textSecondary">任务不存在或已被删除。</p>
         )}
+        {detail && error && !hasInlineActionError && (
+          <div className="mb-3">
+            <AgentErrorBanner
+              error={error}
+              onRetry={() => void effect.loadTask(taskId, { force: true })}
+            />
+          </div>
+        )}
         {detail && handoff && (
           <div className="mb-3">
             <AgentTaskInitialRunPanel
@@ -115,6 +141,10 @@ export default function AgentTaskPage() {
             busy={busy}
             onUpdate={update}
             onContinue={continueConversation}
+            onDecideAction={decideAction}
+            onUndoAction={undoAction}
+            actionBusyById={actionBusyById}
+            actionErrorsById={actionErrorsById}
           />
         )}
       </div>

@@ -1,5 +1,6 @@
 export * from "./builtins/ask-question";
 export * from "./builtins/generative-ui";
+export * from "./builtins/local-actions";
 export * from "./builtins/memory";
 export * from "./builtins/skill-load";
 export * from "./context";

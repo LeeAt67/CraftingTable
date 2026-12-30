@@ -1,4 +1,10 @@
 import type {
+  AgentAction,
+  AgentActionDecision,
+  AgentActionKind,
+  AgentActionPreview,
+  AgentActionRiskLevel,
+  AgentActionStatus,
   AgentTask,
   AgentTaskDetail,
   AgentTaskEvent,
@@ -6,6 +12,12 @@ import type {
 } from "@craftingtable/agent-protocol";
 
 export type {
+  AgentAction,
+  AgentActionDecision,
+  AgentActionKind,
+  AgentActionPreview,
+  AgentActionRiskLevel,
+  AgentActionStatus,
   AgentTask,
   AgentTaskDetail,
   AgentTaskEvent,
@@ -92,6 +104,34 @@ export const agentTaskStatusLabels: Record<AgentTaskStatus, string> = {
   completed: "已完成",
   cancelled: "已取消",
   archived: "已归档",
+};
+
+export const agentActionStatusLabels: Record<AgentActionStatus, string> = {
+  pending: "待批准",
+  executed: "已执行",
+  rejected: "已拒绝",
+  conflict: "版本冲突",
+  failed: "执行失败",
+  cancelled: "已取消",
+  undone: "已撤销",
+  undo_failed: "撤销失败",
+};
+
+export const agentActionRiskLabels: Record<AgentActionRiskLevel, string> = {
+  low: "低风险",
+  medium: "中风险",
+  high: "高风险",
+};
+
+export const agentActionApproveLabels: Record<AgentActionKind, string> = {
+  "today.create_item": "创建事项",
+  "today.update_item": "更新事项",
+  "today.complete_item": "完成事项",
+  "today.uncomplete_item": "取消完成",
+  "today.delete_item": "删除事项",
+  "today.restore_item": "恢复事项",
+  "docs.create_document": "创建文档",
+  "docs.append_content": "追加到文档",
 };
 
 export function taskMatchesFilter(

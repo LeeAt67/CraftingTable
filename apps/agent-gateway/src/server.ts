@@ -9,9 +9,14 @@ import type {
 } from "@craftingtable/agent-core";
 import type { ModelMessage } from "@craftingtable/agent-model";
 import {
+  agentActionDecisions,
+  agentActionStatuses,
   agentTaskStatuses,
   generativeUiSubmissionRequestSchema,
 } from "@craftingtable/agent-protocol";
+import { ActionBroker } from "./actions/broker";
+import { ActionClientError } from "./actions/client";
+import type { ActionController } from "./actions/controller";
 import {
   QuestionBroker,
   QuestionBrokerError,
@@ -41,6 +46,7 @@ type GatewayServerOptions = {
     runId: string;
   }) => Promise<string | undefined>;
   taskController?: TaskController;
+  actionController?: ActionController;
   logger?: Pick<Console, "error" | "warn">;
 };
 
@@ -86,6 +92,12 @@ const createTaskSessionRequestSchema = z
   })
   .strict();
 
+const decideActionRequestSchema = z
+  .object({
+    decision: z.enum(agentActionDecisions),
+  })
+  .strict();
+
 const taskSourceSelectionSchema = z
   .object({
     text: z.string().max(200_000),
@@ -128,8 +140,14 @@ export function createGatewayServer(options: GatewayServerOptions) {
   const manager = new RunManager();
   const questionBroker = new QuestionBroker();
   const uiBroker = new UiBroker();
+  const actionBroker = new ActionBroker();
   const logger = options.logger ?? console;
   options.taskController?.setManager(manager);
+  options.actionController?.setManager(manager);
+  options.actionController?.setBroker(actionBroker);
+  if (options.actionController && options.taskController) {
+    options.actionController.setTaskController(options.taskController);
+  }
 
   return createServer(async (request, response) => {
     try {
@@ -286,6 +304,97 @@ export function createGatewayServer(options: GatewayServerOptions) {
           });
           return;
         }
+      }
+      if (request.method === "GET" && url.pathname === "/api/agent/actions") {
+        if (!options.actionController) {
+          writeError(
+            response,
+            503,
+            "AGENT_ACTIONS_NOT_CONFIGURED",
+            "动作服务尚未配置",
+          );
+          return;
+        }
+        const taskId = url.searchParams.get("taskId")?.trim() || undefined;
+        const sessionId =
+          url.searchParams.get("sessionId")?.trim() || undefined;
+        const status = url.searchParams.get("status")?.trim() || undefined;
+        if (
+          status !== undefined &&
+          !agentActionStatuses.includes(
+            status as (typeof agentActionStatuses)[number],
+          )
+        ) {
+          writeError(response, 400, "VALIDATION_ERROR", "动作状态无效");
+          return;
+        }
+        const rawLimit = url.searchParams.get("limit")?.trim();
+        const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+        if (
+          limit !== undefined &&
+          (!Number.isInteger(limit) || limit < 1 || limit > 200)
+        ) {
+          writeError(response, 400, "VALIDATION_ERROR", "动作数量无效");
+          return;
+        }
+        const items = await options.actionController.list({
+          ...(taskId === undefined ? {} : { taskId }),
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(status === undefined
+            ? {}
+            : { status: status as (typeof agentActionStatuses)[number] }),
+          ...(limit === undefined ? {} : { limit }),
+        });
+        writeJson(response, 200, { data: { items } });
+        return;
+      }
+      const actionDecisionMatch = url.pathname.match(
+        /^\/api\/agent\/actions\/([^/]+)\/decision$/,
+      );
+      if (request.method === "POST" && actionDecisionMatch) {
+        if (!options.actionController) {
+          writeError(
+            response,
+            503,
+            "AGENT_ACTIONS_NOT_CONFIGURED",
+            "动作服务尚未配置",
+          );
+          return;
+        }
+        const parsed = decideActionRequestSchema.safeParse(
+          await readJson<unknown>(request),
+        );
+        if (!parsed.success) {
+          writeError(response, 400, "VALIDATION_ERROR", "动作决策参数无效");
+          return;
+        }
+        const actionId = decodeURIComponent(actionDecisionMatch[1]);
+        writeJson(response, 200, {
+          data: await options.actionController.decide(
+            actionId,
+            parsed.data.decision,
+          ),
+        });
+        return;
+      }
+      const actionUndoMatch = url.pathname.match(
+        /^\/api\/agent\/actions\/([^/]+)\/undo$/,
+      );
+      if (request.method === "POST" && actionUndoMatch) {
+        if (!options.actionController) {
+          writeError(
+            response,
+            503,
+            "AGENT_ACTIONS_NOT_CONFIGURED",
+            "动作服务尚未配置",
+          );
+          return;
+        }
+        const actionId = decodeURIComponent(actionUndoMatch[1]);
+        writeJson(response, 200, {
+          data: await options.actionController.undo(actionId),
+        });
+        return;
       }
       if (request.method === "POST" && url.pathname === "/api/agent/session/create") {
         const body = await readJson<{ clientRequestId: string }>(request);
@@ -560,6 +669,7 @@ export function createGatewayServer(options: GatewayServerOptions) {
               signal: managedRun.abortController.signal,
               questionBroker,
               uiBroker,
+              actionBroker,
             });
         } catch (error) {
           logger.error("Agent Gateway failed to create builtin runtime", {
@@ -634,6 +744,7 @@ export function createGatewayServer(options: GatewayServerOptions) {
             } finally {
               questionBroker.clearRun(run.runId);
               uiBroker.clearRun(run.runId);
+              actionBroker.clearRun(run.runId);
               if (taskIdForRun && options.taskController) {
                 await options.taskController
                   .broadcastTaskUpdateById(taskIdForRun)
@@ -692,6 +803,10 @@ export function createGatewayServer(options: GatewayServerOptions) {
             error.code,
             error.message,
           );
+          return;
+        }
+        if (error instanceof ActionClientError) {
+          writeError(response, error.status, error.code, error.message);
           return;
         }
         if (error instanceof z.ZodError) {

@@ -11,6 +11,10 @@ import {
   resetAgentStore,
   useAgentStore,
 } from "@/controllers/stores/agentStore";
+import {
+  resetAgentTaskStore,
+  useAgentTaskStore,
+} from "@/controllers/stores/agentTaskStore";
 import { AgentMessageList } from "@/components/agent/agentMessageList";
 import {
   AgentRunProvider,
@@ -65,6 +69,7 @@ const sdk = vi.hoisted(() => {
     emit();
   };
   return {
+    onEvent: null as ((event: unknown) => void) | null,
     getMessages: () => messages,
     getStatus: () => status,
     getSnapshot: () => snapshot,
@@ -113,7 +118,8 @@ vi.mock("@craftingtable/agent-react", async (importOriginal) => {
   const React = await import("react");
   return {
     ...actual,
-    useAgent: vi.fn(() => {
+    useAgent: vi.fn((options?: { onEvent?: (event: unknown) => void }) => {
+      sdk.onEvent = options?.onEvent ?? null;
       const snapshot = React.useSyncExternalStore(
         sdk.subscribe,
         sdk.getSnapshot,
@@ -173,6 +179,7 @@ async function renderAgentPage() {
 describe("Agent SDK page", () => {
   beforeEach(() => {
     resetAgentStore();
+    resetAgentTaskStore();
     sdk.reset();
     vi.clearAllMocks();
     useAgentStore.getState().setActiveSession("session-1");
@@ -340,6 +347,65 @@ describe("Agent SDK page", () => {
 
     act(() => lastProps?.onSendPrompt?.("进一步规划"));
     expect(sdk.sendMessage).toHaveBeenCalledWith({ text: "进一步规划" });
+  });
+
+  it("applies action-update events into the loaded task detail", async () => {
+    const task = {
+      id: "task-1",
+      title: "准备评审",
+      goal: "整理材料",
+      status: "waiting_for_approval" as const,
+      source: { type: "manual" as const },
+      planRevision: 0,
+      progressSummary: "",
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:01.000Z",
+    };
+    const pendingAction = {
+      id: "action-1",
+      taskId: "task-1",
+      sessionId: "session-1",
+      kind: "today.complete_item" as const,
+      input: { actionKind: "today.complete_item", reason: "完成它" },
+      preview: { title: "完成事项：准备评审" },
+      riskLevel: "medium" as const,
+      status: "pending" as const,
+      idempotencyKey: "run-1:call-1",
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:01.000Z",
+    };
+    useAgentTaskStore.setState({
+      tasks: [task],
+      detailsById: {
+        "task-1": {
+          task,
+          sessions: [],
+          events: [],
+          actions: [pendingAction],
+        },
+      },
+    });
+    await renderAgentPage();
+
+    act(() => {
+      sdk.onEvent?.({
+        version: 1,
+        id: "event-action",
+        sessionId: "session-1",
+        runId: "run-1",
+        timestamp: "2026-12-30T00:00:02.000Z",
+        type: "action-update",
+        data: {
+          ...pendingAction,
+          status: "executed",
+          updatedAt: "2026-12-30T00:00:02.000Z",
+        },
+      });
+    });
+
+    expect(
+      useAgentTaskStore.getState().detailsById["task-1"].actions[0].status,
+    ).toBe("executed");
   });
 
   it("does not send a prompt action while a run is active", async () => {
